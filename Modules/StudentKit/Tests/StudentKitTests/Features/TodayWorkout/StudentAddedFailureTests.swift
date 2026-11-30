@@ -46,7 +46,7 @@ private actor AddedFailureRepository: StudentAddedLogRepository {
     }
     return try await storage.recordSet(log)
   }
-  func deleteAddedSet(id: UUID, studentID: UUID) async throws {
+  func deleteAddedSet(id: UUID, studentID: UUID, videoID: UUID?) async throws {
     started = true
     startGate?.resume()
     startGate = nil

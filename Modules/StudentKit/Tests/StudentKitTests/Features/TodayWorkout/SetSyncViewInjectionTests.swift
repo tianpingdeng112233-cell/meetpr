@@ -25,3 +25,32 @@ import Testing
     #expect(model.actionErrorMessage == nil)
   }
 }
+
+@MainActor
+@Test func coldStartRefusalSurvivesUntilTheWorkoutOpens() async throws {
+  let student = StudentDemoSeed.studentID
+  let plan = StudentAddedTestPlan.unsettledDemo()
+  let storage = MemorySetSyncStorage()
+  let queue = try SetSyncQueue(studentID: student, storage: storage) { _ in
+    throw SetSyncFailure.videoRemovalRefused(StudentStrings.localized(.addedRated))
+  }
+  var row = SetSyncQueueTests.draft()
+  row.isExtra = true
+  row.loggedSetID = UUID()
+  let day = plan.days[0].id
+  try queue.enqueue(
+    dayID: day, trainingDate: .now, draft: row, deleting: true, confirmedVideoID: UUID())
+  await queue.drain()
+  let restored = try SetSyncQueue(studentID: student, storage: storage) { _ in .deleted }
+  #expect(restored.pendingCount == 0)
+  #expect(!restored.isRemovingVideo(setID: row.loggedSetID))
+  #expect(restored.overlay(dayID: day, drafts: [row]).map(\.id) == [row.id])
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+    logs: InMemoryStudentTrainingLogRepository(), setSyncQueue: restored)
+  await model.load(dayID: day, studentID: student)
+  #expect(model.actionErrorMessage == StudentStrings.localized(.addedRated))
+  model.clearActionError()
+  #expect(restored.records.isEmpty)
+  #expect(model.actionErrorMessage == nil)
+}

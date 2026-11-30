@@ -97,6 +97,7 @@ final class CompletedVideoReplayModel {
     switch event {
     case .updated(let attachment, _) where attachment.studentID == studentID:
       attachments[attachment.id] = attachment
+    case .deliveredVideoRemoved(let id): videos.removeAll { $0.id == id }
     case .removed(_, let attachmentID):
       if let remoteID = attachments[attachmentID]?.remoteAttachmentID {
         videos.removeAll { $0.id == remoteID }

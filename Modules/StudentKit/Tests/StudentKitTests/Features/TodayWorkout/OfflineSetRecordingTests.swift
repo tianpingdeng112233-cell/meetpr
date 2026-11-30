@@ -167,7 +167,7 @@ actor OfflineSetTestRepository: StudentAddedLogRepository {
     added.append(log)
     return log
   }
-  func deleteAddedSet(id: UUID, studentID: UUID) { added.removeAll { $0.id == id } }
+  func deleteAddedSet(id: UUID, studentID: UUID, videoID: UUID?) { added.removeAll { $0.id == id } }
 }
 
 struct SetSyncPlanFixture: StudentPlanRepository {

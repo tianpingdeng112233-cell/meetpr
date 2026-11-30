@@ -8,6 +8,20 @@ struct VideoChunkCleanupResult: Sendable {
 }
 
 extension VideoUploadManager {
+  /// Server already confirmed deletion. Never touch a newer take on the same set.
+  func finishConfirmedRemoval(_ removal: ConfirmedSetVideoRemoval, studentID: UUID) async throws {
+    for attachment in try await repository.fetch(setLogID: removal.setID)
+    where attachment.studentID == studentID && attachment.remoteAttachmentID == removal.videoID
+      && attachment.status == .uploaded && attachment.pendingDraftID == nil
+    {
+      await remove(attachmentID: attachment.id)
+      guard try await repository.fetch(id: attachment.id) == nil else {
+        throw CocoaError(.fileWriteUnknown)
+      }
+    }
+    broadcast(.deliveredVideoRemoved(removal.videoID))
+  }
+
   /// Cancels any in-flight upload, abandons an unfinished remote upload, and
   /// deletes all local record, video, and chunk files. A ready attachment is
   /// only unlinked locally because the upload abort endpoint rejects it.

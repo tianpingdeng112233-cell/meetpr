@@ -112,7 +112,7 @@ extension InMemoryStudentTrainingLogRepository: StudentAddedLogRepository {
     return saved
   }
 
-  public func deleteAddedSet(id: UUID, studentID: UUID) async throws {
+  public func deleteAddedSet(id: UUID, studentID: UUID, videoID: UUID? = nil) async throws {
     if addedLogs.contains(where: { $0.id == id && $0.studentID == studentID && $0.coachRPE != nil })
       || logsByStudentID[studentID, default: []].contains(where: {
         $0.id == id && $0.coachRPE != nil

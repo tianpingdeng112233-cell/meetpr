@@ -14,30 +14,28 @@ import RepositoryContracts
       let receipt = try await write(record)
       await bindPendingVideos(record, receipt: receipt)
       return receipt
-    } catch let error as APIError {
-      if case .httpStatus(let status, _) = error, (400..<500).contains(status),
-        status != 408 && status != 429
-      {
-        throw SetSyncFailure.rejected
+    } catch {
+      let status: Int
+      switch error {
+      case APIError.httpStatus(let code, _), APIClientError.httpStatus(let code, _): status = code
+      case StudentAddedLogError.coachFeedback where record.confirmedVideoID != nil:
+        throw SetSyncFailure.videoRemovalRefused(StudentStrings.localized(.addedRated))
+      default: throw error
       }
-      throw error
-    } catch let error as APIClientError {
-      if case .httpStatus(let status, _) = error, (400..<500).contains(status),
-        status != 408 && status != 429
-      {
-        throw SetSyncFailure.rejected
+      guard (400..<500).contains(status), status != 408, status != 429 else { throw error }
+      if record.confirmedVideoID != nil {
+        throw SetSyncFailure.videoRemovalRefused(
+          TodayWorkoutViewModel.videoRemovalErrorMessage(for: error))
       }
-      throw error
+      throw SetSyncFailure.rejected
     }
   }
 
   private func write(_ record: PendingSetRecord) async throws -> SetSyncReceipt {
     if record.deleting {
       if let id = record.draft.loggedSetID {
-        guard let repository = logs as? any StudentAddedLogRepository else {
-          throw SetSyncFailure.rejected
-        }
-        try await repository.deleteAddedSet(id: id, studentID: record.studentID)
+        try await deleteAddedSet(
+          id: id, studentID: record.studentID, videoID: record.confirmedVideoID)
       }
       return .deleted
     }
@@ -66,6 +64,17 @@ import RepositoryContracts
       }.map(\.setIndex)
       // Persist the allocation before sending. A lost response then retries the same slot.
       throw SetSyncFailure.convertToAdded((occupied.max() ?? -1) + 1)
+    }
+  }
+
+  func deleteAddedSet(id: UUID, studentID: UUID, videoID: UUID?) async throws {
+    guard let repository = logs as? any StudentAddedLogRepository else {
+      throw StudentAddedLogError.unavailable
+    }
+    try await repository.deleteAddedSet(id: id, studentID: studentID, videoID: videoID)
+    if let videoID {
+      try await videos?.finishConfirmedRemoval(
+        ConfirmedSetVideoRemoval(setID: id, videoID: videoID), studentID: studentID)
     }
   }
 

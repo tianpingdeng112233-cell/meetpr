@@ -66,3 +66,19 @@ func studentAddedErrorCodesSurviveTransport(code: String) async throws {
   let dto = try MeetPRCodec.decoder.decode(SetLogDTO.self, from: Data(json.utf8))
   #expect(dto.planDayID == nil)
 }
+
+@Test func confirmedVideoDeletionTargetsOnlyTheDisplayedAttachment() async throws {
+  let setID = UUID()
+  let videoID = UUID()
+  let api = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
+    #expect(request.httpMethod == "DELETE")
+    #expect(request.url?.path == "/sets/\(setID.uuidString)")
+    let url = try #require(request.url)
+    #expect(
+      URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [
+        URLQueryItem(name: "videoId", value: videoID.uuidString)
+      ])
+    return APIResponse(data: Data(), statusCode: 204)
+  }
+  try await api.deleteStudentAddedSet(id: setID, videoID: videoID, accessToken: "test")
+}

@@ -78,7 +78,7 @@ private struct CompleteAddedLedger: StudentAddedLogRepository {
   }
   func recordSet(_ log: StudentSetLog) async throws -> StudentSetLog { log }
   func recordAddedSet(_ log: StudentAddedSetLog) async throws -> StudentAddedSetLog { log }
-  func deleteAddedSet(id: UUID, studentID: UUID) async throws {}
+  func deleteAddedSet(id: UUID, studentID: UUID, videoID: UUID?) async throws {}
 }
 
 private actor RecoveringAddedCatalog: StudentPlanRepository, ExerciseCatalogReading {

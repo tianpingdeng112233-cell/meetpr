@@ -31,6 +31,18 @@ actor JSONFileCache<Value: Codable & Sendable> {
     }
   }
 
+  func updateValues(
+    fileNamePrefix: String, replacing: @Sendable (Value) -> Value?
+  ) throws {
+    guard fileManager.fileExists(atPath: directory.path) else { return }
+    for name in try fileManager.contentsOfDirectory(atPath: directory.path)
+    where name.hasPrefix(fileNamePrefix) && name.hasSuffix(".json") {
+      if let current = load(fileName: name), let updated = replacing(current) {
+        try save(updated, fileName: name)
+      }
+    }
+  }
+
   func remove(fileName: String) {
     try? fileManager.removeItem(at: fileURL(fileName: fileName))
   }

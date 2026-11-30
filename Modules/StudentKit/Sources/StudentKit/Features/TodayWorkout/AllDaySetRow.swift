@@ -9,6 +9,7 @@ struct AllDaySetRow: View {
   let onVideo: () -> Void
   @Environment(WorkoutKeypadSession.self) private var keypad: WorkoutKeypadSession?
   @State private var showsRemoval = false
+  @State private var videoRemoval: ConfirmedSetVideoRemoval?
   @State private var swipeTapState = AllDaySwipeDelete.TapState.idle
   @State private var swipeCloseRequest = 0
   @Environment(VideoAttachmentViewModel.self) private var uploads: VideoAttachmentViewModel?
@@ -22,6 +23,12 @@ struct AllDaySetRow: View {
   private var shortReps: Bool {
     guard let actual = draft.actualReps, let target = draft.prescribed.reps else { return false }
     return actual < target
+  }
+
+  private var camera: AllDaySetVideoButton {
+    AllDaySetVideoButton(
+      draft: draft, trainingDate: viewModel?.currentDay?.scheduledDate ?? .distantPast,
+      editable: editable, uploads: uploads, replay: replay, onEditVideo: onVideo)
   }
 
   var body: some View {
@@ -50,9 +57,7 @@ struct AllDaySetRow: View {
       if draft.isWarmup {
         Color.clear.frame(width: 40, height: 40)
       } else {
-        AllDaySetVideoButton(
-          draft: draft, trainingDate: viewModel?.currentDay?.scheduledDate ?? .distantPast,
-          editable: editable, uploads: uploads, replay: replay, onEditVideo: onVideo)
+        camera
       }
       if case .percentage(let value) = draft.prescribed.intensity {
         Text(StudentFormatting.decimal(value) + "%")
@@ -73,22 +78,49 @@ struct AllDaySetRow: View {
       AllDaySwipeDeleteModifier(
         enabled: canSwipe, rowID: draft.id, tapState: $swipeTapState,
         closeRequest: swipeCloseRequest
-      ) { showsRemoval = true }
+      ) { requestRemoval() }
     )
     .contextMenu {
       if editable, removable {
-        Button(StudentStrings.localized(.addedRemove), role: .destructive) { showsRemoval = true }
+        Button(StudentStrings.localized(.addedRemove), role: .destructive) { requestRemoval() }
       }
     }
     .accessibilityAction(named: Text(StudentStrings.localized(.addedRemoveSet))) {
-      if canSwipe { showsRemoval = true }
+      if canSwipe { requestRemoval() }
     }
     .confirmationDialog(StudentStrings.localized(.addedConfirmSet), isPresented: $showsRemoval) {
       Button(StudentStrings.localized(.addedRemove), role: .destructive) {
         Task { _ = await viewModel?.removeStudentRow(id: draft.id) }
       }
     }
-    .preference(key: TrainingPresentationBlockedKey.self, value: showsRemoval)
+    .alert(
+      StudentStrings.localized(.addedConfirmSetVideo),
+      isPresented: Binding(get: { videoRemoval != nil }, set: { if !$0 { videoRemoval = nil } }),
+      presenting: videoRemoval
+    ) { removal in
+      Button(StudentStrings.localized(.addedCancel), role: .cancel) {}
+      Button(StudentStrings.localized(.addedRemoveTogether), role: .destructive) {
+        Task {
+          _ = await viewModel?.removeStudentRow(
+            id: draft.id, withVideo: removal, manager: uploads?.manager)
+        }
+      }
+    }
+    .disabled(viewModel?.setSyncQueue?.isRemovingVideo(setID: draft.loggedSetID) == true)
+    .preference(
+      key: TrainingPresentationBlockedKey.self, value: showsRemoval || videoRemoval != nil)
+  }
+
+  private func requestRemoval() {
+    guard draft.isExtra, !draft.isWarmup, camera.hasVideo else {
+      showsRemoval = true
+      return
+    }
+    if let removal = camera.deliveredVideoRemoval {
+      videoRemoval = removal
+    } else {
+      viewModel?.showAddedVideoError()
+    }
   }
 
   private func openEditor(_ field: MeetPRNumberPad.Field) {

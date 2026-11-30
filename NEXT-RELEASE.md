@@ -8,7 +8,7 @@
 
 ## 本版将包含
 
-候选待登记。
+- P1 候选：全天一览左滑删除带视频的额外组时，可确认一起删除。依赖后端 [#444](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/444) 完成 0092 迁移及部署验收。[iOS 验收记录](docs/journal/2026-11-30-092-extra-set-video-removal.md)
 
 ## 延期候选（未排期，前置解锁后另行排期）
 

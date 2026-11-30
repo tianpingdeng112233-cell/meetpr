@@ -102,6 +102,41 @@ import Testing
     #expect(queue.pendingCount == 1)
   }
 
+  @Test func confirmedDeletionKeepsTheSetUntilServerAcknowledgesTheExactVideo() async throws {
+    let storage = MemorySetSyncStorage()
+    let student = UUID()
+    let day = UUID()
+    let video = UUID()
+    var row = Self.draft()
+    row.isExtra = true
+    row.loggedSetID = UUID()
+    let queue = try SetSyncQueue(studentID: student, storage: storage) { _ in .deleted }
+    try queue.enqueue(
+      dayID: day, trainingDate: .now, draft: row, deleting: true, confirmedVideoID: video)
+    var attempts = 0
+    let restored = try SetSyncQueue(studentID: student, storage: storage) { record in
+      #expect(record.confirmedVideoID == video)
+      attempts += 1
+      if attempts == 1 { throw URLError(.notConnectedToInternet) }
+      return .deleted
+    }
+    await restored.drain()
+    #expect(restored.overlay(dayID: day, drafts: [row]).map(\.id) == [row.id])
+    await restored.drain()
+    var replacement = row
+    replacement.loggedSetID = UUID()
+    #expect(restored.overlay(dayID: day, drafts: [row]).isEmpty)
+    #expect(
+      restored.overlay(dayID: day, drafts: [row, replacement]).map(\.loggedSetID) == [
+        replacement.loggedSetID
+      ])
+    #expect(
+      restored.overlay(dayID: day, drafts: [replacement]).map(\.loggedSetID) == [
+        replacement.loggedSetID
+      ])
+    #expect(restored.records.isEmpty)
+  }
+
   static func draft() -> TodayWorkoutSetRowDraft {
     TodayWorkoutSetRowDraft(
       id: UUID(), planExerciseID: UUID(), exerciseID: UUID(), exerciseName: "Bench",

@@ -1,6 +1,13 @@
 import Networking
 
 extension TodayWorkoutViewModel {
+  static func videoRemovalErrorMessage(for error: Error) -> String {
+    if BackendErrorEnvelope.machineCode(from: error) == "SET_HAS_ATTACHMENT" {
+      return StudentStrings.localized(.addedVideoRemovalRefused)
+    }
+    return recordingErrorMessage(for: error)
+  }
+
   static func recordingErrorMessage(for error: Error) -> String {
     if isAuthExpired(error) {
       return StudentStrings.localized(.todayWorkoutViewModelRecordingError001)
@@ -29,6 +36,7 @@ extension TodayWorkoutViewModel {
       switch addedError {
       case .dayConflict: return StudentStrings.localized(.addedDayConflict)
       case .coachFeedback: return StudentStrings.localized(.addedRated)
+      case .videoRemovalPending: return StudentStrings.localized(.addedVideoRemovalPending)
       case .unavailable: break
       }
     }

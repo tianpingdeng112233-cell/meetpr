@@ -6,7 +6,7 @@ import RepositoryContracts
 public protocol StudentAddedLogRepository: StudentTrainingLogRepository {
   func fetchAllLogs(studentID: UUID, in range: ClosedRange<Date>) async throws -> StudentWorkoutLogs
   func recordAddedSet(_ log: StudentAddedSetLog) async throws -> StudentAddedSetLog
-  func deleteAddedSet(id: UUID, studentID: UUID) async throws
+  func deleteAddedSet(id: UUID, studentID: UUID, videoID: UUID?) async throws
 }
 
 public struct StudentWorkoutLogs: Sendable {

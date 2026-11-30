@@ -18,9 +18,14 @@ extension APIClient {
     try await post(path: "/sets/log", body: request, accessToken: accessToken)
   }
 
-  public func deleteStudentAddedSet(id: UUID, accessToken: String) async throws {
+  public func deleteStudentAddedSet(id: UUID, videoID: UUID? = nil, accessToken: String)
+    async throws
+  {
     do {
-      try await deleteNoContent(path: "/sets/\(id.uuidString)", accessToken: accessToken)
+      try await deleteNoContent(
+        path: "/sets/\(id.uuidString)",
+        queryItems: videoID.map { [URLQueryItem(name: "videoId", value: $0.uuidString)] } ?? [],
+        accessToken: accessToken)
     } catch {
       guard BackendErrorEnvelope.machineCode(from: error) == "SET_NOT_FOUND" else { throw error }
     }

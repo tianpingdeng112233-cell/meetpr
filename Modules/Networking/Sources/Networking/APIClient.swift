@@ -227,14 +227,6 @@ public final class APIClient: Sendable {
     _ = try await perform(request, unauthorizedAccessToken: accessToken)
   }
 
-  public func deleteNoContent(path: String, accessToken: String) async throws {
-    var request = URLRequest(url: url(path: path))
-    request.httpMethod = "DELETE"
-    authorize(&request, accessToken: accessToken)
-
-    _ = try await perform(request, unauthorizedAccessToken: accessToken)
-  }
-
   private func url(for endpoint: Endpoint) -> URL {
     let path = endpoint.path.hasPrefix("/") ? String(endpoint.path.dropFirst()) : endpoint.path
     return baseURL.appending(path: path)
@@ -330,6 +322,16 @@ public final class APIClient: Sendable {
 }
 
 extension APIClient {
+  public func deleteNoContent(
+    path: String, queryItems: [URLQueryItem] = [], accessToken: String
+  ) async throws {
+    var request = URLRequest(url: url(path: path, queryItems: queryItems))
+    request.httpMethod = "DELETE"
+    authorize(&request, accessToken: accessToken)
+
+    _ = try await perform(request, unauthorizedAccessToken: accessToken)
+  }
+
   public func delete<Response: Decodable>(
     path: String, accessToken: String, as responseType: Response.Type = Response.self
   ) async throws -> Response {

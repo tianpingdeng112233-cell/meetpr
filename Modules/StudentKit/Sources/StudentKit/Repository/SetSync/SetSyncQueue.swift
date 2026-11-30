@@ -9,6 +9,7 @@ import Observation
   private(set) var records: [PendingSetRecord]
   private(set) var revision = 0
   private(set) var isOffline = false
+  var onVideoRemovalRefused: (@MainActor (PendingSetRecord, String) -> Bool)?
   var onAcknowledged: (@MainActor (PendingSetRecord, SetSyncReceipt) async -> Void)?
   private var observers: [UUID: @MainActor () -> Void] = [:]
   private var active = true
@@ -64,21 +65,34 @@ import Observation
     records.contains { $0.dayID == dayID && $0.isPending && $0.rejected }
   }
 
+  func isRemovingVideo(setID: UUID?) -> Bool {
+    guard let setID else { return false }
+    return records.contains {
+      $0.confirmedVideoID != nil && $0.isPending && $0.draft.loggedSetID == setID
+    }
+  }
+
   func enqueue(
     dayID: UUID, trainingDate: Date, draft: TodayWorkoutSetRowDraft,
-    recordedAt: Date = Date(), deleting: Bool = false, loggedDate: String? = nil
+    recordedAt: Date = Date(), deleting: Bool = false, confirmedVideoID: UUID? = nil,
+    loggedDate: String? = nil
   ) throws {
+    guard !isRemovingVideo(setID: draft.loggedSetID) else {
+      throw StudentAddedLogError.videoRemovalPending
+    }
     var record = PendingSetRecord(
       id: UUID(), studentID: studentID, dayID: dayID, trainingDate: trainingDate,
       draft: draft, recordedAt: recordedAt,
       loggedDate: loggedDate
         ?? TodayWorkoutViewModel.gymDate(
           recordedAt, calendar: WorkoutDatePolicy.deviceCalendar),
-      deleting: deleting)
+      confirmedVideoID: confirmedVideoID, deleting: deleting)
     if let previous = records.last(where: { $0.draftOnly != true && sameSlot($0, record) }) {
       record.loggedDate = previous.loggedDate
       record.fallbackSetIndex = previous.fallbackSetIndex
-      record.draft.loggedSetID = previous.draft.loggedSetID ?? record.draft.loggedSetID
+      if confirmedVideoID == nil {
+        record.draft.loggedSetID = previous.draft.loggedSetID ?? record.draft.loggedSetID
+      }
     } else if draft.isStudentAdded, loggedDate == nil,
       let previous = records.first(where: {
         $0.draftOnly != true && $0.dayID == dayID
@@ -115,14 +129,14 @@ import Observation
     for index in next.indices where next[index].dayID == dayID && next[index].synced {
       let local = next[index].draft
       let server = drafts.first { $0.loggedSetID != nil && $0.loggedSetID == local.loggedSetID }
-      if next[index].deleting && server == nil
-        || server.map({
-          $0.recordedAt.map { $0 >= (local.recordedAt ?? next[index].recordedAt) } == true
-            && $0.completed == local.completed && $0.failed == local.failed
-            && $0.actualWeight == local.actualWeight && $0.actualReps == local.actualReps
-            && $0.actualRPE == local.actualRPE && $0.actualRIR == local.actualRIR
-        }) == true
-      {
+      if next[index].deleting {
+        next[index].confirmed = server == nil
+      } else if server.map({
+        $0.recordedAt.map { $0 >= (local.recordedAt ?? next[index].recordedAt) } == true
+          && $0.completed == local.completed && $0.failed == local.failed
+          && $0.actualWeight == local.actualWeight && $0.actualReps == local.actualReps
+          && $0.actualRPE == local.actualRPE && $0.actualRIR == local.actualRIR
+      }) == true {
         next[index].confirmed = true
       }
     }
@@ -198,12 +212,9 @@ import Observation
         try acknowledge(record, receipt: receipt)
         retryAttempt = 0
         await onAcknowledged?(record, receipt)
-      } catch SetSyncFailure.convertToAdded(let setIndex) {
+      } catch let failure as SetSyncFailure {
         guard active, generation == sendingGeneration, !Task.isCancelled else { return }
-        do { try convertToAdded(record, startingAt: setIndex) } catch { return }
-      } catch SetSyncFailure.rejected {
-        guard active, generation == sendingGeneration, !Task.isCancelled else { return }
-        do { try reject(record) } catch { return }
+        do { try handle(failure, record: record) } catch { return }
       } catch {
         recordTransportFailure(error)
         return
@@ -258,13 +269,30 @@ import Observation
 }
 
 extension SetSyncQueue {
-  private func reject(_ record: PendingSetRecord) throws {
+  private func handle(_ failure: SetSyncFailure, record: PendingSetRecord) throws {
     var next = records
-    if let index = next.firstIndex(where: { $0.id == record.id }) {
-      next[index].rejected = true
+    guard let index = next.firstIndex(where: { $0.id == record.id }) else { return }
+    switch failure {
+    case .convertToAdded(let slot):
+      try convertToAdded(record, startingAt: slot)
+      return
+    case .rejected: next[index].rejected = true
+    case .videoRemovalRefused(let message): next[index].videoRemovalError = message
     }
     try save(next)
     records = next
+    changed()
+    presentVideoRemovalRefusal()
+  }
+
+  /// A background wake can receive the refusal before a training screen exists.
+  func presentVideoRemovalRefusal() {
+    guard let record = records.first(where: { $0.videoRemovalError != nil }),
+      let message = record.videoRemovalError, onVideoRemovalRefused?(record, message) == true
+    else { return }
+    let remaining = records.filter { $0.id != record.id }
+    guard (try? save(remaining)) != nil else { return }
+    records = remaining
     changed()
   }
 
@@ -292,7 +320,10 @@ extension SetSyncQueue {
     case .deleted: canonicalID = nil
     }
     if let canonicalID {
-      for slot in next.indices where next[slot].draftOnly != true && sameSlot(next[slot], record) {
+      for slot in next.indices
+      where next[slot].draftOnly != true
+        && next[slot].confirmedVideoID == nil && sameSlot(next[slot], record)
+      {
         next[slot].draft.loggedSetID = canonicalID
         if case .added = receipt { next[slot].draft.studentAddedDayID = record.dayID }
       }

@@ -81,6 +81,7 @@ public enum VideoUploadEvent: Equatable, Sendable {
   /// `progress` is 0...1 across the part uploads; nil when unchanged.
   case updated(VideoAttachment, progress: Double?)
   case removed(setLogID: UUID, attachmentID: UUID)
+  case deliveredVideoRemoved(UUID)
   case retryUnavailable(
     setLogID: UUID, attachmentID: UUID, reason: VideoRetryUnavailableReason)
 }
