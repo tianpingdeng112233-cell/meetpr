@@ -41,6 +41,7 @@ enum GlobalAuthErrorMessage {
 
   private static func message(for code: AuthErrorCode, buildTrack: MeetPRBuildTrack) -> String {
     switch code {
+    case .accountSuspended: return AppShellStrings.accountSuspended
     case .invalidCredentials:
       return EmailAuthStrings.text("auth.invalidCredentials", track: buildTrack)
     case .invalidIdentityToken:
@@ -149,7 +150,9 @@ final class GlobalLoginViewModel {
     do {
       try await operation()
     } catch {
-      toastMessage = GlobalAuthErrorMessage.message(for: error, buildTrack: buildTrack)
+      if (error as? AuthRepositoryError)?.isSuspension != true {
+        toastMessage = GlobalAuthErrorMessage.message(for: error, buildTrack: buildTrack)
+      }
     }
     isSubmitting = false
   }

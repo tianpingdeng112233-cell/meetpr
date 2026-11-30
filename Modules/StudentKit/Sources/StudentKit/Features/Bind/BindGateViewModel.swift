@@ -3,40 +3,6 @@ import Foundation
 import Observation
 import RepositoryContracts
 
-/// Neutral notices shown atop the enter-code page (spec 031 D8: rejection is
-/// never surfaced as rejection — wiki §3.4 silent semantics).
-public enum BindNotice: Hashable, Sendable {
-  /// Latest request was rejected — neutral copy, no "拒绝" wording.
-  case coachNotAccepting
-  /// Latest request lazily expired after 7 days.
-  case requestExpired
-  /// Coach ended the binding; training history remains available (spec 098).
-  case coachUnlinked(coachDisplayName: String?)
-  /// Stashed code turned out invalid at submit time.
-  case invalidCode
-  /// Auto-resubmission failed on transport; stash kept.
-  case network
-
-  public var message: String {
-    switch self {
-    case .coachNotAccepting:
-      StudentStrings.localized(.bindGateViewModel001)
-    case .requestExpired:
-      StudentStrings.localized(.bindGateViewModel002)
-    case .coachUnlinked(let coachDisplayName):
-      if let coachDisplayName {
-        StudentStrings.replacing(.bindGateViewModel005, values: [coachDisplayName])
-      } else {
-        StudentStrings.localized(.bindGateViewModel006)
-      }
-    case .invalidCode:
-      StudentStrings.localized(.bindGateViewModel003)
-    case .network:
-      StudentStrings.localized(.bindGateViewModel004)
-    }
-  }
-}
-
 public enum BindGateState: Equatable, Sendable {
   case loading
   case needsCode(prefillDisplayName: String?, notice: BindNotice?)
@@ -80,6 +46,10 @@ public final class BindGateViewModel {
 
   let firstRun: BindFirstRunExperience
 
+  private let defaults: UserDefaults
+  public private(set) var isUnbinding = false
+  /// Binding being self-ended now; a refresh before the POST reply must stay silent.
+  private var unbindingRequestID: UUID?
   private let bind: any BindRepository
   private let stash: any PendingBindCodeStoring
   private let isOnboardingComplete: @Sendable () async -> Bool
@@ -111,6 +81,7 @@ public final class BindGateViewModel {
         _ oldCoachID: UUID?, _ newCoachID: UUID?
       ) async -> Void = { _, _ in }
   ) {
+    self.defaults = firstRunDefaults
     self.firstRun = BindFirstRunExperience(studentID: studentId, defaults: firstRunDefaults)
     self.studentId = studentId
     self.bind = bind
@@ -122,6 +93,35 @@ public final class BindGateViewModel {
       BindOfflineRecovery(studentID: studentId, defaults: firstRunDefaults, hasCachedTraining: $0)
     }
     self.willApplyBindingChange = willApplyBindingChange
+  }
+
+}
+
+extension BindGateViewModel {
+  private var selfUnboundKey: String { "meetpr.bind.selfUnbound.\(studentId.uuidString)" }
+
+  private func unboundNotice(for request: BindRequest?) -> BindNotice? {
+    if let request,
+      request.id == unbindingRequestID
+        || defaults.string(forKey: selfUnboundKey) == request.id.uuidString
+    {
+      return nil
+    }
+    return Self.notice(for: request)
+  }
+
+  public func unbind(requestID: UUID) async throws {
+    guard case .bound(let request) = state, request.id == requestID, !isUnbinding else { return }
+    isUnbinding = true
+    unbindingRequestID = requestID
+    defer { (isUnbinding, unbindingRequestID) = (false, nil) }
+    try await bind.unbind()
+    defaults.set(request.id.uuidString, forKey: selfUnboundKey)
+    guard case .bound(let current) = state, current.id == requestID else { return }
+    fetchGeneration &+= 1
+    offlineRecovery?.remember(nil)
+    stash.clear(studentId: studentId)
+    await apply(.needsCode(prefillDisplayName: nil, notice: nil), generation: fetchGeneration)
   }
 
   public func load() async {
@@ -293,7 +293,7 @@ public final class BindGateViewModel {
 
   private func resolveUnbound(latest: BindRequest?) async -> BindGateState {
     guard let pending = stash.peek(studentId: studentId) else {
-      return .needsCode(prefillDisplayName: nil, notice: Self.notice(for: latest))
+      return .needsCode(prefillDisplayName: nil, notice: unboundNotice(for: latest))
     }
 
     guard await isOnboardingComplete() else {
@@ -354,7 +354,7 @@ public final class BindGateViewModel {
         return .pendingAcceptance(mine)
       }
     case .none, .rejected, .expired, .cancelled:
-      return .needsCode(prefillDisplayName: nil, notice: Self.notice(for: mine))
+      return .needsCode(prefillDisplayName: nil, notice: unboundNotice(for: mine))
     }
     return .failed
   }

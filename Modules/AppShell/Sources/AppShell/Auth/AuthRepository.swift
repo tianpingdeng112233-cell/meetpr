@@ -45,6 +45,7 @@ public struct AuthValidationIssue: Sendable, Equatable {
 }
 
 public enum AuthErrorCode: String, Sendable, Equatable {
+  case accountSuspended = "ACCOUNT_SUSPENDED"
   case invalidCredentials = "AUTH_INVALID_CREDENTIALS"
   case invalidIdentityToken = "AUTH_INVALID_IDENTITY_TOKEN"
   case invalidSignupCode = "AUTH_INVALID_SIGNUP_CODE"
@@ -65,6 +66,11 @@ public enum AuthRepositoryError: Error, Sendable, Equatable {
   case decoding
   case network
   case server(statusCode: Int)
+
+  var isSuspension: Bool {
+    guard case .backend(let status, .accountSuspended, _) = self else { return false }
+    return status == 401 || status == 403
+  }
 
   public var clearsBootstrapSession: Bool {
     switch self {
@@ -149,6 +155,14 @@ public struct NetworkingAuthRepository: AuthRepository {
     do {
       let response = try await api.refresh(refreshToken: refreshToken)
       return TokenPair(accessToken: response.accessToken, refreshToken: response.refreshToken)
+    } catch APIError.httpStatus(401, let data) {
+      if let envelope = try? JSONDecoder().decode(AuthErrorEnvelopeDTO.self, from: data),
+        envelope.error == AuthErrorCode.invalidRefresh.rawValue,
+        envelope.reason == AuthErrorCode.accountSuspended.rawValue
+      {
+        throw AuthRepositoryError.backend(statusCode: 401, code: .accountSuspended, issues: [])
+      }
+      throw Self.mapHTTPStatus(401, data: data)
     } catch {
       throw Self.map(error)
     }
@@ -210,6 +224,8 @@ public struct NetworkingAuthRepository: AuthRepository {
     switch error {
     case .invalidResponse:
       return .network
+    case .accountSuspended:
+      return .backend(statusCode: 403, code: .accountSuspended, issues: [])
     case .authInvalid:
       return .backend(statusCode: 401, code: .invalidRefresh, issues: [])
     case .httpStatus(let statusCode, let data):

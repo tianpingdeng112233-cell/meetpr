@@ -1,5 +1,7 @@
+import CoreModels
 import Foundation
 import Networking
+import RepositoryContracts
 import Testing
 
 @testable import StudentKit
@@ -69,4 +71,88 @@ func uploadManagerRetriesTransientComplete409(
   #expect(VideoUploadCompleteConflict(apiError: ready).status == .ready)
   #expect(VideoUploadCompleteConflict(apiError: completing).status == .completing)
   #expect(VideoUploadCompleteConflict(apiError: malformed).status == nil)
+}
+
+@Test func suspendedVideoResumesWithItsUploadedPartsAfterLogin() async throws {
+  let harness = VideoUploadHarness()
+  let owner = UUID()
+  await harness.manager.recoverInterruptedUploads(studentID: owner)
+  await harness.service.setCompleteError(SessionStateReaderError.authenticationExpired)
+  let record = try await harness.manager.enqueue(
+    sourceURL: harness.sourceURL, setLogID: UUID(), studentID: owner)
+  try await waitUntil { await harness.service.calls.contains { $0.hasPrefix("complete:") } }
+  let paused = try await waitForStatus(
+    harness.repository, id: record.id, oneOf: [.pending, .failed])
+  #expect(paused.awaitsStudentLogin)
+  #expect(
+    try JSONDecoder().decode(VideoAttachment.self, from: JSONEncoder().encode(paused)) == paused)
+  #expect(paused.uploadRetryCount == 0)
+  #expect(paused.firstUploadFailureAt == nil)
+  #expect(paused.status == .pending)
+  await harness.manager.recoverInterruptedUploads(studentID: UUID())
+  await harness.service.setCompleteError(APIError.httpStatus(404, Data()))
+  let session = UUID().uuidString
+  await harness.manager.receiveBackgroundEvent(
+    .sessionEventsFinished(identifier: session, completionToken: .init(sessionIdentifier: session)))
+  #expect(await harness.service.calls.filter { $0.hasPrefix("complete:") }.count == 1)
+  try #require(try await harness.repository.fetch(id: record.id) == paused)
+  await harness.service.setCompleteError(nil)
+  await harness.manager.recoverInterruptedUploads(studentID: record.studentID)
+  _ = try await waitForStatus(harness.repository, id: record.id, oneOf: [.uploaded])
+  #expect(await harness.service.partAttempts.values.allSatisfy { $0 == 1 })
+}
+
+/// Delegates to the in-memory store but refuses to persist the first pause marker.
+private actor PauseSaveFailingRepository: VideoAttachmentRepository {
+  let inner = InMemoryVideoAttachmentRepository()
+  private var failedPause = false
+
+  func save(_ attachment: VideoAttachment) async throws {
+    if attachment.awaitsStudentLogin && !failedPause {
+      failedPause = true
+      throw CocoaError(.fileWriteOutOfSpace)
+    }
+    try await inner.save(attachment)
+  }
+  func persistUploadedPart(
+    _ part: VideoUploadedPart, recordID: UUID, expectedUploadGeneration: Int
+  ) async throws -> VideoAttachment? {
+    try await inner.persistUploadedPart(
+      part, recordID: recordID, expectedUploadGeneration: expectedUploadGeneration)
+  }
+  func fetch(id: UUID) async throws -> VideoAttachment? { try await inner.fetch(id: id) }
+  func fetch(setLogID: UUID) async throws -> [VideoAttachment] {
+    try await inner.fetch(setLogID: setLogID)
+  }
+  func fetchAll(studentID: UUID) async throws -> [VideoAttachment] {
+    try await inner.fetchAll(studentID: studentID)
+  }
+  func delete(id: UUID) async throws { try await inner.delete(id: id) }
+  func playbackURL(for attachment: VideoAttachment) async throws -> URL? { nil }
+}
+
+@Test func suspendedVideoStillResumesWhenThePauseMarkerFailsToSave() async throws {
+  let service = MockVideoUploadService()
+  let repository = PauseSaveFailingRepository()
+  let directory = FileManager.default.temporaryDirectory
+    .appendingPathComponent("video-upload-tests-\(UUID().uuidString)", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  let sourceURL = directory.appending(path: "incoming.mov")
+  try Data([0x01]).write(to: sourceURL)
+  let manager = VideoUploadManager(
+    service: service, exporter: MockVideoExporter(), repository: repository,
+    configuration: VideoUploadHarness.testConfiguration(), filesDirectory: directory,
+    retryScheduler: UploadRetryScheduler(backoffSeconds: [0, 0, 0, 0, 0], timeBoxSeconds: 1_800),
+    failureNotifier: nil)
+  let owner = UUID()
+  await manager.recoverInterruptedUploads(studentID: owner)
+  await service.setCompleteError(SessionStateReaderError.authenticationExpired)
+  let record = try await manager.enqueue(sourceURL: sourceURL, setLogID: UUID(), studentID: owner)
+  try await waitUntil { await service.calls.contains { $0.hasPrefix("complete:") } }
+  // The pause marker was refused; give the failure path a moment to settle.
+  try await waitUntil { try await repository.inner.fetch(id: record.id) != nil }
+  await service.setCompleteError(nil)
+  await manager.recoverInterruptedUploads(studentID: owner)
+  _ = try await waitForStatus(repository, id: record.id, oneOf: [.uploaded])
 }

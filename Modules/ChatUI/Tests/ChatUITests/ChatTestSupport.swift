@@ -15,9 +15,32 @@ enum PlannedChatSend: Sendable {
   case message(ChatMessage)
   case failure
   case bindRequired
+  case blocked
 }
 
 actor TestChatRepository: ChatRepository {
+  private var holdsReport = false
+  private var report: CheckedContinuation<Void, Never>?
+  private(set) var reportCount = 0
+  private(set) var submittedItems: [ReportItem]?
+  private(set) var submittedExplanation: String?
+
+  func holdReport() { holdsReport = true }
+
+  func acceptReport() {
+    report?.resume()
+    report = nil
+  }
+
+  func submitReport(
+    in conversationID: UUID, reason: ReportReason, explanation: String?, items: [ReportItem]
+  ) async throws {
+    guard holdsReport else { throw ChatTestError.failed }
+    reportCount += 1
+    (submittedItems, submittedExplanation) = (items, explanation)
+    await withCheckedContinuation { report = $0 }
+  }
+
   private var conversations: [ChatConversation] = []
   private var pageResults: [Result<ChatMessagePage, ChatTestError>] = []
   private var plannedTextSends: [PlannedChatSend] = []
@@ -232,6 +255,7 @@ actor TestChatRepository: ChatRepository {
       return message
     case .failure:
       throw ChatTestError.failed
+    case .blocked: throw ChatRepositoryError.contentBlocked
     case .bindRequired:
       throw ChatRepositoryError.bindRequired
     }

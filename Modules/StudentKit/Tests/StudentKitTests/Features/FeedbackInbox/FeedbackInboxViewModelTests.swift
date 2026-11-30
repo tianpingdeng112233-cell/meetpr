@@ -139,21 +139,21 @@ private enum EmptyStateFeedbackError: Error {
 }
 
 private actor EmptyStateFeedbackRepository: StudentFeedbackRepository {
-  private var continuation: CheckedContinuation<[CoachFeedback], any Error>?
+  private var continuations: [CheckedContinuation<[CoachFeedback], any Error>] = []
+
+  var waitingCount: Int { continuations.count }
 
   var isWaiting: Bool {
-    continuation != nil
+    !continuations.isEmpty
   }
 
   func resolve(_ result: Result<[CoachFeedback], EmptyStateFeedbackError>) {
-    guard let continuation else { return }
-    self.continuation = nil
-    continuation.resume(with: result)
+    continuations.removeLast().resume(with: result)
   }
 
   func fetchInbox(studentID: UUID) async throws -> [CoachFeedback] {
     try await withCheckedThrowingContinuation { continuation in
-      self.continuation = continuation
+      continuations.append(continuation)
     }
   }
 
@@ -194,4 +194,28 @@ private struct FailingVideoMarkerRepository: VideoMarkerRepository {
   func deleteMarker(videoID: UUID, markerID: UUID) async throws {
     throw thrown
   }
+}
+
+@MainActor
+@Test func olderFeedbackReadResponseKeepsKnownRemoval() async throws {
+  let repository = EmptyStateFeedbackRepository()
+  let inbox = FeedbackInboxViewModel(repository: repository)
+  let item = try #require(StudentDemoSeed.makeFeedback().first)
+  let removed = CoachFeedback(
+    id: item.id, coachID: item.coachID, studentID: item.studentID,
+    removed: true, text: "", postedAt: item.postedAt)
+  let initial = Task { await inbox.load(studentID: item.studentID) }
+  while await repository.waitingCount < 1 { await Task.yield() }
+  await repository.resolve(.success([item]))
+  await initial.value
+  let old = Task { await inbox.markRead(item) }
+  while await repository.waitingCount < 1 { await Task.yield() }
+  let recent = Task { await inbox.load(studentID: item.studentID) }
+  while await repository.waitingCount < 2 { await Task.yield() }
+  await repository.resolve(.success([removed]))
+  await recent.value
+  #expect(inbox.items == [removed])
+  await repository.resolve(.success([item]))
+  await old.value
+  #expect(inbox.items == [removed])
 }

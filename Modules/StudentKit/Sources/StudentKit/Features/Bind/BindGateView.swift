@@ -173,6 +173,7 @@ public struct BindGateView<
         ActiveCoachContext(bindRequest: request),
         { await viewModel.refresh() }
       )
+      .environment(viewModel)
       .environment(\.bindFirstRun, viewModel.firstRun)
       .environment(\.refreshBindFirstRun, { await viewModel.refreshFirstRun() })
     case .failed:

@@ -106,10 +106,14 @@ extension VideoUploadManager {
     else { return }
     guard !Task.isCancelled,
       isLiveRetryContext(recordID: recordID, generation: generation),
-      record.status != .uploaded,
+      !record.awaitsStudentLogin, record.status != .uploaded,
       record.status != .failed
     else { return }
 
+    if Self.requiresLogin(for: error) {
+      await pauseUntilLogin(record)
+      return
+    }
     await service.cancelParts(recordID: recordID)
     guard isLiveRetryContext(recordID: recordID, generation: generation) else { return }
     if Self.requiresFreshRemoteSession(for: error) {
@@ -188,7 +192,7 @@ extension VideoUploadManager {
     scheduledRetryGenerations[recordID] = nil
     guard isLiveRetryContext(recordID: recordID, generation: generation) else { return }
     guard let record = try? await repository.fetch(id: recordID),
-      record.status != .uploaded,
+      !record.awaitsStudentLogin, record.status != .uploaded,
       record.status != .failed,
       let firstFailureAt = record.firstUploadFailureAt
     else { return }
@@ -280,6 +284,38 @@ extension VideoUploadManager {
     )
   }
 
+  private func pauseUntilLogin(_ stored: VideoAttachment) async {
+    var record = stored
+    let generation = advanceUploadGeneration(recordID: record.id)
+    record.uploadGeneration = generation
+    record.awaitsStudentLogin = true
+    record.status = .pending
+    record.firstUploadFailureAt = nil
+    do {
+      try await repository.save(record)
+    } catch {
+      // The pause marker never reached disk. Put memory back on the persisted
+      // generation (unless a newer attempt already moved it) so the owner's next
+      // sign-in still treats the record as a dormant upload and resumes it.
+      if uploadGenerations[record.id] == generation {
+        uploadGenerations[record.id] = stored.uploadGeneration
+      }
+      return
+    }
+    guard isLiveRetryContext(recordID: record.id, generation: generation) else { return }
+    await service.cancelParts(recordID: record.id)
+    guard isLiveRetryContext(recordID: record.id, generation: generation) else { return }
+    broadcast(.updated(record, progress: nil))
+  }
+
+  private static func requiresLogin(for error: any Error) -> Bool {
+    if error is SessionStateReaderError { return true }
+    switch error as? APIError {
+    case .accountSuspended, .authInvalid: return true
+    default: return false
+    }
+  }
+
   static func requiresFreshRemoteSession(for error: any Error) -> Bool {
     (error as? VideoPartUploadFailure) == .httpStatus(403)
   }
@@ -299,7 +335,7 @@ extension VideoUploadManager {
       switch apiError {
       case .httpStatus(let statusCode, _):
         return (400..<500).contains(statusCode) ? .deterministic : .transient
-      case .authInvalid:
+      case .authInvalid, .accountSuspended:
         return .deterministic
       case .invalidResponse:
         return .transient

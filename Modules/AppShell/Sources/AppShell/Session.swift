@@ -20,6 +20,7 @@ public final class Session {
   @ObservationIgnored
   static let logger = Logger(subsystem: "com.meetpr.app.appshell", category: "auth")
 
+  public var showsSuspensionNotice = false
   public internal(set) var state: State = .anonymous
   /// True once the cold-start session restore has settled, whatever it settled on.
   public private(set) var hasBootstrapped = false
@@ -137,6 +138,7 @@ public final class Session {
         await tokenStore.clear()
         guard isCurrentSession(generation) else { return }
         state = .anonymous
+        noteSuspension(error)
       }
     }
   }
@@ -154,12 +156,24 @@ public final class Session {
     state = .anonymous
   }
 
+}
+
+extension Session {
   public func bindToErrors(_ errorStream: AsyncStream<APIError>) {
     errorTask?.cancel()
     errorTask = Task { [weak self] in
       for await error in errorStream {
-        guard case .authInvalid = error else { continue }
-        await self?.logout()
+        guard let self else { return }
+        switch error {
+        case .accountSuspended(let token):
+          let generation = self.sessionGeneration
+          guard case .authenticated = self.state, await self.tokenStore.accessToken() == token,
+            self.isCurrentSession(generation)
+          else { continue }
+          await self.logoutForSuspension()
+        case .authInvalid: await self.logout()
+        default: continue
+        }
       }
     }
   }
@@ -223,12 +237,25 @@ public final class Session {
     } catch {
       guard isCurrentSession(generation) else { throw error }
       refreshTask = nil
+      if (error as? AuthRepositoryError)?.isSuspension == true {
+        await logoutForSuspension()
+        throw SessionStateReaderError.authenticationExpired
+      }
       if Self.shouldClearSession(afterRefreshError: error) {
         await logout()
         throw SessionStateReaderError.authenticationExpired
       }
       throw error
     }
+  }
+
+  private func logoutForSuspension() async {
+    await logout()
+    if state == .anonymous { showsSuspensionNotice = true }
+  }
+
+  func noteSuspension(_ error: any Error) {
+    if (error as? AuthRepositoryError)?.isSuspension == true { showsSuspensionNotice = true }
   }
 
   func beginSessionTransition() -> UInt {

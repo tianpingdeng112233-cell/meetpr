@@ -4,11 +4,11 @@ import SwiftUI
 
 struct ExerciseNoteSheet: View {
   let reference: ExerciseRefV1
-  let send: (String) async -> Bool
+  let send: (String) async throws -> Bool
   @Environment(\.dismiss) private var dismiss
   @State private var note = ""
   @State private var sending = false
-  @State private var failed = false
+  @State private var failure: String?
 
   var body: some View {
     ZStack {
@@ -22,8 +22,8 @@ struct ExerciseNoteSheet: View {
           .padding(MeetPRSpacing.space3)
           .background(Color.MeetPR.bgBase, in: .rect(cornerRadius: MeetPRRadius.card))
           .accessibilityIdentifier("allDay.note.input")
-        if failed {
-          Text(StudentStrings.trainingShareConversationFailed)
+        if let failure {
+          Text(failure)
             .foregroundStyle(Color.MeetPR.danger)
         }
         HStack {
@@ -33,7 +33,13 @@ struct ExerciseNoteSheet: View {
           Button(StudentStrings.localized(.allDaySend)) {
             sending = true
             Task {
-              if await send(note) { dismiss() } else { failed = true }
+              do {
+                if try await send(note) {
+                  dismiss()
+                } else {
+                  failure = StudentStrings.trainingShareConversationFailed
+                }
+              } catch { failure = StudentStrings.localized(.contentBlocked) }
               sending = false
             }
           }

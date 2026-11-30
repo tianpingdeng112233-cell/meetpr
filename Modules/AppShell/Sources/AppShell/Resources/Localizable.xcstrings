@@ -2231,6 +2231,52 @@
           }
         }
       }
+    },
+    "appShell.accountSuspended": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account suspended"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "账号已停用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帳號已停用"
+          }
+        }
+      }
+    },
+    "appShell.suspensionContact": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For questions, contact support@meetpr.cn"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如有疑问，请联系 support@meetpr.cn"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如有疑問，請聯絡 support@meetpr.cn"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

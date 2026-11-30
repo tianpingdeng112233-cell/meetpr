@@ -35,6 +35,7 @@ public struct StudentRootView: View {
   @State private var evaluationSummaryViewModel: StudentEvaluationSummaryViewModel
   @State private var notifications: StudentNotificationsCoordinator?
   @State private var exerciseNavigation = ExerciseNoteNavigation()
+  @State private var reportHidesTabBar = false
   @State private var selectedTab = StudentTabShellPresentation.defaultTab
   @State private var trainingPlanRefreshTrigger = StudentTrainingPlanRefreshTrigger()
   @State private var trainingJumpToken = 0
@@ -224,7 +225,9 @@ extension StudentRootView {
     return ZStack {
       if let notifications {
         StudentCoachTab(
-          studentID: studentID, coordinator: notifications, isVisible: selectedTab == .coach,
+          studentID: studentID, coordinator: notifications,
+          isVisible: selectedTab == .coach && !ancestorPresentationBlocked
+            && pendingImportedHistoryReview == nil && !weightEntry.isPresented,
           onOpenTraining: openPlanNotification
         )
         .studentTabLayer(shell.layer(for: .coach), store: tabHostStore)
@@ -297,8 +300,11 @@ extension StudentRootView {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .buttonStyle(PressScaleButtonStyle())
+    .onPreferenceChange(ReportTabBarHiddenKey.self) { reportHidesTabBar = $0 }
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      if selectedTab != .profile || !profileNavigationActive {
+      if !(selectedTab == .coach && reportHidesTabBar)
+        && (selectedTab != .profile || !profileNavigationActive)
+      {
         MeetPRTabBar(
           selection: Binding(
             get: { selectedTab },

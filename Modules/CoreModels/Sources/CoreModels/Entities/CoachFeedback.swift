@@ -11,9 +11,12 @@ public struct CoachFeedback: Codable, Hashable, Sendable, Identifiable {
   public let planExerciseID: UUID?
   public let videoID: UUID?
   public let video: CoachFeedbackVideo?
+  public let removed: Bool?
   public let text: String
   public let postedAt: Date
   public let readAt: Date?
+
+  public var isRemoved: Bool { removed == true }
 
   public init(
     id: UUID,
@@ -23,6 +26,7 @@ public struct CoachFeedback: Codable, Hashable, Sendable, Identifiable {
     planExerciseID: UUID? = nil,
     videoID: UUID? = nil,
     video: CoachFeedbackVideo? = nil,
+    removed: Bool? = nil,
     text: String,
     postedAt: Date,
     readAt: Date? = nil
@@ -34,6 +38,7 @@ public struct CoachFeedback: Codable, Hashable, Sendable, Identifiable {
     self.planExerciseID = planExerciseID
     self.videoID = videoID
     self.video = video
+    self.removed = removed
     self.text = text
     self.postedAt = postedAt
     self.readAt = readAt
@@ -47,6 +52,7 @@ public struct CoachFeedback: Codable, Hashable, Sendable, Identifiable {
     case planExerciseID = "planExerciseId"
     case videoID = "videoId"
     case video
+    case removed
     case text
     case postedAt
     case readAt

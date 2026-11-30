@@ -9,6 +9,7 @@ import RepositoryContracts
   private(set) var isUploadingForLogout = false
   private let plans: any StudentPlanRepository
   var onLogout: @MainActor () async -> Void
+  private(set) var unbindAfterSync: (@MainActor () async -> Void)?
   private var logoutObserver: UUID?
   private var recovery: Task<Void, Never>?
   private var active = false
@@ -126,21 +127,40 @@ import RepositoryContracts
     }
   }
 
+  func requestUnbind(_ unbind: @escaping @MainActor () async -> Void) async {
+    if queue.pendingCount == 0 {
+      await unbind()
+    } else {
+      unbindAfterSync = unbind
+      showsLogout = true
+    }
+  }
+
   func uploadThenLogout() {
     guard !isUploadingForLogout else { return }
     isUploadingForLogout = true
-    logoutObserver = queue.observe { [weak self] in
+    let finishIfSynced: @MainActor () -> Void = { [weak self] in
       guard let self, self.isUploadingForLogout, self.queue.pendingCount == 0 else { return }
-      Task { @MainActor [weak self] in
-        guard let self, self.isUploadingForLogout else { return }
-        await self.logOutNow()
-      }
+      Task { @MainActor [weak self] in await self?.finishAfterSync() }
     }
+    logoutObserver = queue.observe(finishIfSynced)
+    finishIfSynced()
     queue.start()
     queue.retryNow()
   }
 
+  private func finishAfterSync() async {
+    guard isUploadingForLogout, queue.pendingCount == 0 else { return }
+    if let unbind = unbindAfterSync {
+      cancelLogout()
+      await unbind()
+    } else {
+      await logOutNow()
+    }
+  }
+
   func cancelLogout() {
+    unbindAfterSync = nil
     isUploadingForLogout = false
     showsLogout = false
     if let logoutObserver { queue.removeObserver(logoutObserver) }

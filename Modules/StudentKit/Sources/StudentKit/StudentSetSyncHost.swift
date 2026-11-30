@@ -79,9 +79,12 @@ private struct SetSyncLogoutDialog: View {
                 .setSyncLogoutMany, values: ["\(session.queue.pendingSetCount)"])
           )
           .font(.headline).bold()
-          Text(StudentStrings.localized(.setSyncLogoutBody))
-            .font(.subheadline)
-            .foregroundStyle(Color.MeetPR.textSecondary)
+          Text(
+            StudentStrings.localized(
+              session.unbindAfterSync == nil ? .setSyncLogoutBody : .unbindSync)
+          )
+          .font(.subheadline)
+          .foregroundStyle(Color.MeetPR.textSecondary)
         }
         .multilineTextAlignment(.center)
         .padding(MeetPRSpacing.space6)
@@ -91,7 +94,9 @@ private struct SetSyncLogoutDialog: View {
             if session.isUploadingForLogout { ProgressView().tint(Color.MeetPR.goldCTA) }
             Text(
               StudentStrings.localized(
-                session.isUploadingForLogout ? .setSyncUploading : .setSyncLogoutUpload)
+                session.isUploadingForLogout
+                  ? .setSyncUploading
+                  : (session.unbindAfterSync == nil ? .setSyncLogoutUpload : .unbindUpload))
             ).bold()
           }
           .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
@@ -99,11 +104,13 @@ private struct SetSyncLogoutDialog: View {
         .foregroundStyle(Color.MeetPR.goldCTA)
         .disabled(session.isUploadingForLogout)
         Divider()
-        Button(StudentStrings.localized(.setSyncLogoutNow)) {
-          Task { await session.logOutNow() }
+        if session.unbindAfterSync == nil {
+          Button(StudentStrings.localized(.setSyncLogoutNow)) {
+            Task { await session.logOutNow() }
+          }
+          .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
+          Divider()
         }
-        .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
-        Divider()
         Button(StudentStrings.localized(.addedCancel), action: session.cancelLogout)
           .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
       }

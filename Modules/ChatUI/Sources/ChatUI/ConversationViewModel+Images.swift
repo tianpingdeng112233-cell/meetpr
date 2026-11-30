@@ -78,13 +78,11 @@ extension ConversationViewModel {
         let refreshed = page.messages.first,
         refreshed.id == target.id,
         refreshed.seq == target.seq,
-        let index = messages.firstIndex(where: {
-          $0.id == target.id && $0.seq == target.seq
-        })
+        let current = message(withID: target.id), !current.isRemoved
       else {
         return
       }
-      messages[index] = refreshed
+      merge([refreshed], obtainedAt: now())
       imageURLObtainedAt[refreshed.id] = now()
     } catch {
       handle(error)

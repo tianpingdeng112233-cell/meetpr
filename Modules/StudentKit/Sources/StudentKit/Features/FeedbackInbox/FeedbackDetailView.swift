@@ -70,9 +70,9 @@ public struct FeedbackDetailView: View {
             .foregroundStyle(Color.MeetPR.dangerMuted)
         }
 
-        Text(item.text)
+        Text(item.isRemoved ? StudentStrings.localized(.contentRemoved) : item.text)
           .font(.MeetPR.body(size: MeetPRFontMetrics.size17))
-          .foregroundStyle(Color.MeetPR.textPrimary)
+          .foregroundStyle(item.isRemoved ? Color.MeetPR.textMuted : Color.MeetPR.textPrimary)
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(14)
           .background(Color.MeetPR.surfaceCard)

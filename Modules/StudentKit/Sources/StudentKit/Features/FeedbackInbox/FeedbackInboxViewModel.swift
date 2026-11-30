@@ -17,6 +17,7 @@ public final class FeedbackInboxViewModel {
 
   private let repository: any StudentFeedbackRepository
   private let markerRepository: any VideoMarkerRepository
+  private var removedFeedback: [UUID: CoachFeedback] = [:]
   private var currentStudentID: UUID?
 
   public init(
@@ -55,30 +56,53 @@ public final class FeedbackInboxViewModel {
   }
 
   public func load(studentID: UUID) async {
-    currentStudentID = studentID
+    _ = await refresh(studentID: studentID)
+  }
+
+  func refresh(studentID: UUID, allowingCache: Bool = true) async -> [CoachFeedback]? {
+    if currentStudentID != studentID {
+      currentStudentID = studentID
+      removedFeedback = [:]
+      state = .idle
+    }
     let isInitialLoad = state == .idle
     if isInitialLoad { state = .loading }
     do {
-      state = .loaded(try await repository.fetchInbox(studentID: studentID))
+      return try await fetchItems(studentID: studentID, allowingCache: allowingCache)
     } catch {
+      guard currentStudentID == studentID else { return nil }
       if error.isTaskCancellation {
-        if isInitialLoad { state = .idle }
-        return
+        if isInitialLoad, state == .loading { state = .idle }
+        return nil
       }
-      if case .loaded = state { return }
+      if case .loaded = state { return nil }
       state = .error(error.localizedDescription)
+      return nil
     }
+  }
+
+  private func fetchItems(studentID: UUID, allowingCache: Bool = true) async throws
+    -> [CoachFeedback]?
+  {
+    let response = try await repository.fetchInbox(
+      studentID: studentID, allowingCache: allowingCache)
+    guard currentStudentID == studentID else { return nil }
+    let items = response.map { item in
+      if item.isRemoved { removedFeedback[item.id] = item }
+      return removedFeedback[item.id] ?? item
+    }
+    state = .loaded(items)
+    return items
   }
 
   public func markRead(_ item: CoachFeedback) async {
     do {
       try await repository.markRead(feedbackID: item.id)
-      if let studentID = currentStudentID {
-        state = .loaded(try await repository.fetchInbox(studentID: studentID))
-      }
+      guard currentStudentID == item.studentID else { return }
+      _ = try await fetchItems(studentID: item.studentID)
     } catch {
       // A cancelled mark-read task must leave the loaded inbox intact.
-      if error.isTaskCancellation { return }
+      if currentStudentID != item.studentID || error.isTaskCancellation { return }
       state = .error(error.localizedDescription)
     }
   }

@@ -8,6 +8,13 @@ extension VideoUploadManager {
   public func recoverInterruptedUploads(studentID: UUID) async {
     activateBackgroundHandling()
     if let records = try? await repository.fetchAll(studentID: studentID), !records.isEmpty {
+      for var record in records where record.awaitsStudentLogin && record.studentID == studentID {
+        guard !Task.isCancelled, (try? requireLiveSnapshotGeneration(from: record)) != nil else {
+          continue
+        }
+        record.awaitsStudentLogin = false
+        try? await repository.save(record)
+      }
       await prepareUploadHandling()
     }
     recoveringStudentIDs.insert(studentID)
@@ -24,7 +31,9 @@ extension VideoUploadManager {
     await cleanFailedRemoteSessions(in: records)
     var startedTasks: [Task<Void, Never>] = []
     for record in records
-    where record.status != .uploaded && record.status != .failed && record.pendingDraftID == nil {
+    where !record.awaitsStudentLogin && record.status != .uploaded && record.status != .failed
+      && record.pendingDraftID == nil
+    {
       if let task = await recoverDormantUpload(record) {
         startedTasks.append(task)
       }

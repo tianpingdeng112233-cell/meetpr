@@ -72,6 +72,7 @@ public struct TodayWorkoutView: View {
   @State private var historyViewModel: TrainingHistoryViewModel
   @State private var showingNotifications = false
   @State private var conversationID: UUID?
+  @State private var blockedSetShares: [SetRefPickerRoute] = []
   @State private var setRefPickerRoute: SetRefPickerRoute?
   @State private var isPreparingSetRefPicker = false
   @State private var setRefEntryErrorMessage: String?
@@ -234,9 +235,12 @@ public struct TodayWorkoutView: View {
             guard let notifications, let chat = notifications.chatContext else { return false }
             let result = await notifications.openExerciseNoteConversation()
             guard case .opened(let id) = result else { return false }
-            chat.sendCoordinator.sendExerciseNote(
+            let clientID = chat.sendCoordinator.sendExerciseNote(
               in: id, reference: reference, note: note,
               english: Locale.current.language.languageCode?.identifier == "en")
+            if await chat.sendCoordinator.contentWasBlocked(in: id, clientID: clientID) {
+              throw ChatRepositoryError.contentBlocked
+            }
             exerciseNoteSent = true
             return true
           }
@@ -417,7 +421,7 @@ public struct TodayWorkoutView: View {
   }
 
   private var workoutContent: some View {
-    workoutBase()
+    let entries = workoutBase()
       #if os(iOS)
         .fullScreenCover(item: $editing, onDismiss: workoutModalDidDismiss) { target in
           setEntry(for: target)
@@ -478,20 +482,14 @@ public struct TodayWorkoutView: View {
       } message: {
         Text(setRefEntryErrorMessage ?? "")
       }
-      .sheet(item: $setRefPickerRoute, onDismiss: workoutModalDidDismiss) { route in
-        if let chat = notifications?.chatContext, let setRefSharing = chat.setRefSharing {
-          SetRefSharePicker(
-            context: setRefSharing,
-            conversationID: route.conversationID,
-            coordinator: chat.sendCoordinator,
-            initialSetLogID: route.initialSetID,
-            onStaged: {
-              setRefPickerRoute = nil
-              conversationID = route.conversationID
-            }
-          )
-        }
+    let shares =
+      entries
+      .onChange(of: canRestoreSetShare) { _, ready in
+        if ready { setRefPickerRoute = blockedSetShares.removeFirst() }
       }
+      .sheet(item: $setRefPickerRoute, onDismiss: workoutModalDidDismiss, content: setSharePicker)
+    return
+      shares
       .alert(VideoPrivacyCopy.consentTitle, isPresented: $showingDirectCameraConsent) {
         Button(VideoPrivacyCopy.consentAgree) {
           videoViewModel.recordConsent()
@@ -531,145 +529,145 @@ public struct TodayWorkoutView: View {
     } message: {
       Text(videoViewModel.retryErrorMessage ?? "")
     }
-    #if os(iOS)
-      .fullScreenCover(
-        item: $directCameraTarget, onDismiss: workoutModalDidDismiss,
-        content: directCamera)
-    #endif
-    .onChange(of: scenePhase) { _, phase in
-      guard phase == .active else {
-        viewModel.swipeHint.cancel()
-        return
+      #if os(iOS)
+        .fullScreenCover(
+          item: $directCameraTarget, onDismiss: workoutModalDidDismiss,
+          content: directCamera)
+      #endif
+      .onChange(of: scenePhase) { _, phase in
+        guard phase == .active else {
+          viewModel.swipeHint.cancel()
+          return
+        }
+        let today = WorkoutDatePolicy.gymDayToday()
+        if today != gymDayToday, isVisible, safeHandoffBoundary {
+          defaultEntry = true
+          selectedDayID = StudentPlanSequence(days: viewModel.planDays).cursorDay?.id
+        }
+        gymDayToday = today
       }
-      let today = WorkoutDatePolicy.gymDayToday()
-      if today != gymDayToday, isVisible, safeHandoffBoundary {
+      .task {
+        gymDayToday = WorkoutDatePolicy.gymDayToday()
+        let isFirstLoad = viewModel.state == .idle
+        if isFirstLoad {
+          await loadWorkout(
+            for: selectedDayID,
+            preloadedPlan: handedOffPlan(for: selectedDayID)
+          )
+          resolveInitialSelectionIfNeeded()
+        }
+        await videoViewModel.start(studentID: studentID)
+        await videoViewModel.resumePendingAttachments(workout: viewModel, studentID: studentID)
+        viewModel.accessoryVideosLoaded = videoViewModel.hasLoadedAttachments
+        if uploadFailureNavigationToken > 0 {
+          openUploadFailureDestination()
+        }
+      }
+      .onChange(of: viewModel.state) { _, _ in
+        Task {
+          await videoViewModel.resumePendingAttachments(workout: viewModel, studentID: studentID)
+        }
+      }
+      .onChange(of: videoViewModel.hasLoadedAttachments) { _, loaded in
+        viewModel.accessoryVideosLoaded = loaded
+      }
+      .onChange(of: isVisible) { _, visible in
+        if !visible {
+          entryReady = false
+          resumePrompt = nil
+          viewModel.setSyncCompletion?.reset()
+        } else {
+          Task {
+            await enterTrainingIfSafe()
+            defaultEntry = true
+            entryReady = true
+          }
+        }
+      }
+      .onChange(of: viewModel.previewPlan?.cycleID) { _, _ in
+        previewDayID = viewModel.previewPlan?.days.first?.id
+      }
+      .onChange(of: selectedDayID) { _, newDayID in
+        guard !viewModel.isPreviewingPlan else { return }
+        viewModel.setSyncCompletion?.reset()
+        editing = nil
+        started = false
+        collapsedExercises = [:]
+        Task {
+          await loadWorkout(
+            for: newDayID,
+            preloadedPlan: handedOffPlan(for: newDayID)
+          )
+          if let retryDate = pendingUploadRetryDate,
+            retryDate == currentWorkout?.day.scheduledDate
+          {
+            pendingUploadRetryDate = nil
+            await videoViewModel.retryFailures(studentID: studentID, workout: viewModel)
+          }
+        }
+      }
+      .onChange(of: planHandoff?.id) { _, _ in
+        guard let planHandoff else { return }
+        defaultEntry = false
+        started = false
+        let previousSelection = selectedDayID
+        TodayWorkoutSelectionResolver.receive(
+          planHandoff, selectedDayID: &selectedDayID, days: viewModel.planDays)
+        guard previousSelection == selectedDayID else { return }
+        guard let plan = handedOffPlan(for: selectedDayID) else { return }
+        Task {
+          await loadWorkout(for: selectedDayID, preloadedPlan: plan)
+        }
+      }
+      .onChange(of: jumpToTodayToken) { _, _ in
+        // External routes clear only the ephemeral in-process start flag. The
+        // presentation still resumes recording when real logs already exist;
+        // zero-log days alone return to the explicit pre-start state.
+        started = false
         defaultEntry = true
-        selectedDayID = StudentPlanSequence(days: viewModel.planDays).cursorDay?.id
+        TodayWorkoutSelectionResolver.receive(
+          nil, selectedDayID: &selectedDayID, days: viewModel.planDays)
       }
-      gymDayToday = today
-    }
-    .task {
-      gymDayToday = WorkoutDatePolicy.gymDayToday()
-      let isFirstLoad = viewModel.state == .idle
-      if isFirstLoad {
-        await loadWorkout(
-          for: selectedDayID,
-          preloadedPlan: handedOffPlan(for: selectedDayID)
-        )
-        resolveInitialSelectionIfNeeded()
-      }
-      await videoViewModel.start(studentID: studentID)
-      await videoViewModel.resumePendingAttachments(workout: viewModel, studentID: studentID)
-      viewModel.accessoryVideosLoaded = videoViewModel.hasLoadedAttachments
-      if uploadFailureNavigationToken > 0 {
+      .onChange(of: uploadFailureNavigationToken) { _, token in
+        guard token > 0 else { return }
         openUploadFailureDestination()
       }
-    }
-    .onChange(of: viewModel.state) { _, _ in
-      Task {
-        await videoViewModel.resumePendingAttachments(workout: viewModel, studentID: studentID)
+      .onChange(of: planRevision) { _, _ in
+        editing = nil
+        Task { if safeHandoffBoundary { await loadWorkout(for: selectedDayID) } }
       }
-    }
-    .onChange(of: videoViewModel.hasLoadedAttachments) { _, loaded in
-      viewModel.accessoryVideosLoaded = loaded
-    }
-    .onChange(of: isVisible) { _, visible in
-      if !visible {
-        entryReady = false
-        resumePrompt = nil
-        viewModel.setSyncCompletion?.reset()
-      } else {
-        Task {
-          await enterTrainingIfSafe()
-          defaultEntry = true
-          entryReady = true
-        }
+      .onChange(of: planProjectionUpdate) { _, plan in
+        guard let plan else { return }
+        viewModel.applyPlanProjection(plan)
       }
-    }
-    .onChange(of: viewModel.previewPlan?.cycleID) { _, _ in
-      previewDayID = viewModel.previewPlan?.days.first?.id
-    }
-    .onChange(of: selectedDayID) { _, newDayID in
-      guard !viewModel.isPreviewingPlan else { return }
-      viewModel.setSyncCompletion?.reset()
-      editing = nil
-      started = false
-      collapsedExercises = [:]
-      Task {
-        await loadWorkout(
-          for: newDayID,
-          preloadedPlan: handedOffPlan(for: newDayID)
-        )
-        if let retryDate = pendingUploadRetryDate,
-          retryDate == currentWorkout?.day.scheduledDate
+      .onChange(of: planRefreshRevision) { _, _ in
+        gymDayToday = WorkoutDatePolicy.gymDayToday()
+        Task { await refreshWorkoutPlan() }
+      }
+      .onChange(of: viewModel.completionRevision) { _, _ in
+        if let waiting = waitingResume,
+          viewModel.planDays.first(where: { $0.id == waiting.prompt.id })?.completedAt != nil
         {
-          pendingUploadRetryDate = nil
-          await videoViewModel.retryFailures(studentID: studentID, workout: viewModel)
+          waitingResume = nil
+          showCompletedResume(waiting.prompt, date: waiting.date)
+        }
+        if let plan = viewModel.planProjection {
+          onPlanChanged(plan)
         }
       }
-    }
-    .onChange(of: planHandoff?.id) { _, _ in
-      guard let planHandoff else { return }
-      defaultEntry = false
-      started = false
-      let previousSelection = selectedDayID
-      TodayWorkoutSelectionResolver.receive(
-        planHandoff, selectedDayID: &selectedDayID, days: viewModel.planDays)
-      guard previousSelection == selectedDayID else { return }
-      guard let plan = handedOffPlan(for: selectedDayID) else { return }
-      Task {
-        await loadWorkout(for: selectedDayID, preloadedPlan: plan)
+      .overlay(alignment: .top) {
+        if let quickLogToastWeekCode {
+          MeetPRToastCapsule(
+            emphasizedText: quickLogToastWeekCode,
+            trailingText: StudentStrings.localized(.quickLog027)
+          )
+          .padding(.top, MeetPRSpacing.space3)
+        }
       }
-    }
-    .onChange(of: jumpToTodayToken) { _, _ in
-      // External routes clear only the ephemeral in-process start flag. The
-      // presentation still resumes recording when real logs already exist;
-      // zero-log days alone return to the explicit pre-start state.
-      started = false
-      defaultEntry = true
-      TodayWorkoutSelectionResolver.receive(
-        nil, selectedDayID: &selectedDayID, days: viewModel.planDays)
-    }
-    .onChange(of: uploadFailureNavigationToken) { _, token in
-      guard token > 0 else { return }
-      openUploadFailureDestination()
-    }
-    .onChange(of: planRevision) { _, _ in
-      editing = nil
-      Task { if safeHandoffBoundary { await loadWorkout(for: selectedDayID) } }
-    }
-    .onChange(of: planProjectionUpdate) { _, plan in
-      guard let plan else { return }
-      viewModel.applyPlanProjection(plan)
-    }
-    .onChange(of: planRefreshRevision) { _, _ in
-      gymDayToday = WorkoutDatePolicy.gymDayToday()
-      Task { await refreshWorkoutPlan() }
-    }
-    .onChange(of: viewModel.completionRevision) { _, _ in
-      if let waiting = waitingResume,
-        viewModel.planDays.first(where: { $0.id == waiting.prompt.id })?.completedAt != nil
-      {
-        waitingResume = nil
-        showCompletedResume(waiting.prompt, date: waiting.date)
+      .onDisappear {
+        viewModel.setSyncCompletion?.reset()
+        quickLogToastTask?.cancel()
       }
-      if let plan = viewModel.planProjection {
-        onPlanChanged(plan)
-      }
-    }
-    .overlay(alignment: .top) {
-      if let quickLogToastWeekCode {
-        MeetPRToastCapsule(
-          emphasizedText: quickLogToastWeekCode,
-          trailingText: StudentStrings.localized(.quickLog027)
-        )
-        .padding(.top, MeetPRSpacing.space3)
-      }
-    }
-    .onDisappear {
-      viewModel.setSyncCompletion?.reset()
-      quickLogToastTask?.cancel()
-    }
   }
 
   private func openUploadFailureDestination() {
@@ -1118,6 +1116,34 @@ public struct TodayWorkoutView: View {
     )
   }
 
+  private var canRestoreSetShare: Bool {
+    isVisible && !blockedSetShares.isEmpty && !workoutModalIsPresented && !hasRequestedWorkoutModal
+      && !ancestorPresentationBlocked && !childPresentationBlocked
+  }
+
+  @ViewBuilder
+  private func setSharePicker(_ route: SetRefPickerRoute) -> some View {
+    if let chat = notifications?.chatContext, let setRefSharing = chat.setRefSharing {
+      SetRefSharePicker(
+        context: setRefSharing,
+        conversationID: route.conversationID,
+        coordinator: chat.sendCoordinator,
+        initialSetLogID: route.initialSetID,
+        recoveredDraft: route.recoveredDraft,
+        onBlocked: { draft in
+          blockedSetShares.append(
+            SetRefPickerRoute(
+              conversationID: route.conversationID, initialSetID: route.initialSetID,
+              recoveredDraft: draft))
+        },
+        onStaged: {
+          setRefPickerRoute = nil
+          conversationID = route.conversationID
+        }
+      )
+    }
+  }
+
   private var setRefEntryErrorPresented: Binding<Bool> {
     Binding(
       get: { setRefEntryErrorMessage != nil },
@@ -1488,6 +1514,7 @@ private struct SetRefPickerRoute: Identifiable {
 
   let conversationID: UUID
   let initialSetID: UUID?
+  var recoveredDraft: BlockedChatDraft?
 }
 
 enum SetRefEntryVisibility {

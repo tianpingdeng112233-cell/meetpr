@@ -12,6 +12,10 @@ struct AccountSecuritySection: View {
   let onLogout: (@MainActor () async -> Void)?
   var showsDeleteAccount = true
 
+  @Environment(BindGateViewModel.self) private var bindGate: BindGateViewModel?
+  @Environment(StudentSetSyncSession.self) private var setSync: StudentSetSyncSession?
+  @State private var confirmsUnbind = false
+  @State private var unbindFailed = false
   @State private var changePasswordPresentation: ChangePasswordPresentation?
   @State private var deleteAccountPresentation: DeleteAccountPresentation?
   @State private var exportPresentation: ExportPresentation?
@@ -63,6 +67,34 @@ struct AccountSecuritySection: View {
         exportPresentation = ExportPresentation(viewModel: viewModel)
       }
       .accessibilityIdentifier("account.export")
+
+      if let bindGate, case .bound(let request) = bindGate.state, let setSync {
+        let name = request.coachDisplayName ?? StudentStrings.localized(.bindGateView004)
+        separator
+        row(
+          icon: "person", title: StudentStrings.localized(.unbindCoach),
+          tint: Color.MeetPR.textSecondary,
+          detail: name
+        ) { confirmsUnbind = true }
+        .disabled(bindGate.isUnbinding)
+        .accountNotice(
+          isPresented: $confirmsUnbind,
+          title: StudentStrings.replacing(.unbindTitle, values: [name]),
+          message: StudentStrings.localized(.unbindBody),
+          confirm: StudentStrings.localized(.unbindConfirm),
+          cancel: StudentStrings.localized(.addedCancel)
+        ) {
+          let requestID = request.id
+          Task {
+            await setSync.requestUnbind {
+              do { try await bindGate.unbind(requestID: requestID) } catch { unbindFailed = true }
+            }
+          }
+        }
+        .alert(StudentStrings.localized(.unbindFailed), isPresented: $unbindFailed) {
+          Button(StudentStrings.acknowledge) {}
+        }
+      }
 
       if showsDeleteAccount {
         separator
@@ -127,6 +159,7 @@ struct AccountSecuritySection: View {
     icon: String,
     title: String,
     tint: Color,
+    detail: String? = nil,
     action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
@@ -134,6 +167,7 @@ struct AccountSecuritySection: View {
         Text(title)
           .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .semibold))
         Spacer()
+        if let detail { Text(detail).font(.subheadline) }
         Image(systemName: "chevron.right")
           .font(.system(size: MeetPRFontMetrics.size15, weight: .semibold))
           .foregroundStyle(Color.MeetPR.textDim)

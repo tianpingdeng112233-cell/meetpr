@@ -135,6 +135,8 @@ extension Session {
     } catch {
       guard isCurrentSession(generation) else { throw error }
       await tokenStore.clear()
+      guard isCurrentSession(generation) else { throw error }
+      noteSuspension(error)
       throw error
     }
   }
