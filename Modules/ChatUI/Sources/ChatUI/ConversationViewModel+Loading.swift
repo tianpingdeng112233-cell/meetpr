@@ -330,6 +330,11 @@ extension ConversationViewModel {
     otherLastRead = cursor
   }
 
+  /// A timeline that finished loading offscreen can acknowledge its cached page when revealed.
+  public func markLoadedMessagesRead() async {
+    await markReadIfNeeded(from: messages)
+  }
+
   private func markReadIfNeeded(from incoming: [ChatMessage]) async {
     guard isReadingActive, !Task.isCancelled,
       let target =

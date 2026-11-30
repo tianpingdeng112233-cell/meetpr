@@ -47,7 +47,7 @@ import ViewInspector
     currentUserID: studentID, repository: repository,
     inbox: ChatInboxViewModel(repository: repository, currentUserID: studentID),
     sendCoordinator: ChatSendCoordinator(repository: repository, currentUserID: studentID),
-    onOpenTraining: {}, dismiss: {}
+    noticesReady: true, onOpenTraining: {}, dismiss: {}
   ).environment(\.scenePhase, .active)
 
   await coordinator.loadIfNeeded(studentID: studentID)
@@ -84,13 +84,16 @@ import ViewInspector
     StudentBlackGoldChatView(
       conversationID: conversation.id, coachName: "教练", coordinator: coordinator,
       currentUserID: studentID, repository: repository, inbox: inbox, sendCoordinator: sender,
-      isVisible: tab.isVisible, onOpenTraining: {}, dismiss: {}
+      isVisible: tab.isVisible, noticesReady: tab.noticesReady, onOpenTraining: {}, dismiss: {}
     ).environment(\.scenePhase, .active)
   }
   await coordinator.loadIfNeeded(studentID: studentID)
   try await ViewHosting.host(host, size: CGSize(width: 390, height: 800)) {
     #expect(coordinator.totalUnreadCount == 1)
     tab.isVisible = true
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(coordinator.feedbackUnreadCount == 1)
+    tab.noticesReady = true
     for _ in 0..<100 where coordinator.feedbackUnreadCount != 0 {
       try await Task.sleep(for: .milliseconds(10))
     }
@@ -102,6 +105,7 @@ import ViewInspector
 @MainActor @Observable
 private final class CoachTabSelection {
   var isVisible = false
+  var noticesReady = false
 }
 
 private struct CoachTabTestHost<Content: View>: View {

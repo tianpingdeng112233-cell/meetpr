@@ -51,6 +51,39 @@ import Testing
   #expect(itemKind(merged[3]) == .feedback)
 }
 
+@Test func coachTabEntryWaitsForBothSourcesBeforeChoosingFirstUnreadOrLatest() {
+  let unread = CoachFeedback(
+    id: UUID(), coachID: UUID(), studentID: UUID(), text: "未读", postedAt: .distantPast)
+  let latest = message(
+    conversationID: UUID(), senderID: UUID(), sequence: 1, text: "最新", at: .now)
+  let feedbackOnly = StudentChatTimeline.merged(messages: [], plan: nil, feedback: [unread])
+  let chatOnly = StudentChatTimeline.merged(messages: [latest], plan: nil, feedback: [])
+  let merged = StudentChatTimeline.merged(messages: [latest], plan: nil, feedback: [unread])
+
+  let entry = StudentChatTimeline.entry(items:chatSettled:noticesSettled:)
+  #expect(entry(feedbackOnly, false, true) == .waiting)
+  #expect(entry(chatOnly, true, false) == .waiting)
+  #expect(entry(merged, true, true) == .position(feedbackOnly[0].id))
+  #expect(entry(chatOnly, true, true) == .position(chatOnly[0].id))
+  #expect(entry([], true, true) == .position(nil))
+}
+
+@Test func entryAnchorCompensatesForPosterResizeAndReleasesForNativeScrolling() {
+  func sample(y: CGFloat, contentBottom: CGFloat) -> StudentChatTimeline.EntryGeometry {
+    .init(
+      row: CGRect(x: 0, y: y, width: 300, height: 200),
+      viewportHeight: 500, bottomInContent: contentBottom)
+  }
+  let aligned = sample(y: 300, contentBottom: 1_000)
+  let resized = sample(y: 390, contentBottom: 1_090)
+  let scrolled = sample(y: 390, contentBottom: 1_000)
+  #expect(aligned.action(after: aligned, presented: false) == .reveal)
+  #expect(resized.action(after: aligned, presented: false) == .align)
+  #expect(resized.action(after: aligned, presented: true) == .align)
+  #expect(scrolled.action(after: aligned, presented: true) == .release)
+  #expect(aligned.action(after: aligned, presented: true) == .none)
+}
+
 private enum TimelineItemKind: Equatable {
   case plan
   case coachMessage

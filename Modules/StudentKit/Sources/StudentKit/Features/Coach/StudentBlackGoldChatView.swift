@@ -26,7 +26,10 @@ struct StudentBlackGoldChatView: View {
   nonisolated private static let viewportCoordinateSpace =
     "student-black-gold-chat-viewport"
 
+  nonisolated private static let contentCoordinateSpace = "student-chat-content"
+
   let isVisible: Bool
+  let noticesReady: Bool
   let coachName: String
   let coordinator: StudentNotificationsCoordinator
   let onOpenTraining: @MainActor () -> Void
@@ -53,6 +56,8 @@ struct StudentBlackGoldChatView: View {
   // history restoration (B4) needs a top anchor instead, so the anchor is
   // state that each assignment sets to match its own semantics.
   @State private var scrollAnchor: UnitPoint = .bottom
+  @State private var entryAnchor: String?
+  @State private var entryIsPositioned = false
   @State private var viewportHeight: CGFloat = 0
   @State private var feedbackBeingMarkedRead: Set<UUID> = []
   @State private var didChooseInitialScrollPosition = false
@@ -71,10 +76,12 @@ struct StudentBlackGoldChatView: View {
     sendCoordinator: ChatSendCoordinator,
     setRefSharing: SetRefSharingContext? = nil,
     isVisible: Bool = true,
+    noticesReady: Bool,
     onOpenTraining: @escaping @MainActor () -> Void,
     dismiss: @escaping @MainActor () -> Void
   ) {
     self.isVisible = isVisible
+    self.noticesReady = noticesReady
     self.coachName = coachName
     self.coordinator = coordinator
     self.onOpenTraining = onOpenTraining
@@ -83,21 +90,47 @@ struct StudentBlackGoldChatView: View {
     self.sendCoordinator = sendCoordinator
     _feedbackPlayback = State(
       initialValue: FeedbackVideoPlaybackModel(feedback: coordinator.feedbackViewModel))
-    _viewModel = State(
-      initialValue: ConversationViewModel(
-        conversationID: conversationID,
-        currentUserID: currentUserID,
-        repository: repository,
-        sendCoordinator: sendCoordinator,
-        inbox: inbox
-      )
-    )
+    let model = ConversationViewModel(
+      conversationID: conversationID,
+      currentUserID: currentUserID,
+      repository: repository,
+      sendCoordinator: sendCoordinator,
+      inbox: inbox)
+    model.isReadingActive = false
+    _viewModel = State(initialValue: model)
   }
 
   var body: some View {
     VStack(spacing: 0) {
       chatHeader
-      timeline
+      if didChooseInitialScrollPosition {
+        ScrollViewReader { reader in
+          timeline(reader)
+            .opacity(isPositioningEntry ? 0 : 1)
+            .accessibilityHidden(isPositioningEntry)
+            .allowsHitTesting(!isPositioningEntry)
+            .overlay { if isPositioningEntry { ProgressView() } }
+            .task(id: entryAnchor) {
+              guard let entryAnchor, !entryIsPositioned else { return }
+              reader.scrollTo(entryAnchor, anchor: .bottom)
+              // A removed target or a missing geometry callback must not block the conversation.
+              try? await Task.sleep(for: .seconds(1))
+              if !Task.isCancelled && !entryIsPositioned {
+                self.entryAnchor = nil
+              }
+            }
+        }
+      } else {
+        ProgressView()
+          .tint(Color.MeetPR.gold500)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .onChange(of: initialEntry, initial: true) { _, entry in
+            guard case .position(let target) = entry else { return }
+            entryAnchor = target
+            scrollPosition = target
+            didChooseInitialScrollPosition = true
+          }
+      }
       composer
     }
     .modifier(
@@ -116,38 +149,37 @@ struct StudentBlackGoldChatView: View {
       }
     }
     .task(id: isVisible && scenePhase == .active) {
-      viewModel.isReadingActive = isVisible && scenePhase == .active
-      guard viewModel.isReadingActive else { return }
+      guard isVisible && scenePhase == .active else { return }
       await viewModel.load()
       await viewModel.refreshVideosIfNeeded()
       await viewModel.refreshImagesIfNeeded()
-      chooseInitialScrollPositionIfNeeded()
       await viewModel.pollUntilCancelled()
     }
+    .task(id: isReadingTimeline) {
+      viewModel.isReadingActive = isReadingTimeline
+      if isReadingTimeline { await viewModel.markLoadedMessagesRead() }
+    }
     .onChange(
-      of: isVisible && scenePhase == .active ? coordinator.planNotice?.signature : nil,
+      of: isReadingTimeline ? coordinator.planNotice?.signature : nil,
       initial: true
     ) { _, signature in
       if signature != nil { coordinator.markCurrentPlanSeen() }
     }
     .onChange(of: isVisible) { _, visible in
-      viewModel.isReadingActive = visible && scenePhase == .active
-      if !visible { feedbackPlayback.cancel() }
+      if !visible {
+        if isPositioningEntry {
+          didChooseInitialScrollPosition = false
+          scrollPosition = nil
+        }
+        entryAnchor = nil
+        viewModel.isReadingActive = false
+        feedbackPlayback.cancel()
+      }
     }
     .onChange(of: scenePhase) { _, phase in
-      viewModel.isReadingActive = isVisible && phase == .active
+      if phase != .active { viewModel.isReadingActive = false }
     }
     .onDisappear { viewModel.isReadingActive = false }
-    .onChange(of: viewModel.timelineItems.last?.id) { _, itemID in
-      guard didChooseInitialScrollPosition, let itemID else { return }
-      scrollAnchor = .bottom
-      scrollPosition = itemID
-    }
-    .onChange(of: viewModel.pending.count) { _, _ in
-      guard let clientID = viewModel.pending.last?.clientID else { return }
-      scrollAnchor = .bottom
-      scrollPosition = "pending-\(clientID)"
-    }
     .sheet(isPresented: $showsSetRefPicker) {
       if let setRefSharing {
         SetRefSharePicker(
@@ -269,7 +301,7 @@ struct StudentBlackGoldChatView: View {
 
   /// Mockup lines 637-645: one chronological scroll merging chat, plan, and
   /// feedback items with 18pt insets and a 10pt row gap.
-  private var timeline: some View {
+  private func timeline(_ reader: ScrollViewProxy) -> some View {
     let items = timelineItems
     let separators = ChatRelativeTime.separators(
       timestamps: items.map(\.occurredAt), locale: locale)
@@ -281,44 +313,87 @@ struct StudentBlackGoldChatView: View {
       })
     return ScrollView {
       LazyVStack(spacing: MeetPRSpacing.point10) {
-        if isInitialLoadFailed {
-          StudentConversationLoadErrorState {
-            Task { await viewModel.load() }
-          }
-          .frame(maxWidth: .infinity)
-          .containerRelativeFrame(.vertical)
-        } else if isConversationEmpty {
-          StudentEmptyConversationState(coachName: coachName)
-            .frame(maxWidth: .infinity)
-            .containerRelativeFrame(.vertical)
-        } else if isInitialLoadPending {
-          ProgressView()
-            .tint(Color.MeetPR.gold500)
-            .frame(maxWidth: .infinity)
-            .containerRelativeFrame(.vertical)
-        } else if viewModel.hasMoreHistory {
-          StudentChatHistoryLoadingSentinel(load: loadOlderPreservingPosition)
-        }
+        timelineStatus
 
         ForEach(items) { item in
-          if let text = rowSeparators[item.id] { ChatTimestampSeparator(text) }
-          timelineRow(item)
-            .id(item.id)
+          positionedRow(item, separator: rowSeparators[item.id], reader: reader)
         }
 
       }
       .padding(MeetPRSpacing.point18)
       .scrollTargetLayout()
+      .coordinateSpace(name: Self.contentCoordinateSpace)
     }
     .coordinateSpace(name: Self.viewportCoordinateSpace)
-    .onGeometryChange(for: CGFloat.self) { proxy in
-      proxy.size.height
+    .onGeometryChange(for: CGFloat.self) {
+      $0.size.height
     } action: { height in
       viewportHeight = height
     }
     .scrollIndicators(.hidden)
     .scrollPosition(id: $scrollPosition, anchor: scrollAnchor)
     .defaultScrollAnchor(.bottom)
+    .simultaneousGesture(DragGesture().onChanged { _ in entryAnchor = nil })
+    .onChange(of: viewModel.timelineItems.last?.id) { _, itemID in
+      guard let itemID else { return }
+      entryAnchor = nil
+      scrollAnchor = .bottom
+      scrollPosition = itemID
+    }
+    .onChange(of: viewModel.pending.count) { _, _ in
+      guard let clientID = viewModel.pending.last?.clientID else { return }
+      scrollAnchor = .bottom
+      entryAnchor = nil
+      scrollPosition = "pending-\(clientID)"
+    }
+  }
+
+  private func positionedRow(
+    _ item: StudentChatTimelineItem, separator: String?, reader: ScrollViewProxy
+  ) -> some View {
+    VStack(spacing: MeetPRSpacing.point10) {
+      if let separator { ChatTimestampSeparator(separator) }
+      timelineRow(item)
+    }
+    .id(item.id)
+    .background {
+      if entryAnchor == item.id {
+        GeometryReader { geometry in
+          let sample = StudentChatTimeline.EntryGeometry(
+            row: geometry.frame(in: .named(Self.viewportCoordinateSpace)),
+            viewportHeight: viewportHeight,
+            bottomInContent: geometry.frame(in: .named(Self.contentCoordinateSpace)).maxY)
+          Color.clear.onChange(of: sample, initial: true) { previous, current in
+            switch current.action(after: previous, presented: entryIsPositioned) {
+            case .reveal: entryIsPositioned = true
+            case .align: reader.scrollTo(item.id, anchor: .bottom)
+            case .release: entryAnchor = nil
+            case .none: break
+            }
+          }
+          .onDisappear {
+            if entryIsPositioned && entryAnchor == item.id { entryAnchor = nil }
+          }
+        }
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var timelineStatus: some View {
+    if isInitialLoadFailed {
+      StudentConversationLoadErrorState {
+        Task { await viewModel.load() }
+      }
+      .frame(maxWidth: .infinity)
+      .containerRelativeFrame(.vertical)
+    } else if isConversationEmpty {
+      StudentEmptyConversationState(coachName: coachName)
+        .frame(maxWidth: .infinity)
+        .containerRelativeFrame(.vertical)
+    } else if viewModel.hasMoreHistory {
+      StudentChatHistoryLoadingSentinel(load: loadOlderPreservingPosition)
+    }
   }
 
   @ViewBuilder
@@ -341,7 +416,7 @@ struct StudentBlackGoldChatView: View {
           let frame = proxy.frame(in: .named(Self.viewportCoordinateSpace))
           let viewport = CGRect(x: 0, y: 0, width: frame.width, height: viewportHeight)
           let canRead =
-            isVisible && scenePhase == .active && feedback.readAt == nil
+            isReadingTimeline && feedback.readAt == nil
             && StudentChatTimeline.visibleFraction(card: frame, viewport: viewport)
               >= StudentChatTimeline.feedbackReadVisibilityThreshold
           Color.clear.onChange(of: canRead, initial: true) { _, visible in
@@ -560,13 +635,6 @@ struct StudentBlackGoldChatView: View {
       && !viewModel.hasMoreHistory
   }
 
-  private var isInitialLoadPending: Bool {
-    !viewModel.didFinishInitialLoad
-      && viewModel.error == nil
-      && timelineItems.isEmpty
-      && viewModel.pending.isEmpty
-  }
-
   private var isInitialLoadFailed: Bool {
     !viewModel.didFinishInitialLoad
       && viewModel.error != nil
@@ -650,19 +718,19 @@ struct StudentBlackGoldChatView: View {
     }
   }
 
-  private func chooseInitialScrollPositionIfNeeded() {
-    guard !didChooseInitialScrollPosition else { return }
-    didChooseInitialScrollPosition = true
-    let firstUnreadFeedback = timelineItems.first { item in
-      if case .feedback(let feedback) = item {
-        return feedback.readAt == nil
-      }
-      return false
-    }
-    // Mockup 865: the first unread card lands with its bottom near the
-    // viewport bottom (the timeline's bottom padding supplies the 16pt gap).
-    scrollAnchor = .bottom
-    scrollPosition = firstUnreadFeedback?.id ?? timelineItems.last?.id
+  private var isPositioningEntry: Bool {
+    entryAnchor != nil && !entryIsPositioned
+  }
+
+  private var isReadingTimeline: Bool {
+    isVisible && scenePhase == .active && didChooseInitialScrollPosition && !isPositioningEntry
+  }
+
+  private var initialEntry: StudentChatTimeline.Entry {
+    guard isVisible && scenePhase == .active else { return .waiting }
+    return StudentChatTimeline.entry(
+      items: timelineItems, chatSettled: viewModel.didFinishInitialLoad || viewModel.error != nil,
+      noticesSettled: noticesReady)
   }
 
   private func loadOlderPreservingPosition() async {
@@ -671,7 +739,7 @@ struct StudentBlackGoldChatView: View {
       plan: coordinator.planNotice,
       feedback: coordinator.feedbackItems
     )
-    if let anchor {
+    if entryAnchor == nil, let anchor {
       scrollAnchor = .top
       scrollPosition = anchor
     }

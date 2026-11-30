@@ -21,9 +21,10 @@ import Testing
   model.isReadingActive = false
   await model.pollOnce()
   #expect(await repository.readMessageIDs.isEmpty)
-  await repository.enqueuePage(
-    ChatMessagePage(messages: [message], otherLastRead: nil, hasMore: false))
+  await model.markLoadedMessagesRead()
+  #expect(await repository.readMessageIDs.isEmpty)
   model.isReadingActive = true
-  await model.load()
+  await model.markLoadedMessagesRead()
+  await model.markLoadedMessagesRead()
   #expect(await repository.readMessageIDs == [message.id])
 }

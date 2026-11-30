@@ -4,11 +4,14 @@ import SwiftUI
 
 /// Mounted for the lifetime of the student shell, including its conversation draft.
 struct StudentCoachTab: View {
+  let studentID: UUID
   let coordinator: StudentNotificationsCoordinator
   let isVisible: Bool
   let onOpenTraining: @MainActor () -> Void
   @State private var conversationID: UUID?
   @State private var failed = false
+  @State private var didRefreshNotices = false
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     NavigationStack {
@@ -24,6 +27,7 @@ struct StudentCoachTab: View {
             sendCoordinator: chat.sendCoordinator,
             setRefSharing: chat.setRefSharing,
             isVisible: isVisible,
+            noticesReady: didRefreshNotices,
             onOpenTraining: onOpenTraining,
             dismiss: {})
         } else if failed {
@@ -43,6 +47,16 @@ struct StudentCoachTab: View {
       .hideNavigationBar()
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Color.MeetPR.bgBase)
+    }
+    .task(id: isVisible && scenePhase == .active) {
+      didRefreshNotices = false
+      guard isVisible, scenePhase == .active else { return }
+      while !Task.isCancelled {
+        await coordinator.reload(studentID: studentID)
+        guard !Task.isCancelled else { return }
+        didRefreshNotices = true
+        do { try await Task.sleep(for: .seconds(15)) } catch { return }
+      }
     }
     .task(id: isVisible) {
       guard isVisible, conversationID == nil else { return }
