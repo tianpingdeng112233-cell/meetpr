@@ -8,7 +8,7 @@
 
 ## 本版将包含
 
-- P1 候选：全天一览左滑删除带视频的额外组时，可确认一起删除。依赖后端 [#444](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/444) 完成 0092 迁移及部署验收。[iOS 验收记录](docs/journal/2026-11-30-092-extra-set-video-removal.md)
+- P1 候选：全天一览左滑删除带视频的额外组时，可确认一起删除。[后端 #444](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/444) 已在国内 staging 完成 0092 迁移、部署与实测。[iOS 验收记录](docs/journal/2026-11-30-092-extra-set-video-removal.md)
 - **国内版后端地址换成 `https://app.meetpr.cn`（#513，T1/P1）**：`BuildConfig` 与 pbxproj 两处换地址，ATS 配置未动。老地址 `http://121.40.160.241:3000` 长期保留，已装的包不受影响。2026-11-30 在 iPhone 17e 上从已登录、带训练历史的 1.0(44) 覆盖升级：登录态与首屏保留，请求全部走新域名，实时通道握手成功且 200 秒未重连。[实装记录](docs/journal/2026-11-30-app-domain-base-url.md)
 
 ## 延期候选（未排期，前置解锁后另行排期）

@@ -17,3 +17,7 @@
 iPhone 17e、iOS 26.5。MeetPR-DemoStudent 使用隔离的合成记录，将一段已送达视频绑定在四个处方组之后的第五组。实际左滑第五组并点「删除」，看到[原生弹窗](2026-11-30-092-extra-set-video-confirm.jpg)。点「取消」后第五组及「已附视频」均在；再次左滑确认后第五组消失，第四组仍可见。MeetPR / Debug 在同机执行 App 测试，11 项通过。服务端删除及物理对象清理由后端测试覆盖，本轮未用线上账号。
 
 Standards 复核通过。已修复迟到快照与同槽新组处理、冷启动时的拒绝提示，以及重叠日期范围的离线缓存。Spec 复核通过，取消、确认、教练保护和重试均有验证。后端 [PR #444](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/444) CI 已通过，需先应用 0092 并发布、验证后端，再发 iOS。
+
+## 后端部署与发版线
+
+2026-11-30 国内 staging 已完成 0092 备份、迁移和 [SAE 部署](https://github.com/tianpingdeng112233-cell/MeetPR-backend/actions/runs/46388267709)。使用合成学员与真实上传的合成视频验证，直接删组返回 409，确认组与视频一起删除返回 204，之后回放接口返回 404，原相邻组逐字段保留。[iOS #511](https://github.com/tianpingdeng112233-cell/meetpr/pull/511) 随后合入 release/1.0，合并提交为 `90d95394`。
