@@ -39,6 +39,45 @@ enum StudentChatTimelineItem: Identifiable, Sendable {
 enum StudentChatTimeline {
   static let feedbackReadVisibilityThreshold = 0.55
 
+  enum Entry: Equatable {
+    case waiting
+    case position(String?)
+  }
+
+  static func entry(
+    items: [StudentChatTimelineItem], chatSettled: Bool, noticesSettled: Bool
+  ) -> Entry {
+    guard chatSettled && noticesSettled else { return .waiting }
+    let unread = items.first { item in
+      if case .feedback(let feedback) = item { return feedback.readAt == nil }
+      return false
+    }
+    return .position(unread?.id ?? items.last?.id)
+  }
+
+  enum EntryAction { case reveal, align, release, none }
+
+  struct EntryGeometry: Equatable {
+    let row: CGRect
+    let viewportHeight: CGFloat
+    let bottomInContent: CGFloat
+
+    func action(after previous: Self, presented: Bool) -> EntryAction {
+      guard viewportHeight > 0, row.height > 0 else { return .none }
+      let visibleHeight = min(row.maxY, viewportHeight) - max(row.minY, 0)
+      if !presented {
+        let threshold = min(row.height, viewportHeight) * feedbackReadVisibilityThreshold
+        return row.maxY <= viewportHeight + 1 && visibleHeight >= threshold ? .reveal : .align
+      }
+      guard abs(row.maxY - previous.row.maxY) > 1,
+        abs(row.maxY - viewportHeight) > 1
+      else { return .none }
+      // A poster resize moves the row inside the content. Native scrolling
+      // moves it only inside the viewport, including keyboard and VoiceOver paging.
+      return abs(bottomInContent - previous.bottomInContent) > 1 ? .align : .release
+    }
+  }
+
   static func merged(
     messages: [ChatMessage],
     plan: DashboardPlanNotice?,
