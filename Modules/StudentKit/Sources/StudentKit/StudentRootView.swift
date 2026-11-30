@@ -224,7 +224,7 @@ extension StudentRootView {
     return ZStack {
       if let notifications {
         StudentCoachTab(
-          coordinator: notifications, isVisible: selectedTab == .coach,
+          studentID: studentID, coordinator: notifications, isVisible: selectedTab == .coach,
           onOpenTraining: openPlanNotification
         )
         .studentTabLayer(shell.layer(for: .coach), store: tabHostStore)
@@ -375,13 +375,6 @@ extension StudentRootView {
         uploadFailureDestination = destination
         uploadFailureNavigationToken += 1
         selectedTab = .training
-      }
-    }
-    .task(id: selectedTab == .coach && scenePhase == .active) {
-      guard selectedTab == .coach, scenePhase == .active, let notifications else { return }
-      while !Task.isCancelled {
-        await notifications.reload(studentID: studentID)
-        do { try await Task.sleep(for: .seconds(15)) } catch { return }
       }
     }
     .onChange(of: selectedTab) { _, newTab in
