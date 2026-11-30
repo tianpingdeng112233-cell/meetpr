@@ -537,14 +537,16 @@ public struct TodayWorkoutView: View {
         content: directCamera)
     #endif
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active {
-        let today = WorkoutDatePolicy.gymDayToday()
-        if today != gymDayToday, isVisible, safeHandoffBoundary {
-          defaultEntry = true
-          selectedDayID = StudentPlanSequence(days: viewModel.planDays).cursorDay?.id
-        }
-        gymDayToday = today
+      guard phase == .active else {
+        viewModel.swipeHint.cancel()
+        return
       }
+      let today = WorkoutDatePolicy.gymDayToday()
+      if today != gymDayToday, isVisible, safeHandoffBoundary {
+        defaultEntry = true
+        selectedDayID = StudentPlanSequence(days: viewModel.planDays).cursorDay?.id
+      }
+      gymDayToday = today
     }
     .task {
       gymDayToday = WorkoutDatePolicy.gymDayToday()

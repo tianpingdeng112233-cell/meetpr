@@ -24983,6 +24983,52 @@
         }
       }
     },
+    "student.added.swipeHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe left on this set to delete it after editing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束编辑后，左滑这一组即可删除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束編輯後，左滑這一組即可刪除。"
+          }
+        }
+      }
+    },
+    "student.added.swipeAnnouncement": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After editing, choose Remove set from the Actions menu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束编辑后，可在“操作”中选择“移除这组”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束編輯後，可在「動作」中選擇「移除這組」。"
+          }
+        }
+      }
+    },
     "student.added.confirmSet": {
       "extractionState": "manual",
       "localizations": {

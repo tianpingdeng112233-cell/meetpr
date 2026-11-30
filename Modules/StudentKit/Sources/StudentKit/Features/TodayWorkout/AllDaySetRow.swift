@@ -77,7 +77,7 @@ struct AllDaySetRow: View {
     .modifier(
       AllDaySwipeDeleteModifier(
         enabled: canSwipe, rowID: draft.id, tapState: $swipeTapState,
-        closeRequest: swipeCloseRequest
+        closeRequest: swipeCloseRequest, hint: editable ? viewModel?.swipeHint : nil
       ) { requestRemoval() }
     )
     .contextMenu {
@@ -132,6 +132,7 @@ struct AllDaySetRow: View {
     case .idle: break
     }
     guard editable, let viewModel, let keypad else { return }
+    viewModel.swipeHint.dismiss(for: draft.id)
     keypad.openAllDay(draft: draft, viewModel: viewModel, field: field)
   }
 }

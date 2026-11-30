@@ -94,6 +94,10 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
     .modifier(
       TrainingScrollInteraction(isScrolling: $isManualScrolling)
     )
+    .onChange(of: isManualScrolling) { _, scrolling in
+      if scrolling { accessoryViewModel?.swipeHint.cancel() }
+    }
+    .onDisappear { accessoryViewModel?.swipeHint.cancel() }
     .refreshable {
       if let onRefreshAsync { await onRefreshAsync() } else { onRefresh() }
     }
