@@ -49,7 +49,7 @@ step() { printf '\n== %s\n' "$*"; }
 fail() { printf '\n✗ 冒烟失败：%s\n   日志与截图在 %s\n' "$*" "$out" >&2; exit 1; }
 
 udid="$(xcrun simctl list devices | grep -F "$simulator (" | grep -oE '[0-9A-F-]{36}' | head -1 || true)"
-[[ -n "$udid" ]] || fail "找不到模拟器「$simulator」"
+[[ -n "$udid" ]] || fail "找不到模拟器「${simulator}」"
 
 if ! $skip_tests; then
   for package in $packages; do
