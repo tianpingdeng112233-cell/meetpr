@@ -201,6 +201,7 @@ public final class VideoAttachmentViewModel {
       if rowStates[setLogID]?.attachment.id == attachmentID {
         rowStates[setLogID] = nil
       }
+    case .deliveredVideoRemoved: break
     case .retryUnavailable(let setLogID, let attachmentID, let reason):
       guard rowStates[setLogID]?.attachment.id == attachmentID else { return }
       _ = reason

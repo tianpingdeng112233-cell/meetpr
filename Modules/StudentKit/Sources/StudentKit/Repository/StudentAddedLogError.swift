@@ -1,3 +1,3 @@
 enum StudentAddedLogError: Error, Sendable {
-  case dayConflict, coachFeedback, unavailable
+  case dayConflict, coachFeedback, videoRemovalPending, unavailable
 }

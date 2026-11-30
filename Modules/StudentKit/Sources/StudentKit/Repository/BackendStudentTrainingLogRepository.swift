@@ -12,7 +12,7 @@ public actor BackendStudentTrainingLogRepository: StudentTrainingLogRepository {
   public init(
     api: APIClient,
     session: any SessionStateReader,
-    cache: TrainingLogCache = TrainingLogCache()
+    cache: TrainingLogCache = .shared
   ) {
     self.api = api
     self.session = session
@@ -141,8 +141,21 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
     return saved
   }
 
-  public func deleteAddedSet(id: UUID, studentID: UUID) async throws {
-    try await api.deleteStudentAddedSet(id: id, accessToken: try await session.accessToken())
+  public func deleteAddedSet(id: UUID, studentID: UUID, videoID: UUID? = nil) async throws {
+    let token = try await session.accessToken()
+    if videoID != nil { try await requireCurrentStudent(studentID) }
+    try await api.deleteStudentAddedSet(id: id, videoID: videoID, accessToken: token)
+    if videoID != nil {
+      // A 404 is idempotent only in the same session. A switched account also receives 404.
+      try await requireCurrentStudent(studentID)
+      try await cache.removeLog(id: id, studentID: studentID)
+    }
     addedCache[studentID]?.removeAll { $0.id == id }
+  }
+
+  private func requireCurrentStudent(_ studentID: UUID) async throws {
+    guard try await session.currentUser().id == studentID else {
+      throw SessionStateReaderError.authenticationExpired
+    }
   }
 }

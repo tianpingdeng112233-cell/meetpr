@@ -30,6 +30,18 @@ struct AllDaySetVideoButton: View {
       local: attachment.map { [$0] } ?? [])
   }
 
+  var hasVideo: Bool { attachment != nil || video != nil }
+
+  var deliveredVideoRemoval: ConfirmedSetVideoRemoval? {
+    guard let setID = draft.loggedSetID, let video else { return nil }
+    let remoteID: UUID?
+    switch video {
+    case .remote(let id): remoteID = id
+    case .local: remoteID = attachment?.remoteAttachmentID
+    }
+    return remoteID.map { ConfirmedSetVideoRemoval(setID: setID, videoID: $0) }
+  }
+
   private var status: VideoAttachment.Status? {
     if video != nil { return .uploaded }
     if let attachment {

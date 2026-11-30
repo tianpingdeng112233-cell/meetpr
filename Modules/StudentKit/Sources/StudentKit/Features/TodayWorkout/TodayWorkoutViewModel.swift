@@ -367,9 +367,7 @@ public final class TodayWorkoutViewModel {
       restTimerSettings.saveRingSettings(settings, for: studentID)
     }
     if let setSyncQueue, setSyncQueue.studentID == studentID {
-      setSyncQueue.onAcknowledged = { [weak self] record, receipt in
-        await self?.applySyncedSet(record, receipt: receipt)
-      }
+      observeSetSync(setSyncQueue)
     }
   }
 
@@ -1138,6 +1136,7 @@ public final class TodayWorkoutViewModel {
 
   public func clearActionError() {
     actionErrorMessage = nil
+    setSyncQueue?.presentVideoRemovalRefusal()
   }
 
   public func completeCurrentDay() async -> Bool {
@@ -2323,9 +2322,13 @@ extension TodayWorkoutViewModel {
 
   // Keep preview rejection before either durable queue or direct deletion.
   // swiftlint:disable:next cyclomatic_complexity
-  func removeStudentRow(id: UUID) async -> Bool {
+  func removeStudentRow(
+    id: UUID, withVideo removal: ConfirmedSetVideoRemoval? = nil,
+    manager: VideoUploadManager? = nil
+  ) async -> Bool {
     guard !isPreviewingPlan, !browsingPastPlan else { return false }
-    if setSyncQueue != nil { return enqueueRemoval(id: id) }
+    if let removal, !canRemoveVideo(removal, from: id) { return false }
+    if setSyncQueue != nil { return enqueueRemoval(id: id, videoID: removal?.videoID) }
     guard case .loaded(let day, let drafts) = state,
       FlexibleTrainingDay.canWrite(day, in: planDays), accessorySavingIDs.isEmpty,
       !accessoryBatchInFlight, let row = drafts.first(where: { $0.id == id }),
@@ -2336,10 +2339,9 @@ extension TodayWorkoutViewModel {
     defer { accessorySavingIDs.remove(id) }
     do {
       if let loggedID = row.loggedSetID {
-        guard let repository = logs as? any StudentAddedLogRepository else {
-          throw StudentAddedLogError.unavailable
-        }
-        try await repository.deleteAddedSet(id: loggedID, studentID: studentID)
+        try await SetSyncSender(logs: logs, videos: manager).deleteAddedSet(
+          id: loggedID, studentID: studentID, videoID: removal?.videoID)
+        if removal != nil { recordingGeneration += 1 }
         planLogsSnapshot?.logs.removeAll { $0.id == loggedID }
         addedLogs.removeAll { $0.id == loggedID }
       }
@@ -2365,9 +2367,16 @@ extension TodayWorkoutViewModel {
       }
       return true
     } catch {
-      actionErrorMessage = Self.recordingErrorMessage(for: error)
+      actionErrorMessage =
+        removal == nil
+        ? Self.recordingErrorMessage(for: error) : Self.videoRemovalErrorMessage(for: error)
       return false
     }
+  }
+
+  private func canRemoveVideo(_ removal: ConfirmedSetVideoRemoval, from id: UUID) -> Bool {
+    guard let row = currentDrafts?.first(where: { $0.id == id }) else { return false }
+    return row.isExtra && !row.isWarmup && row.loggedSetID == removal.setID
   }
 
   func removeStudentExercise(exerciseID: UUID) async {
@@ -2467,6 +2476,17 @@ extension TodayWorkoutViewModel {
     guard setSyncQueue !== queue else { return }
     setSyncQueue = queue
     setSyncCompletion = SetSyncCompletionCoordinator(queue: queue)
+    observeSetSync(queue)
+  }
+
+  private func observeSetSync(_ queue: SetSyncQueue) {
+    queue.onVideoRemovalRefused = { [weak self] record, message in
+      guard let self, self.currentStudentID == record.studentID, self.actionErrorMessage == nil
+      else { return false }
+      self.actionErrorMessage = message
+      return true
+    }
+    queue.presentVideoRemovalRefusal()
     queue.onAcknowledged = { [weak self] record, receipt in
       await self?.applySyncedSet(record, receipt: receipt)
     }
@@ -2528,7 +2548,7 @@ extension TodayWorkoutViewModel {
     return true
   }
 
-  private func enqueueRemoval(id: UUID) -> Bool {
+  private func enqueueRemoval(id: UUID, videoID: UUID?) -> Bool {
     guard let setSyncQueue, setSyncQueue.studentID == currentStudentID,
       case .loaded(let day, var drafts) = state,
       FlexibleTrainingDay.canWrite(day, in: planDays),
@@ -2537,16 +2557,32 @@ extension TodayWorkoutViewModel {
     do {
       try setSyncQueue.enqueue(
         dayID: day.id, trainingDate: day.scheduledDate,
-        draft: draft, recordedAt: now(), deleting: true)
+        draft: draft, recordedAt: now(), deleting: true, confirmedVideoID: videoID)
     } catch {
       actionErrorMessage = Self.recordingErrorMessage(for: error)
       return false
     }
     recordingGeneration += 1
-    drafts.removeAll { $0.id == id }
-    studentDraftCache[day.id]?.removeAll { $0.id == id }
+    if videoID == nil {
+      drafts.removeAll { $0.id == id }
+      studentDraftCache[day.id]?.removeAll { $0.id == id }
+    }
     state = .loaded(plan: day, drafts: drafts)
     return true
+  }
+
+  private func applySyncedRemoval(_ record: PendingSetRecord) async {
+    guard let id = record.draft.loggedSetID else { return }
+    if record.confirmedVideoID != nil {
+      recordingGeneration += 1
+      studentDraftCache[record.dayID]?.removeAll { $0.loggedSetID == id }
+      if case .loaded(let day, let drafts) = state, day.id == record.dayID {
+        state = .loaded(plan: day, drafts: drafts.filter { $0.loggedSetID != id })
+      }
+    }
+    addedLogs.removeAll { $0.id == id }
+    planLogsSnapshot?.logs.removeAll { $0.id == id }
+    await repairStudentDerived(setID: id, studentID: record.studentID)
   }
 
   private func applySyncedSet(_ record: PendingSetRecord, receipt: SetSyncReceipt) async {
@@ -2585,12 +2621,8 @@ extension TodayWorkoutViewModel {
           completed: log.completed, failed: log.failed,
           registeredOneRMKg: onboardingProfile?.registeredOneRMKg(for: record.draft.liftFamily)))
     case .deleted:
-      canonicalID = nil
-      if let id = record.draft.loggedSetID {
-        addedLogs.removeAll { $0.id == id }
-        planLogsSnapshot?.logs.removeAll { $0.id == id }
-        await repairStudentDerived(setID: id, studentID: record.studentID)
-      }
+      await applySyncedRemoval(record)
+      return
     }
     guard currentStudentID == record.studentID,
       case .loaded(let day, var drafts) = state, day.id == record.dayID,

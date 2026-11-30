@@ -1,6 +1,11 @@
 import CoreModels
 import Foundation
 
+struct ConfirmedSetVideoRemoval: Equatable, Sendable {
+  let setID: UUID
+  let videoID: UUID
+}
+
 struct PendingSetRecord: Codable, Sendable, Identifiable {
   let id: UUID
   let studentID: UUID
@@ -9,6 +14,8 @@ struct PendingSetRecord: Codable, Sendable, Identifiable {
   var draft: TodayWorkoutSetRowDraft
   let recordedAt: Date
   var loggedDate: String
+  var videoRemovalError: String?
+  var confirmedVideoID: UUID?
   var deleting = false
   var rejected = false
   var synced = false
@@ -17,7 +24,7 @@ struct PendingSetRecord: Codable, Sendable, Identifiable {
   // Optional for compatibility with queue files written before draft persistence.
   var draftOnly: Bool?
 
-  var isPending: Bool { !synced && draftOnly != true }
+  var isPending: Bool { !synced && draftOnly != true && videoRemovalError == nil }
 
   var plannedLog: StudentSetLog {
     TodayWorkoutViewModel.makeLog(
@@ -39,6 +46,11 @@ func overlayPendingSets(
 ) -> [TodayWorkoutSetRowDraft] {
   var result = drafts
   for record in records where record.dayID == dayID && !record.confirmed {
+    // Consent identifies one canonical set and video. A later set may reuse the slot.
+    if record.confirmedVideoID != nil {
+      if record.synced { result.removeAll { $0.loggedSetID == record.draft.loggedSetID } }
+      continue
+    }
     if record.fallbackSetIndex != nil, let loggedID = record.draft.loggedSetID,
       result.contains(where: { $0.isStudentAdded && $0.loggedSetID == loggedID })
     {
@@ -89,6 +101,7 @@ func overlayPendingSets(
 
 enum SetSyncFailure: Error {
   case rejected
+  case videoRemovalRefused(String)
   case convertToAdded(Int)
 }
 

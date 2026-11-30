@@ -44,6 +44,7 @@ struct AllDayVideoReplayTests {
         == Color.MeetPR.success)
     #expect(try button.labelView().find(ViewType.Image.self).actualImage().name() == "video.fill")
     try button.tap()
+    #expect(view.deliveredVideoRemoval?.videoID == video.id)
     #expect(replay.selected?.video == .remote(video.id))
     #expect(!editingOpened)
     #expect(replay.selected?.badge.exerciseName == draft.displayExerciseName)
@@ -68,6 +69,7 @@ struct AllDayVideoReplayTests {
     let editable = AllDaySetVideoButton(
       draft: draft, trainingDate: day.scheduledDate, editable: true, uploads: uploads,
       replay: replay, onEditVideo: { editingOpened = true })
+    #expect(editable.deliveredVideoRemoval == nil)
     #expect(try color(of: editable) == Color.MeetPR.gold500)
     try await waitUntilOnMain { uploads.rowStates[setID]?.attachment.status == .uploaded }
     #expect(try color(of: editable) == Color.MeetPR.success)
@@ -79,6 +81,7 @@ struct AllDayVideoReplayTests {
     #expect(try color(of: completed) == Color.MeetPR.success)
     try completed.inspect().find(ViewType.Button.self).tap()
     let attachment = try #require(uploads.rowStates[setID]?.attachment)
+    #expect(editable.deliveredVideoRemoval?.videoID == attachment.remoteAttachmentID)
     #expect(replay.selected?.video == .local(attachment.id))
     let source = try await replay.source(for: .local(attachment.id))
     if case .local(let url) = source {
@@ -170,6 +173,7 @@ struct AllDayVideoReplayTests {
       replay: replay, onEditVideo: { Issue.record("Opened the obsolete local video") })
     #expect(try color(of: view) == Color.MeetPR.success)
     try view.inspect().find(ViewType.Button.self).tap()
+    #expect(view.deliveredVideoRemoval?.videoID == video.id)
     #expect(replay.selected?.video == .remote(video.id))
   }
 
