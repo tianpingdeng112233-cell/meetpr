@@ -63,21 +63,47 @@ jobs:
         id: time-start
         run: echo "value=$(date +%s)" >> "$GITHUB_OUTPUT"
 
-      # No actions/cache here: on the self-hosted runner the _work checkout and
-      # the machine's SwiftPM caches persist between runs, and restoring a
-      # GitHub-side cache would overwrite the real ~/Library paths it targeted.
+      # Checkout cleans ignored .build directories. Keep one scratch directory
+      # per package outside the checkout on the single self-hosted runner.
+      - name: Prepare SwiftPM build cache
+        shell: bash
+        run: |
+          cache_root="$HOME/Library/Caches/meetpr-ci/spm"
+          # Hash tracked inputs only. SwiftPM can generate ignored lockfiles during tests.
+          fingerprint=$(git ls-files -z -- ':(glob)Modules/*/Package.swift' ':(glob)**/Package.resolved' \
+            | xargs -0 shasum -a 256 | shasum -a 256 | cut -d ' ' -f 1)
+          if [[ -d "$cache_root" ]]; then
+            size_kib=$(du -sk "$cache_root" | cut -f 1)
+            reason=""
+            if [[ "$GITHUB_REF" == refs/tags/beta/* ]]; then
+              reason="beta tag"
+            elif [[ ! -f "$cache_root/.fingerprint" || "$(< "$cache_root/.fingerprint")" != "$fingerprint" ]]; then
+              reason="package manifests or lockfiles changed"
+            elif (( size_kib > 10000000000 / 1024 )); then
+              reason="cache exceeds 10 GB"
+            fi
+            if [[ -n "$reason" ]]; then
+              echo "Cleaning SwiftPM build cache ($reason)"
+              rm -rf "$cache_root"
+            fi
+          fi
+          mkdir -p "$cache_root"
+          echo "$fingerprint" > "$cache_root/.fingerprint"
+          echo "SPM_SCRATCH_ROOT=$cache_root" >> "$GITHUB_ENV"
+          touch "$RUNNER_TEMP/spm-coverage-start"
 
       - name: Test Swift packages
         run: |
           for package in Modules/*; do
             if [ -f "$package/Package.swift" ]; then
+              scratch="$SPM_SCRATCH_ROOT/${package##*/}"
               if [ -d "$package/Tests" ]; then
                 echo "::group::swift test $package"
-                swift test --package-path "$package" --parallel --enable-code-coverage
+                swift test --package-path "$package" --scratch-path "$scratch" --parallel --enable-code-coverage
                 echo "::endgroup::"
               else
                 echo "::group::swift build $package (no Tests/)"
-                swift build --package-path "$package"
+                swift build --package-path "$package" --scratch-path "$scratch"
                 echo "::endgroup::"
               fi
             fi
@@ -118,8 +144,8 @@ jobs:
           for package in Modules/*; do
             if [ ! -f "$package/Package.swift" ]; then continue; fi
             name=$(basename "$package")
-            json=$(swift test --package-path "$package" --enable-code-coverage --show-codecov-path 2>/dev/null || true)
-            if [ -n "$json" ] && [ -f "$json" ]; then
+            json=$(swift test --package-path "$package" --scratch-path "$SPM_SCRATCH_ROOT/$name" --enable-code-coverage --show-codecov-path 2>/dev/null || true)
+            if [ -f "$json" ] && [ "$json" -nt "$RUNNER_TEMP/spm-coverage-start" ]; then
               percent=$(jq -r '.data[0].totals.lines.percent // 0 | floor' "$json" 2>/dev/null || echo "n/a")
               echo "| ${name} (SPM) | ${percent}% |" >> "$GITHUB_STEP_SUMMARY"
             else
