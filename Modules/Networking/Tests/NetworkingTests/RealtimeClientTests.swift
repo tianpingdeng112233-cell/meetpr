@@ -5,11 +5,14 @@ import Testing
 @testable import Networking
 
 @Suite struct RealtimeClientTests {
-  @Test func helloConnectsWithBearerHeaderAndTokenNeverEntersURL() async throws {
+  @Test(arguments: [("http://example.com/api", "ws"), ("https://example.com/api", "wss")])
+  func helloConnectsWithBearerHeaderAndTokenNeverEntersURL(base: String, scheme: String)
+    async throws
+  {
     let connection = ControllableRealtimeConnection()
     await connection.enqueue(.text(#"{"type":"hello","payload":{}}"#))
     let connector = RecordingRealtimeConnector(connections: [connection])
-    let client = makeClient(connector: connector)
+    let client = makeClient(connector: connector, baseURL: try #require(URL(string: base)))
     let states = RealtimeStateRecorder()
     let stateTask = Task {
       for await state in client.state {
@@ -21,7 +24,7 @@ import Testing
 
     #expect(await realtimeEventually { await states.values.contains(.connected) })
     let request = try #require(await connector.requests.first)
-    #expect(request.url?.scheme == "ws")
+    #expect(request.url?.scheme == scheme)
     #expect(request.url?.path == "/api/realtime")
     #expect(request.url?.query == nil)
     #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret-token")
@@ -195,9 +198,12 @@ import Testing
     stateTask.cancel()
   }
 
-  private func makeClient(connector: RecordingRealtimeConnector) -> RealtimeClient {
+  private func makeClient(
+    connector: RecordingRealtimeConnector,
+    baseURL: URL = URL(string: "http://example.com/api") ?? URL(filePath: "/invalid")
+  ) -> RealtimeClient {
     RealtimeClient(
-      baseURL: URL(string: "http://example.com/api") ?? URL(filePath: "/invalid"),
+      baseURL: baseURL,
       session: RealtimeSessionStub(),
       connector: { request in try await connector.connect(request) },
       sleep: { duration in try await Task.sleep(for: duration) },
