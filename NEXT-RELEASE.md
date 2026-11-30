@@ -9,6 +9,7 @@
 ## 本版将包含
 
 - P1 候选：全天一览左滑删除带视频的额外组时，可确认一起删除。依赖后端 [#444](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/444) 完成 0092 迁移及部署验收。[iOS 验收记录](docs/journal/2026-11-30-092-extra-set-video-removal.md)
+- **国内版后端地址换成 `https://app.meetpr.cn`（#513，T1/P1）**：`BuildConfig` 与 pbxproj 两处换地址，ATS 配置未动。老地址 `http://121.40.160.241:3000` 长期保留，已装的包不受影响。2026-11-30 在 iPhone 17e 上从已登录、带训练历史的 1.0(44) 覆盖升级：登录态与首屏保留，请求全部走新域名，实时通道握手成功且 200 秒未重连。[实装记录](docs/journal/2026-11-30-app-domain-base-url.md)
 
 ## 延期候选（未排期，前置解锁后另行排期）
 
@@ -16,10 +17,7 @@
 
 - **#496 法律文本 v2026-12-01 与重新同意（iOS）**：首启提示同时列隐私政策与用户协议、法律版本变化时老用户重新同意、国内/Global 登录页与教练「我的」加用户协议链接。原提交 `44ab7fb1` 已落线，2026-11-28 David 圈选 1.0(44) 时决定不随本班发，已在发版线 revert。重新上车 = revert 那笔 revert，并重跑 AppShell/CoachKit 测试（CoachRootView 与 #508 有相邻改动）。线上 `meetpr.app/terms` 已是 v1.0、2026-12-01 生效。[实装记录](docs/journal/2026-11-24-legal-consent-ios.md)
 
-- **iOS 切域名 `https://app.meetpr.cn`(C 序列第 2 步,T1)**:BuildConfig
-  `productionBackendBaseURL` http://IP:3000 → https 域名 + 收 ATS 明文豁免;
-  **硬前置 = 阿里云接线落地**(DNS/证书/CLB 443,David 手动,HTTPS 陪跑会话在办)。
-  旧 hold/https-migration-2026-07-09 分支不复活,发版线重做。
+- **收 ATS 明文豁免（接 #513）**：国内版已改用 https 域名，`NSAllowsArbitraryLoads` 仍开着。收紧前要先确认视频、头像、封面等资源地址全部是 https，且老地址下线计划已定。旧 hold/https-migration-2026-07-09 分支不复活。
 - **spec 062 学员端统一收件口**:SPEC 已落仓(8639ce9,Draft/T3),实装未开工,待排期。
 - **学员端 wellness 五档量表 + energy 档(PR #273,CI 绿)**:硬前置 backend #95(迁移 0047)
   合并+部署 staging,否则旧后端 `.strict()` 把 `energy` 400 掉。顺序:#95 → 部署 → #273。

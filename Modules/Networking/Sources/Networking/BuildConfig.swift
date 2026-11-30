@@ -25,7 +25,7 @@ public enum BuildConfig {
 
   static let buildTrackInfoDictionaryKey = "MeetPRBuildTrack"
 
-  public static let productionBackendBaseURL = "http://121.40.160.241:3000"
+  public static let productionBackendBaseURL = "https://app.meetpr.cn"
 
   public static var buildTrack: MeetPRBuildTrack {
     buildTrack(infoDictionary: Bundle.main.infoDictionary)
