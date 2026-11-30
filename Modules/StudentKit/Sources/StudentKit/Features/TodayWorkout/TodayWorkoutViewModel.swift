@@ -58,6 +58,7 @@ public final class TodayWorkoutViewModel {
   var allDayExpansion: [UUID: UUID] = [:]
   var allDayWriting = false
   var allDayEffortChoices: [UUID: ActualEffortMode] = [:]
+  let swipeHint: AllDaySwipeHint
   private let effortDefaults: UserDefaults
 
   public private(set) var state: State = .idle
@@ -145,6 +146,7 @@ public final class TodayWorkoutViewModel {
     self.setSyncCompletion = setSyncQueue.map {
       SetSyncCompletionCoordinator(queue: $0, sleep: setSyncSleep)
     }
+    swipeHint = AllDaySwipeHint(defaults: effortDefaults)
     self.effortDefaults = effortDefaults
     self.plans = plans
     self.logs = logs
@@ -376,6 +378,7 @@ public final class TodayWorkoutViewModel {
     studentID: UUID,
     preloadedPlan: StudentPlanView? = nil
   ) async {
+    if currentStudentID != studentID || currentDay?.id != dayID { swipeHint.cancel() }
     prepareForLoad(studentID: studentID)
     editedDraftFields = [:]
     loadGeneration += 1
@@ -2157,7 +2160,7 @@ extension TodayWorkoutViewModel {
   @discardableResult
   func addWarmupSet(exerciseID: UUID) -> UUID? {
     guard !isPreviewingPlan, !browsingPastPlan,
-      case .loaded(let day, var drafts) = state,
+      case .loaded(let day, let drafts) = state,
       FlexibleTrainingDay.canWrite(day, in: planDays),
       let exercise = day.exercises.first(where: { $0.id == exerciseID })
     else { return nil }
@@ -2177,23 +2180,18 @@ extension TodayWorkoutViewModel {
       actualReps: warmups.last?.actualReps ?? first.actualReps)
     row.isExtra = true
     row.isWarmup = true
-    guard storeUnfilledDraft(row, day: day) else { return nil }
-    drafts.append(row)
-    state = .loaded(plan: day, drafts: drafts)
-    return row.id
+    return appendAdditionalRow(row, to: drafts, day: day) ? row.id : nil
   }
 
   func addExtraSet(exerciseID: UUID, copyLastVisible: Bool = false) {
     guard !isPreviewingPlan, !browsingPastPlan else { return }
-    guard case .loaded(let day, var drafts) = state,
+    guard case .loaded(let day, let drafts) = state,
       FlexibleTrainingDay.canWrite(day, in: planDays),
       let exercise = day.exercises.first(where: { $0.id == exerciseID }),
       let row = StudentAddedRows.extra(
         exercise: exercise, drafts: drafts, copyLastVisible: copyLastVisible)
     else { return }
-    guard storeUnfilledDraft(row, day: day) else { return }
-    drafts.append(row)
-    state = .loaded(plan: day, drafts: drafts)
+    appendAdditionalRow(row, to: drafts, day: day)
   }
 
   func addStudentExercise(_ exercise: Exercise) {
@@ -2215,7 +2213,7 @@ extension TodayWorkoutViewModel {
 
   func addStudentSet(exerciseID: UUID) {
     guard !isPreviewingPlan, !browsingPastPlan else { return }
-    guard case .loaded(let day, var drafts) = state,
+    guard case .loaded(let day, let drafts) = state,
       FlexibleTrainingDay.canWrite(day, in: planDays),
       let exercise = exerciseCatalog.first(where: { $0.id == exerciseID })
     else { return }
@@ -2225,9 +2223,17 @@ extension TodayWorkoutViewModel {
       exercise: exercise, dayID: day.id, index: (rows.map(\.prescribed.setIndex).max() ?? -1) + 1)
     row.actualWeight = rows.last?.actualWeight
     row.actualReps = rows.last?.actualReps
-    guard storeUnfilledDraft(row, day: day) else { return }
-    drafts.append(row)
-    state = .loaded(plan: day, drafts: drafts)
+    appendAdditionalRow(row, to: drafts, day: day)
+  }
+
+  @discardableResult
+  private func appendAdditionalRow(
+    _ row: SetRowDraft, to drafts: [SetRowDraft], day: StudentPlanDay
+  ) -> Bool {
+    guard storeUnfilledDraft(row, day: day) else { return false }
+    state = .loaded(plan: day, drafts: drafts + [row])
+    if let currentStudentID { swipeHint.offer(rowID: row.id, studentID: currentStudentID) }
+    return true
   }
 
   private static func addedDraft(exercise: Exercise, dayID: UUID, index: Int) -> SetRowDraft {

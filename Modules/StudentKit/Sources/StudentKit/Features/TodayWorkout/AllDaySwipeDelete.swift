@@ -48,33 +48,31 @@ struct AllDaySwipeDeleteModifier: ViewModifier {
   @Binding var tapState: AllDaySwipeDelete.TapState
   /// Toggled by the row when a cell is tapped while open; closes the row.
   let closeRequest: Int
+  let hint: AllDaySwipeHint?
   let onDelete: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @State private var showsHint = false
+  @State private var hintRevealed = false
+  private var staticHint: Bool { reduceMotion || voiceOver }
+  private var previewOffset: CGFloat {
+    hintRevealed && !staticHint ? -AllDaySwipeDelete.revealWidth : 0
+  }
   @State private var open = false
   @State private var offset: CGFloat = 0
   @State private var releaseTask: Task<Void, Never>?
 
   func body(content: Content) -> some View {
     ZStack(alignment: .trailing) {
-      if offset < 0 {
-        Button {
-          close()
-          onDelete()
-        } label: {
-          Text(StudentStrings.localized(.addedDeleteAction))
-            .font(.MeetPR.body(size: MeetPRFontMetrics.size13, weight: .semibold))
-            .foregroundStyle(Color.white)
-            .frame(width: AllDaySwipeDelete.revealWidth)
-            .frame(maxHeight: .infinity)
-            .background(Color.MeetPR.danger)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("allDay.swipeDelete.\(rowID)")
+      if offset < 0 || (showsHint && !staticHint) {
+        deleteButton
       }
       content
-        .offset(x: offset)
+        .offset(x: offset + previewOffset)
         .simultaneousGesture(
           DragGesture(minimumDistance: 16)
             .onChanged { value in
+              cancelHint()
               if let next = AllDaySwipeDelete.offset(open: open, translation: value.translation) {
                 releaseTask?.cancel()
                 tapState = .dragging
@@ -91,10 +89,83 @@ struct AllDaySwipeDeleteModifier: ViewModifier {
           including: enabled ? .all : .subviews
         )
     }
+    .safeAreaInset(edge: .bottom, alignment: .leading, spacing: 0) {
+      if showsHint && staticHint {
+        Text(StudentStrings.localized(.addedSwipeHint))
+          .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
+          .foregroundStyle(Color.MeetPR.textSecondary)
+          .padding(.horizontal, MeetPRSpacing.space2)
+          .accessibilityHidden(voiceOver)
+      }
+    }
+    .task(id: hint?.rowID == rowID) { await demonstrateSwipe() }
+    .onDisappear {
+      cancelHint()
+      releaseTask?.cancel()
+      open = false
+      offset = 0
+      tapState = .idle
+    }
     .onChange(of: enabled) { _, isEnabled in
       if !isEnabled { close() }
     }
     .onChange(of: closeRequest) { close() }
+  }
+
+  private var canTapDelete: Bool { enabled && offset < 0 && !showsHint }
+
+  private var deleteButton: some View {
+    Button {
+      guard canTapDelete else { return }
+      cancelHint()
+      close()
+      onDelete()
+    } label: {
+      Text(StudentStrings.localized(.addedDeleteAction))
+        .font(.MeetPR.body(size: MeetPRFontMetrics.size13, weight: .semibold))
+        .foregroundStyle(Color.white)
+        .frame(width: AllDaySwipeDelete.revealWidth)
+        .frame(maxHeight: .infinity)
+        .background(Color.MeetPR.danger)
+    }
+    .buttonStyle(.plain)
+    .allowsHitTesting(canTapDelete)
+    .accessibilityHidden(!canTapDelete)
+    .accessibilityIdentifier("allDay.swipeDelete.\(rowID)")
+  }
+
+  @MainActor private func demonstrateSwipe() async {
+    guard let hint, hint.rowID == rowID else {
+      showsHint = false
+      hintRevealed = false
+      return
+    }
+    // Let the new row and its keypad focus settle before moving the content.
+    do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+    guard !Task.isCancelled, hint.claim(for: rowID) else { return }
+    if voiceOver {
+      AccessibilityNotification.Announcement(StudentStrings.localized(.addedSwipeAnnouncement))
+        .post()
+    }
+    showsHint = true
+    withAnimation(staticHint ? nil : .easeOut(duration: 0.25)) { hintRevealed = true }
+    do { try await Task.sleep(for: .milliseconds(staticHint ? 2000 : 1150)) } catch { return }
+    guard !Task.isCancelled else { return }
+    withAnimation(staticHint ? nil : .easeInOut(duration: 0.2)) { hintRevealed = false }
+    if !staticHint {
+      // Keep the red action in place while the row slides back over it.
+      do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+    }
+    guard !Task.isCancelled else { return }
+    cancelHint()
+  }
+
+  private func cancelHint() {
+    if showsHint {
+      showsHint = false
+      hintRevealed = false
+    }
+    hint?.dismiss(for: rowID)
   }
 
   private func close() {

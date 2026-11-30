@@ -287,6 +287,8 @@ enum StudentStrings {
     static let addedRemoveTogether = Key("student.added.removeTogether")
     static let addedVideoRemovalRefused = Key("student.added.videoRemovalRefused")
     static let addedVideoRemovalPending = Key("student.added.videoRemovalPending")
+    static let addedSwipeHint = Key("student.added.swipeHint")
+    static let addedSwipeAnnouncement = Key("student.added.swipeAnnouncement")
     static let addedConfirmSet = Key("student.added.confirmSet")
     static let addedConfirmExercise = Key("student.added.confirmExercise")
     static let addedHasVideo = Key("student.added.hasVideo")
