@@ -127,13 +127,18 @@
       .frame(width: MeetPRSpacing.point22, height: MeetPRSpacing.point64)
       .contentShape(.rect)
       .gesture(
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
           .onChanged { value in
             let origin = dragOriginSeconds ?? currentSeconds
             if dragOriginSeconds == nil { dragOriginSeconds = currentSeconds }
             onChange(origin + Double(value.translation.width) * secondsPerPoint)
           }
-          .onEnded { _ in dragOriginSeconds = nil }
+          .onEnded { value in
+            if let origin = dragOriginSeconds {
+              onChange(origin + Double(value.translation.width) * secondsPerPoint)
+            }
+            dragOriginSeconds = nil
+          }
       )
       .accessibilityLabel(
         edge == .leading
