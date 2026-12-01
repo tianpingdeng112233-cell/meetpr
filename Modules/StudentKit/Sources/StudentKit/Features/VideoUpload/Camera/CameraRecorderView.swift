@@ -74,13 +74,10 @@
             ProgressView(StudentStrings.localized(.cameraRecorderView001))
               .tint(.white)
               .foregroundStyle(.white)
-          case .ready, .starting, .recording, .stopping:
+          case .ready, .switchingCamera, .starting, .recording, .stopping:
             RecorderCaptureView(
-              session: controller.captureSession,
-              phase: controller.phase,
-              recordedDuration: controller.recordedDuration,
-              maximumDuration: maxDurationSeconds,
-              onClose: close,
+              controller: controller, showsAlbum: allDayFlow, albumSelection: $pickedAlbumVideo,
+              onClose: close, onSwitchFailure: showToast,
               onRecordToggle: toggleRecording
             )
           case .review:
@@ -92,6 +89,7 @@
                 saveToPhotoLibrary: saveToggleBinding,
                 isBusy: isUsingRecording || isApplyingTrim,
                 showsTrimSuggestion: trimSuggestionState.shouldShow,
+                onRetake: { Task { await controller.retake() } },
                 onTrim: { prepareTrim(of: url) },
                 onNeverSuggestTrim: disableTrimSuggestion,
                 onUse: { useRecording(url) },
@@ -148,15 +146,10 @@
         }
       }
       .overlay(alignment: .bottomLeading) {
-        if allDayFlow, controller.phase != .recording, controller.phase != .review {
-          PhotosPicker(
-            selection: $pickedAlbumVideo, matching: .videos, preferredItemEncoding: .current
-          ) {
-            Label(StudentStrings.localized(.allDayAlbum), systemImage: "photo")
-              .padding().foregroundStyle(.white)
-          }
-          .disabled(isImportingAlbumVideo)
-          .padding(.bottom, 32)
+        if allDayFlow, controller.phase.showsFallbackAlbum {
+          RecorderAlbumButton(selection: $pickedAlbumVideo)
+            .disabled(isImportingAlbumVideo)
+            .padding(.bottom, 32)
         }
       }
       .onChange(of: pickedAlbumVideo) { _, item in

@@ -495,6 +495,8 @@ enum StudentStrings {
       one: "student.cameraRecorderComponents.copy002.one"
     )
     static let cameraRecorderComponents003 = Key("student.cameraRecorderComponents.copy003")
+    static let cameraFlip = Key("student.cameraFlip")
+    static let cameraFlipFailed = Key("student.cameraFlipFailed")
     static let cameraRecorderComponents004 = Key("student.cameraRecorderComponents.copy004")
     static let cameraRecorderComponents005 = Key("student.cameraRecorderComponents.copy005")
     static let cameraRecorderComponents006 = Key("student.cameraRecorderComponents.copy006")

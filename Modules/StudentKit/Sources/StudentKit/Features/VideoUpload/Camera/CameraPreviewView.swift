@@ -14,7 +14,9 @@
     }
 
     func updateUIView(_ uiView: PreviewSurface, context: Context) {
-      uiView.previewLayer.session = session
+      if uiView.previewLayer.session !== session { uiView.previewLayer.session = session }
+      // Switching inputs can recreate the preview connection without resizing the view.
+      uiView.setNeedsLayout()
     }
   }
 
