@@ -12,6 +12,17 @@ extension VideoUploadManager {
       else { return }
       var record = try await persistUploadGeneration(generation, recordID: recordID)
       if let sourceURL {
+        // A previous attempt's parts belong to its encoded bytes. Invalidate
+        // that export durably before a writer can touch the destination again.
+        if record.remoteAttachmentID != nil || record.sizeBytes > 0 {
+          guard await abandonRemoteSession(record: &record) else {
+            throw CocoaError(.fileWriteUnknown)
+          }
+          try requireLiveWakeContext(recordID: recordID, generation: generation)
+          record.sizeBytes = 0
+          try await repository.save(record)
+          try requireLiveWakeContext(recordID: recordID, generation: generation)
+        }
         record = try await export(record, from: sourceURL)
       }
       if let completedGeneration = try await upload(record, generation: generation) {
@@ -63,7 +74,7 @@ extension VideoUploadManager {
 
   private func upload(_ record: VideoAttachment, generation: Int) async throws -> Int? {
     let fileLocation = fileURL(for: record)
-    guard FileManager.default.fileExists(atPath: fileLocation.path) else {
+    guard hasCommittedExport(for: record) else {
       throw VideoUploadError.localFileMissing
     }
 

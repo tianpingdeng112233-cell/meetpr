@@ -13,9 +13,8 @@ extension VideoUploadManager {
       var record = try? await repository.fetch(id: attachmentID),
       VideoDeliveryPresentation.hasFailure(record)
     else { return }
-    let exportedURL = fileURL(for: record)
     let sourceURL: URL?
-    if FileManager.default.fileExists(atPath: exportedURL.path) {
+    if hasCommittedExport(for: record) {
       sourceURL = nil
     } else if let retainedSourceURL = retainedSourceURL(recordID: attachmentID) {
       sourceURL = retainedSourceURL
@@ -322,7 +321,7 @@ extension VideoUploadManager {
   }
 
   private func recoveredSourceURL(for record: VideoAttachment) -> URL? {
-    guard !FileManager.default.fileExists(atPath: fileURL(for: record).path) else { return nil }
+    guard !hasCommittedExport(for: record) else { return nil }
     return retainedSourceURL(recordID: record.id)
   }
 }
