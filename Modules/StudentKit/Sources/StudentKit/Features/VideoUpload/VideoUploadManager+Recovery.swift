@@ -256,6 +256,7 @@ extension VideoUploadManager {
       }
       return completedGeneration
     case .scheduleParts(let partNumbers):
+      guard hasCommittedExport(for: record) else { throw VideoUploadError.localFileMissing }
       try await scheduleBackgroundParts(
         partNumbers,
         record: record,

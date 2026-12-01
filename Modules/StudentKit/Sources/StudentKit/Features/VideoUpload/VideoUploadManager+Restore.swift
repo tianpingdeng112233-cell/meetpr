@@ -113,7 +113,7 @@ extension VideoUploadManager {
     guard (try? requireLiveWakeContext(recordID: record.id, generation: generation)) != nil else {
       return nil
     }
-    let exportedFileExists = FileManager.default.fileExists(atPath: fileURL(for: record).path)
+    let exportedFileExists = hasCommittedExport(for: record)
     let sourceURL = exportedFileExists ? nil : retainedSourceURL(recordID: record.id)
     guard exportedFileExists || sourceURL != nil else {
       await transitionToTerminalFailure(record, generation: generation)

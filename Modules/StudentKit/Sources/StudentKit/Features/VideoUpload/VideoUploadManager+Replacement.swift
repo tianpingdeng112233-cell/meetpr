@@ -2,12 +2,21 @@ import CoreModels
 import Foundation
 
 extension VideoUploadManager {
+  /// The exporter writes the MP4 before committing its byte count. A file left
+  /// behind by an interrupted export cannot be uploaded as a finished video.
+  func hasCommittedExport(for record: VideoAttachment) -> Bool {
+    guard record.sizeBytes > 0,
+      let actualSize = try? fileURL(for: record).resourceValues(forKeys: [.fileSizeKey]).fileSize
+    else { return false }
+    return Int64(actualSize) == record.sizeBytes
+  }
+
   func needsReplacement(attachmentID: UUID) async -> Bool {
     guard let record = try? await repository.fetch(id: attachmentID), record.status != .uploaded
     else {
       return false
     }
-    return !FileManager.default.fileExists(atPath: fileURL(for: record).path)
+    return !hasCommittedExport(for: record)
       && retainedSourceURL(recordID: attachmentID) == nil
   }
 
