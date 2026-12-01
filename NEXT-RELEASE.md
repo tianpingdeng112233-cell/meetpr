@@ -8,6 +8,8 @@
 
 ## 本版将包含
 
+- P1 候选：学员录制训练视频时可在开录前和重拍时切换前后镜头。[验收记录](docs/journal/2026-12-01-068-camera-flip.md)
+
 - P1 候选：学员首次加一组或加热身组时，新增行会左滑露出「删除」再收回。开启「减弱动态效果」时显示文字提示。[实装记录](docs/journal/2026-11-30-112-first-added-set-swipe-hint.md)
 - 学员进入「教练」时直接看到首条未读反馈，全部已读时显示最新一条。慢加载的聊天和视频封面不会把首屏拉去另一段对话。[验收记录](docs/journal/2026-11-30-108-coach-tab-entry.md)
 - P1 候选：全天一览左滑删除带视频的额外组时，可确认一起删除。[后端 #444](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/444) 已在国内 staging 完成 0092 迁移、部署与实测。[iOS 验收记录](docs/journal/2026-11-30-092-extra-set-video-removal.md)

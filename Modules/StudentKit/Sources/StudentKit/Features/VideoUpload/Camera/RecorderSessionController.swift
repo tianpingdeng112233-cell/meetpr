@@ -6,6 +6,7 @@
   enum CameraRecorderPhase: Equatable {
     case preparing
     case ready
+    case switchingCamera
     case starting
     case recording
     case stopping
@@ -13,6 +14,13 @@
     case permissionDenied
     case unavailable
     case failed(String)
+
+    var showsFallbackAlbum: Bool {
+      switch self {
+      case .preparing, .permissionDenied, .unavailable, .failed: true
+      default: false
+      }
+    }
   }
 
   @MainActor
@@ -166,7 +174,7 @@
         await prepare()
         return
       }
-      guard machine.state == .ready else { return }
+      guard machine.state == .ready || machine.state == .switchingCamera else { return }
       guard capturePermissionsGranted else {
         machine.denyPermission()
         phase = .permissionDenied
@@ -176,7 +184,8 @@
       do {
         try await worker.configureAndStart()
       } catch {
-        machine.beginPreparation()
+        guard machine.state == .ready || machine.state == .switchingCamera else { return }
+        _ = machine.beginPreparation()
         machine.failPreparation()
         phase = .failed(error.localizedDescription)
       }
@@ -274,6 +283,29 @@
   }
 
   extension RecorderSessionController {
+    func switchCamera() async throws {
+      guard machine.beginCameraSwitch() else { return }
+      phase = .switchingCamera
+      defer {
+        if machine.completeCameraSwitch() { phase = .ready }
+      }
+      do {
+        try await worker.switchCamera()
+      } catch is RecorderSessionWorker.CameraSwitchRecoveryFailure {
+        guard machine.state == .switchingCamera else { return }
+        _ = machine.beginPreparation()
+        machine.failPreparation()
+        phase = .failed(StudentStrings.localized(.cameraFlipFailed))
+      }
+    }
+
+    func retake() async {
+      guard machine.state == .review else { return }
+      reviewFileOwner.removeOwnedReviewFile()
+      recordedDuration = 0
+      await prepare()
+    }
+
     fileprivate func handleRecordingFailure(
       generation: Int,
       outputURL: URL,

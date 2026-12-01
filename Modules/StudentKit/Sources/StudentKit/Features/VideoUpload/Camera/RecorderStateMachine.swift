@@ -1,6 +1,7 @@
 enum RecorderLifecycleState: Equatable, Sendable {
   case preparing
   case ready
+  case switchingCamera
   case starting(generation: Int)
   case recording(generation: Int)
   case stopping(generation: Int)
@@ -42,6 +43,18 @@ struct RecorderStateMachine: Equatable, Sendable {
   mutating func failPreparation() {
     guard state == .preparing else { return }
     state = .failed
+  }
+
+  mutating func beginCameraSwitch() -> Bool {
+    guard state == .ready else { return false }
+    state = .switchingCamera
+    return true
+  }
+
+  mutating func completeCameraSwitch() -> Bool {
+    guard state == .switchingCamera else { return false }
+    state = .ready
+    return true
   }
 
   mutating func beginRecording() -> Int? {
