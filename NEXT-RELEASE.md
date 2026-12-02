@@ -3,18 +3,12 @@
 > 本文件在 `release/1.0` 分支上，记录下一个内测包的内容与进度。
 > 发版模型及权威规则见 [AGENTS.md §发版直推流](./AGENTS.md)。
 
-## 🎯 目标：1.0 (45)
-- 基底为已上传的 `beta/1.0-44`（`42fc9d06`），工程 build 为 45。David 于 12 月 2 日明确本包使用现有工具链，发包后再升级。归档机与同机自托管 CI 使用 Xcode 26.6（17F113）和 iPhoneOS SDK 26.5。
+## 🎯 目标：1.0 (46)
+- 基底为已上传的 `beta/1.0-45`（`37ea9f89`），工程 build 为 45。下次升号前核实归档机与发布 CI 均达到 Xcode 27 和 iOS 27 SDK 门槛。
 
 ## 本版将包含
 
-- P1 候选：学员录制训练视频时可在开录前和重拍时切换前后镜头。[验收记录](docs/journal/2026-12-01-068-camera-flip.md)
-- P1 候选：剪辑训练视频时，拖动起点或终点可实时看到对应画面，松手停在选定边界。[实屏验收](docs/journal/2026-12-01-trim-handle-preview.md)
-
-- P1 候选：学员首次加一组或加热身组时，新增行会左滑露出「删除」再收回。开启「减弱动态效果」时显示文字提示。[实装记录](docs/journal/2026-11-30-112-first-added-set-swipe-hint.md)
-- 学员进入「教练」时直接看到首条未读反馈，全部已读时显示最新一条。慢加载的聊天和视频封面不会把首屏拉去另一段对话。[验收记录](docs/journal/2026-11-30-108-coach-tab-entry.md)
-- P1 候选：全天一览左滑删除带视频的额外组时，可确认一起删除。[后端 #444](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/444) 已在国内 staging 完成 0092 迁移、部署与实测。[iOS 验收记录](docs/journal/2026-11-30-092-extra-set-video-removal.md)
-- **国内版后端地址换成 `https://app.meetpr.cn`（#513，T1/P1）**：`BuildConfig` 与 pbxproj 两处换地址，ATS 配置未动。老地址 `http://121.40.160.241:3000` 长期保留，已装的包不受影响。2026-11-30 在 iPhone 17e 上从已登录、带训练历史的 1.0(44) 覆盖升级：登录态与首屏保留，请求全部走新域名，实时通道握手成功且 200 秒未重连。[实装记录](docs/journal/2026-11-30-app-domain-base-url.md)
+待登记。
 
 ## 延期候选（未排期，前置解锁后另行排期）
 
