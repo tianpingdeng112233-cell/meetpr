@@ -56,7 +56,8 @@ struct VideoExportFixture: Sendable {
         to: audioInput,
         writer: writer,
         channelCount: channelCount,
-        seconds: Double(configuration.frameCount) / Double(configuration.frameRate)
+        seconds: configuration.audioDurationSeconds
+          ?? Double(configuration.frameCount) / Double(configuration.frameRate)
       )
       audioInput.markAsFinished()
     }
@@ -335,6 +336,7 @@ struct VideoFixtureConfiguration: Sendable {
   var sourceBitRate = 400_000
   var highEntropy = false
   var audioChannelCount: Int?
+  var audioDurationSeconds: Double?
   var audioEncoding: FixtureAudioEncoding = .pcm
 }
 

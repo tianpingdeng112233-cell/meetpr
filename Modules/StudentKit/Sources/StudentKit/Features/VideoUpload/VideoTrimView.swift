@@ -15,7 +15,7 @@
     @State private var previewSeeker: VideoTrimPreviewSeeker?
     @State private var previewAudio: UploadVideoAudio?
     @State private var selection: VideoTrimSelection
-    @State private var thumbnails: [VideoTrimThumbnail] = []
+    @State private var thumbnails = [CGImage?](repeating: nil, count: 10)
     @State private var isReady = false
     @State private var isPlaying = false
     @State private var isExporting = false
@@ -102,6 +102,7 @@
 
     private func prepare() async {
       do {
+        thumbnails = Array(repeating: nil, count: thumbnails.count)
         let asset = AVURLAsset(url: session.sourceURL)
         let duration = try await asset.load(.duration)
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
@@ -130,13 +131,12 @@
           )
         }
         isReady = true
-        let generated = await VideoTrimThumbnailGenerator().thumbnails(
-          asset: preview,
-          durationSeconds: duration.seconds,
-          count: 10
-        )
-        try Task.checkCancellation()
-        thumbnails = generated
+        await VideoTrimThumbnailGenerator().generate(
+          asset: preview, durationSeconds: duration.seconds, count: thumbnails.count
+        ) { index, image in
+          guard !Task.isCancelled else { return }
+          thumbnails[index] = image
+        }
       } catch is CancellationError {
         // `.task(id:)` cancels on disappear; the cover's onDismiss owns the
         // outcome then. Reporting a failure here would turn a user cancel into
