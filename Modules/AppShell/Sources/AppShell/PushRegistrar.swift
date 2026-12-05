@@ -99,6 +99,12 @@ public final class PushRegistrar {
       bindingRefreshRevision &+= 1
       return
     }
+    switch route {
+    case .missedTraining, .prCongrats, .videoPending, .bindRequest, .planShift:
+      guard BuildConfig.coachAppEnabled else { return }
+    case .chatMessage, .bindAccepted, .planShifted, .planShiftUndone, .planUpdated, .planPublished:
+      break
+    }
     pendingRoute = route
   }
 

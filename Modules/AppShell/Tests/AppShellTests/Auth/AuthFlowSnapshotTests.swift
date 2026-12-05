@@ -100,23 +100,3 @@ import ViewInspector
     try inspected.find(viewWithAccessibilityIdentifier: "global.login.apple")
   }
 }
-
-@MainActor
-@available(iOS 17.0, macOS 14.0, *)
-@Test func signupViewRendersThreeRoleOptions() throws {
-  let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
-  let sut = SignupView().environment(session)
-  let inspected = try sut.inspect()
-
-  #expect(
-    try inspected.find(text: AppShellStrings.signupTitle).string() == AppShellStrings.signupTitle)
-  #expect(try inspected.find(text: AppShellStrings.coach).string() == AppShellStrings.coach)
-  #expect(
-    try inspected.find(text: AppShellStrings.coachedStudent).string()
-      == AppShellStrings.coachedStudent
-  )
-  #expect(
-    try inspected.find(text: AppShellStrings.selfTrainingStudent).string()
-      == AppShellStrings.selfTrainingStudent
-  )
-}

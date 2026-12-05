@@ -11,9 +11,7 @@ extension Session {
     guard isCurrentSession(generation) else { throw CancellationError() }
     do {
       let result = try await auth.signup(phone: phone, password: password, role: role)
-      guard isCurrentSession(generation) else { throw CancellationError() }
-      guard await persist(result, generation: generation) else { throw CancellationError() }
-      state = .authenticated(result.user)
+      try await establishSession(result, generation: generation)
     } catch {
       guard isCurrentSession(generation) else { throw error }
       await tokenStore.clear()
@@ -30,9 +28,7 @@ extension Session {
     guard isCurrentSession(generation) else { throw CancellationError() }
     do {
       let result = try await auth.login(phone: phone, password: password)
-      guard isCurrentSession(generation) else { throw CancellationError() }
-      guard await persist(result, generation: generation) else { throw CancellationError() }
-      state = .authenticated(result.user)
+      try await establishSession(result, generation: generation)
     } catch {
       guard isCurrentSession(generation) else { throw error }
       await tokenStore.clear()

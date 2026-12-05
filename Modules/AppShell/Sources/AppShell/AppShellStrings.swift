@@ -21,23 +21,6 @@ enum AppShellStrings {
   static let signIn = localized("appShell.login.signIn")
   static let consent = localized("appShell.login.consent")
   static let privacyPolicy = localized("appShell.privacy.policy")
-  static let signupEyebrow = localized("appShell.signup.eyebrow")
-  static let signupTitle = localized("appShell.signup.title")
-  static let roleLocked = localized("appShell.signup.roleLocked")
-  static let multiRoleLater = localized("appShell.signup.multiRoleLater")
-  static let passwordMinimum = localized("appShell.signup.passwordMinimum")
-  static let passwordMaximum = localized("appShell.signup.passwordMaximum")
-  static let signUp = localized("appShell.signup.signUp")
-  static let coach = localized("appShell.signup.role.coach")
-  static let coachedStudent = localized("appShell.signup.role.coachedStudent")
-  static let selfTrainingStudent = localized("appShell.signup.role.selfTrainingStudent")
-  static let coachRoleDescription = localized("appShell.signup.role.coach.description")
-  static let coachedStudentRoleDescription = localized(
-    "appShell.signup.role.coachedStudent.description"
-  )
-  static let selfTrainingRoleDescription = localized(
-    "appShell.signup.role.selfTrainingStudent.description"
-  )
   static let analyticsPrivacyTitle = localized("appShell.privacy.analytics.title")
   static func analyticsPrivacyBodyKey(for track: MeetPRBuildTrack) -> String {
     switch track {
