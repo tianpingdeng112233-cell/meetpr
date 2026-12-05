@@ -74,6 +74,7 @@ public struct ChatReadState: Equatable, Sendable {
 }
 
 public enum ChatRepositoryError: Error, Equatable, Sendable {
+  case contentBlocked
   case bindRequired
   case conversationNotFound
   case invalidAttachment
@@ -84,6 +85,9 @@ public enum ChatRepositoryError: Error, Equatable, Sendable {
 }
 
 public protocol ChatRepository: Sendable {
+  func submitReport(
+    in conversationID: UUID, reason: ReportReason, explanation: String?, items: [ReportItem]
+  ) async throws
   func fetchConversations() async throws -> [ChatConversation]
   func openConversation(withOtherParty otherPartyID: UUID) async throws -> ChatConversation
   func fetchMessages(
@@ -141,5 +145,13 @@ extension ChatRepository {
     progress: @escaping @Sendable (Double) async -> Void
   ) async throws -> ChatMessage {
     throw ChatRepositoryError.invalidAttachment
+  }
+}
+
+extension ChatRepository {
+  public func submitReport(
+    in conversationID: UUID, reason: ReportReason, explanation: String?, items: [ReportItem]
+  ) async throws {
+    throw URLError(.unsupportedURL)
   }
 }

@@ -149,7 +149,7 @@ public struct RootView: View {
   private var routedContent: some View {
     switch session.state {
     case .anonymous:
-      AuthFlowView()
+      AuthFlowView(showsSuspensionNotice: Bindable(session).showsSuspensionNotice)
     case .authenticating:
       // Cold start covers this with the launch splash (spec 099); logout shows it bare.
       ProgressView()

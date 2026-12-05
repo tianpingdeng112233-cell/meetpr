@@ -13,6 +13,7 @@ enum BindFixtures {
 
   static func request(
     status: BindRequestStatus,
+    id: UUID = UUID(uuidString: "0a000000-0000-0000-0000-00000000000f")!,
     submittedAt: Date = referenceDate,
     coachId: UUID = BindFixtures.coachId,
     coachDisplayName: String? = "David",
@@ -21,7 +22,7 @@ enum BindFixtures {
     endedAt: Date? = nil
   ) -> BindRequest {
     BindRequest(
-      id: UUID(uuidString: "0a000000-0000-0000-0000-00000000000f")!,
+      id: id,
       studentId: studentId,
       coachId: coachId,
       coachDisplayName: coachDisplayName,
@@ -166,11 +167,15 @@ func makeGate(
   onboardingComplete: Bool = true
 ) -> GateHarness {
   let repo = ScriptedBindRepository(mine: [mine] + extraMine, submit: submit)
+  guard let defaults = UserDefaults(suiteName: UUID().uuidString) else {
+    preconditionFailure("Could not create isolated binding preferences")
+  }
   let gate = BindGateViewModel(
     studentId: BindFixtures.studentId,
     bind: repo,
     stash: stash,
-    isOnboardingComplete: { onboardingComplete }
+    isOnboardingComplete: { onboardingComplete },
+    firstRunDefaults: defaults
   )
   return GateHarness(gate: gate, repo: repo, stash: stash)
 }

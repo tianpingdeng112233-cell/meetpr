@@ -232,3 +232,149 @@ import Testing
   }
 
 }
+
+extension ChatSendCoordinatorTests {
+  @Test func editingBlockedNotePreservesTheUploadedVideo() async throws {
+    let repository = TestChatRepository()
+    await repository.enqueueSetRefSend(.blocked)
+    let sender = ChatSendCoordinator(repository: repository, currentUserID: currentUserID)
+    let localID = UUID()
+    let videoID = UUID()
+    let events = AsyncStream.makeStream(of: SetRefVideoUploadEvent.self)
+    let source = SetRefSourceSnapshot(
+      source: .logged, exerciseName: "Bench", setNumber: 1, setTotal: 3, weightKg: "60",
+      reps: 5, repsMax: nil, rpe: nil, dayDate: "2026-11-30", setLogId: UUID(), planSetId: nil)
+    let intent = try sender.makeSetRefIntent(
+      in: conversationID, source: source, note: "original",
+      video: .uploading(localAttachmentID: localID, events: events.stream))
+    sender.sendSetRef(intent)
+    events.continuation.yield(.ready(localAttachmentID: localID, videoID: videoID))
+    events.continuation.finish()
+    let blocked = try #require(
+      await sender.takeBlockedDraft(in: conversationID, clientID: intent.clientID))
+    #expect(sender.outbox(in: conversationID).isEmpty)
+    let edited = try sender.sendEdited(blocked, text: "edited")
+    #expect(await sender.contentWasBlocked(in: conversationID, clientID: edited) == false)
+    #expect(await repository.setRefVideoIDs == [videoID, videoID])
+    #expect(await repository.setRefBodies.last?.hasSuffix("edited") == true)
+  }
+
+  @Test func blockedTextReturnsToComposerWithoutRetry() async {
+    let repository = TestChatRepository()
+    await repository.enqueueTextSend(.blocked)
+    let coordinator = ChatSendCoordinator(repository: repository, currentUserID: currentUserID)
+    let clientID = coordinator.sendText(in: conversationID, text: "rejected text")
+    let blocked = await coordinator.contentWasBlocked(in: conversationID, clientID: clientID)
+    #expect(blocked)
+    #expect(coordinator.outbox(in: conversationID).isEmpty)
+    coordinator.retry(in: conversationID, clientID: clientID)
+    #expect(coordinator.outbox(in: conversationID).isEmpty)
+  }
+}
+
+extension ChatSendCoordinatorTests {
+  @Test func phoneAndLinkInNormalTextReachTheRepository() async {
+    let repository = TestChatRepository()
+    let text = "13800000001 https://example.com/training"
+    let sent = chatTestMessage(
+      conversationID: conversationID, seq: 1, senderID: currentUserID, clientID: "contact",
+      text: text)
+    await repository.enqueueTextSend(.message(sent))
+    let coordinator = ChatSendCoordinator(repository: repository, currentUserID: currentUserID)
+    let clientID = coordinator.sendText(in: conversationID, text: text, clientID: "contact")
+    #expect(await coordinator.contentWasBlocked(in: conversationID, clientID: clientID) == false)
+    guard case .confirmed(let message) = coordinator.outbox(in: conversationID).first?.state else {
+      Issue.record("Expected the message to be delivered")
+      return
+    }
+    #expect(message.text == text)
+  }
+}
+
+extension ChatSendCoordinatorTests {
+  @Test func retryRejectedAfterNetworkFailureRestoresDraft() async throws {
+    let repository = TestChatRepository()
+    await repository.enqueueTextSend(.failure)
+    await repository.enqueueTextSend(.blocked)
+    let coordinator = ChatSendCoordinator(repository: repository, currentUserID: currentUserID)
+    let clientID = coordinator.sendText(in: conversationID, text: "editable draft")
+    #expect(await coordinator.contentWasBlocked(in: conversationID, clientID: clientID) == false)
+    let failed = try #require(coordinator.outbox(in: conversationID).first)
+    coordinator.retry(in: conversationID, clientID: failed.clientID)
+    #expect(
+      await coordinator.takeBlockedDraft(in: conversationID, clientID: failed.clientID)?.text
+        == "editable draft")
+    #expect(coordinator.outbox(in: conversationID).isEmpty)
+  }
+}
+
+extension ChatSendCoordinatorTests {
+  @Test func rejectedSharesKeepEachQuestionAndVideoBySendID() async throws {
+    let repository = TestChatRepository()
+    let sender = ChatSendCoordinator(repository: repository, currentUserID: currentUserID)
+    var intents: [(SetRefSendIntent, UUID)] = []
+    for index in 1...2 {
+      let video = UUID()
+      let question = "question \(index)"
+      let source = SetRefSourceSnapshot(
+        source: .logged, exerciseName: "Bench", setNumber: index, setTotal: 3, weightKg: "60",
+        reps: 5, repsMax: nil, rpe: nil, dayDate: "2026-11-30", setLogId: UUID(), planSetId: nil)
+      let intent = try sender.makeSetRefIntent(
+        in: conversationID, source: source, note: question, video: .ready(videoID: video))
+      await repository.enqueueSetRefSend(.blocked)
+      sender.sendSetRef(intent)
+      intents.append((intent, video))
+    }
+    for (intent, video) in intents.reversed() {
+      let question = "question \(intent.setRef.setNumber)"
+      let draft = try #require(
+        await sender.takeBlockedDraft(in: conversationID, clientID: intent.clientID))
+      #expect(draft.text == question)
+      let edited = try sender.sendEdited(draft, text: question + " edited")
+      #expect(await sender.contentWasBlocked(in: conversationID, clientID: edited) == false)
+      #expect(await repository.setRefVideoIDs.last == video)
+      #expect(await repository.sentSetRefs.last == intent.setRef)
+    }
+  }
+
+  @Test func blockedExerciseRetryKeepsReferenceWhenEdited() async throws {
+    let repository = TestChatRepository()
+    let sender = ChatSendCoordinator(repository: repository, currentUserID: currentUserID)
+    let reference = ExerciseRefV1(
+      exerciseName: "Bench", dayDate: "2026-11-30", planDayID: nil,
+      planExerciseID: nil, exerciseID: UUID())
+    await repository.enqueueTextSend(.failure)
+    let id = sender.sendExerciseNote(
+      in: conversationID, reference: reference, note: "note", english: false)
+    #expect(await sender.contentWasBlocked(in: conversationID, clientID: id) == false)
+    await repository.enqueueTextSend(.blocked)
+    sender.retry(in: conversationID, clientID: id)
+    let draft = try #require(await sender.takeBlockedDraft(in: conversationID, clientID: id))
+    #expect(draft.text == "note")
+    let edited = try sender.sendEdited(draft, text: "updated")
+    let item = try #require(sender.outbox(in: conversationID).first { $0.clientID == edited })
+    #expect(
+      item.draft
+        == .exerciseNote(
+          body: reference.body(note: "updated", english: false), reference: reference))
+  }
+}
+
+extension ChatSendCoordinatorTests {
+  @Test func lateRejectionPreservesBothFullLengthInputs() async throws {
+    let repository = TestChatRepository()
+    let sender = ChatSendCoordinator(repository: repository, currentUserID: currentUserID)
+    await repository.enqueueTextSend(.blocked)
+    let original = String(repeating: "旧", count: ConversationViewModel.maximumTextLength)
+    let id = sender.sendText(in: conversationID, text: original)
+    var composer = ChatComposerDrafts()
+    let newText = String(repeating: "新", count: ConversationViewModel.maximumTextLength)
+    composer.text = newText
+    let blocked = try #require(await sender.takeBlockedDraft(in: conversationID, clientID: id))
+    let exceedsLimit = composer.restore(blocked)
+    #expect(exceedsLimit)
+    #expect(composer.text == original)
+    composer.finishEditing()
+    #expect(composer.text == newText)
+  }
+}

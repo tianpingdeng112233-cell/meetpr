@@ -19,9 +19,10 @@ public final class ChatSendCoordinator {
 
   private var sentDates: [ChatSendOperationKey: Date] = [:]
   @ObservationIgnored private let now: @Sendable () -> Date
-  @ObservationIgnored private let repository: any ChatRepository
+  @ObservationIgnored let repository: any ChatRepository
   @ObservationIgnored private let onBindingInvalidated: @Sendable () async -> Void
   var outboxesByConversationID: [UUID: [ChatOutboxItem]] = [:]
+  @ObservationIgnored private var blockedSends: [ChatSendOperationKey: BlockedChatDraft] = [:]
   @ObservationIgnored private var tasks: [ChatSendOperationKey: Task<Void, Never>] = [:]
   @ObservationIgnored private var itemGenerations: [ChatSendOperationKey: UInt64] = [:]
   @ObservationIgnored var setRefOperations: [ChatSendOperationKey: SetRefSendOperation] =
@@ -80,6 +81,17 @@ public final class ChatSendCoordinator {
     clientID: String
   ) -> String {
     enqueue(.image(imageData), in: conversationID, clientID: clientID)
+  }
+
+  public func contentWasBlocked(in conversationID: UUID, clientID: String) async -> Bool {
+    await takeBlockedDraft(in: conversationID, clientID: clientID) != nil
+  }
+
+  public func takeBlockedDraft(in conversationID: UUID, clientID: String) async -> BlockedChatDraft?
+  {
+    let key = ChatSendOperationKey(conversationID: conversationID, clientID: clientID)
+    await tasks[key]?.value
+    return blockedSends.removeValue(forKey: key)
   }
 
   public func retry(in conversationID: UUID, clientID: String) {
@@ -164,6 +176,7 @@ public final class ChatSendCoordinator {
 
     removeItems(olderThan: survivingGeneration)
     settledClientIDs.removeAll()
+    blockedSends.removeAll()
     sentDates.removeAll()
   }
 
@@ -268,6 +281,12 @@ public final class ChatSendCoordinator {
       if error.isChatTaskCancellation || Task.isCancelled {
         return
       }
+      if error as? ChatRepositoryError == .contentBlocked {
+        blockedSends[key] = BlockedChatDraft(
+          item: item, setRef: setRefOperations[key]?.editableIntent)
+        removeOutboxItem(in: item.conversationID, clientID: item.clientID, markSettled: true)
+        return
+      }
       replaceState(of: item, with: .failed(error))
       if error as? ChatRepositoryError == .bindRequired {
         reportBindingInvalidation()
@@ -355,44 +374,4 @@ extension ChatSendCoordinator {
   static func makeClientID() -> String {
     "ios-\(UUID().uuidString.lowercased())"
   }
-}
-
-extension ChatSendCoordinator {
-  @discardableResult
-  public func sendExerciseNote(
-    in conversationID: UUID, reference: ExerciseRefV1, note: String, english: Bool
-  ) -> String {
-    enqueue(
-      .exerciseNote(body: reference.body(note: note, english: english), reference: reference),
-      in: conversationID, clientID: Self.makeClientID())
-  }
-}
-
-extension ChatSendCoordinator {
-  private func sendDraft(_ item: ChatOutboxItem) async throws -> ChatMessage {
-    switch item.draft {
-    case .text(let text):
-      return try await repository.sendText(
-        in: item.conversationID,
-        text: text,
-        clientID: item.clientID
-      )
-    case .exerciseNote(let body, let reference):
-      return try await repository.sendExerciseNote(
-        in: item.conversationID, body: body, exerciseRef: reference, clientID: item.clientID)
-    case .video(let video):
-      return try await repository.sendVideo(
-        in: item.conversationID, video: video, clientID: item.clientID,
-        progress: { [weak self] progress in
-          await self?.updateVideoProgress(item, progress: progress)
-        })
-    case .image(let imageData):
-      return try await repository.sendImage(
-        in: item.conversationID,
-        imageData: imageData,
-        clientID: item.clientID
-      )
-    }
-  }
-
 }

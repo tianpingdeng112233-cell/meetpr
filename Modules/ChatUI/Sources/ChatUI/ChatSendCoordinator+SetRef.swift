@@ -17,6 +17,13 @@ enum SetRefVideoResolution: Sendable {
 struct SetRefSendOperation: Sendable {
   let intent: SetRefSendIntent
   var videoResolution: SetRefVideoResolution
+
+  var editableIntent: SetRefSendIntent {
+    guard case .resolved(let videoID?) = videoResolution else { return intent }
+    return SetRefSendIntent(
+      conversationID: intent.conversationID, clientID: intent.clientID, setRef: intent.setRef,
+      body: intent.body, video: .ready(videoID: videoID))
+  }
 }
 
 extension ChatSendCoordinator {

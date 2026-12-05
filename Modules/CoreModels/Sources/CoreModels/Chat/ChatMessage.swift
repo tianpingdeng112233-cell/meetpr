@@ -6,6 +6,7 @@ public struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
   public let seq: Int
   public let senderID: UUID
   public let kind: ChatMessageKind
+  public let removed: Bool?
   public let text: String?
   public let attachmentID: UUID?
   public let imageURL: URL?
@@ -20,12 +21,15 @@ public struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
   public let clientID: String
   public let createdAt: Date
 
+  public var isRemoved: Bool { removed == true }
+
   public init(
     id: UUID,
     conversationID: UUID,
     seq: Int,
     senderID: UUID,
     kind: ChatMessageKind,
+    removed: Bool? = nil,
     text: String?,
     attachmentID: UUID?,
     imageURL: URL?,
@@ -45,6 +49,7 @@ public struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     self.seq = seq
     self.senderID = senderID
     self.kind = kind
+    self.removed = removed
     self.text = text
     self.attachmentID = attachmentID
     self.imageURL = imageURL
@@ -67,6 +72,7 @@ public struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     seq = try container.decode(Int.self, forKey: .seq)
     senderID = try container.decode(UUID.self, forKey: .senderID)
     kind = try container.decode(ChatMessageKind.self, forKey: .kind)
+    removed = try container.decodeIfPresent(Bool.self, forKey: .removed)
     text = try container.decodeIfPresent(String.self, forKey: .text)
     attachmentID = try container.decodeIfPresent(UUID.self, forKey: .attachmentID)
     imageURL = try container.decodeIfPresent(URL.self, forKey: .imageURL)
@@ -94,6 +100,7 @@ public struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     case seq
     case senderID = "senderId"
     case kind
+    case removed
     case text
     case attachmentID = "attachmentId"
     case imageURL = "imageUrl"

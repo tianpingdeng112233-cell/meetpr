@@ -19,6 +19,7 @@ extension VideoUploadManager {
   private func receiveBackgroundPartEvent(_ event: BackgroundVideoPartEvent) async {
     let recordID = event.identifier.recordID
     guard let record = try? await repository.fetch(id: recordID),
+      !record.awaitsStudentLogin,
       record.status != .uploaded,
       record.status != .failed
     else {
@@ -82,7 +83,7 @@ extension VideoUploadManager {
   }
 
   func continueDuringBackgroundWake(_ record: VideoAttachment) async {
-    guard record.status != .uploaded,
+    guard !record.awaitsStudentLogin, record.status != .uploaded,
       record.status != .failed,
       let initialGeneration = try? requireLiveSnapshotGeneration(from: record)
     else { return }

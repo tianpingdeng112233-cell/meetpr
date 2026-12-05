@@ -83,6 +83,7 @@ public actor InMemoryStudentFeedbackRepository: StudentFeedbackRepository {
       planExerciseID: item.planExerciseID,
       videoID: item.videoID,
       video: item.video,
+      removed: item.removed,
       text: item.text,
       postedAt: item.postedAt,
       readAt: now()

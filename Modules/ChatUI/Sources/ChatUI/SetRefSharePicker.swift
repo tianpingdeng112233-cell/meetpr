@@ -9,6 +9,8 @@ public struct SetRefSharePicker: View {
   private let conversationID: UUID
   private let coordinator: ChatSendCoordinator
   private let initialSetLogID: UUID?
+  private let onBlocked: (@MainActor (BlockedChatDraft) -> Void)?
+  @State private var recovered: BlockedChatDraft?
   private let onStaged: @MainActor () -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var presentation = SetRefPickerPresentation()
@@ -23,6 +25,8 @@ public struct SetRefSharePicker: View {
     conversationID: UUID,
     coordinator: ChatSendCoordinator,
     initialSetLogID: UUID? = nil,
+    recoveredDraft: BlockedChatDraft? = nil,
+    onBlocked: (@MainActor (BlockedChatDraft) -> Void)? = nil,
     onStaged: @escaping @MainActor () -> Void
   ) {
     self.context = context
@@ -30,13 +34,19 @@ public struct SetRefSharePicker: View {
     self.coordinator = coordinator
     self.initialSetLogID = initialSetLogID
     self.onStaged = onStaged
+    self.onBlocked = onBlocked
+    _recovered = State(initialValue: recoveredDraft)
+    _question = State(initialValue: recoveredDraft?.text ?? "")
+    _errorMessage = State(initialValue: recoveredDraft == nil ? nil : ChatStrings.contentBlocked)
   }
 
   public var body: some View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: MeetPRSpacing.base) {
-          if isLoading {
+          if let recovered {
+            Text(recovered.referenceLabel ?? ChatStrings.trainingShare).font(.headline)
+          } else if isLoading {
             ProgressView().frame(maxWidth: .infinity)
           } else if presentation.candidates.isEmpty {
             Text(errorMessage ?? ChatStrings.noShareableSetsDescription)
@@ -51,6 +61,11 @@ public struct SetRefSharePicker: View {
                 errorMessage = nil
               }
             }
+            if let video = presentation.selectedCandidate?.video {
+              SetRefVideoToggle(video: video, includesVideo: $includesVideo)
+            }
+          }
+          if recovered != nil || (!isLoading && !presentation.candidates.isEmpty) {
             Text(ChatStrings.setRefQuestion)
               .font(.MeetPR.bodyEmphasis)
             TextField(ChatStrings.setRefQuestionPlaceholder, text: $question, axis: .vertical)
@@ -59,9 +74,6 @@ public struct SetRefSharePicker: View {
               .padding(MeetPRSpacing.md)
               .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: MeetPRRadius.md))
               .accessibilityIdentifier("chat.setRef.question")
-            if let video = presentation.selectedCandidate?.video {
-              SetRefVideoToggle(video: video, includesVideo: $includesVideo)
-            }
             if let errorMessage {
               Text(errorMessage)
                 .font(.MeetPR.footnote)
@@ -93,7 +105,7 @@ public struct SetRefSharePicker: View {
             .background(Color.MeetPR.goldCTA, in: .rect(cornerRadius: MeetPRRadius.lg))
           }
           .buttonStyle(PressScaleButtonStyle())
-          .disabled(!presentation.canSend || isConfirming)
+          .disabled(isConfirming || !(recovered?.allows(question) ?? presentation.canSend))
           .accessibilityIdentifier("chat.setRef.confirm")
         }
         .padding(MeetPRSpacing.base)
@@ -114,7 +126,7 @@ public struct SetRefSharePicker: View {
       }
     }
     .interactiveDismissDisabled(isConfirming)
-    .task { await loadCandidates() }
+    .task { if recovered == nil { await loadCandidates() } }
   }
 
   private func loadCandidates() async {
@@ -130,27 +142,47 @@ public struct SetRefSharePicker: View {
   }
 
   private func confirm() {
-    guard let candidate = presentation.selectedCandidate, !isConfirming else { return }
+    guard !isConfirming else { return }
     isConfirming = true
     errorMessage = nil
     Task {
       defer { isConfirming = false }
-      let video: SetRefVideoSelection?
-      if includesVideo, let shareVideo = candidate.video {
-        guard let selection = await shareVideo.selection() else {
-          errorMessage = ChatStrings.videoUnavailable
-          return
-        }
-        video = selection
-      } else {
-        video = nil
-      }
       do {
-        let intent = try coordinator.makeSetRefIntent(
-          in: conversationID, source: candidate.source, note: question, video: video)
-        coordinator.stageSetRef(intent)
-        try coordinator.sendStagedSetRef(in: conversationID, note: question)
-        onStaged()
+        let clientID: String
+        if let recovered {
+          clientID = try coordinator.sendEdited(recovered, text: question)
+        } else {
+          guard let candidate = presentation.selectedCandidate else { return }
+          let video: SetRefVideoSelection?
+          if includesVideo, let shareVideo = candidate.video {
+            guard let selection = await shareVideo.selection() else {
+              errorMessage = ChatStrings.videoUnavailable
+              return
+            }
+            video = selection
+          } else {
+            video = nil
+          }
+          let intent = try coordinator.makeSetRefIntent(
+            in: conversationID, source: candidate.source, note: question, video: video)
+          clientID = coordinator.sendSetRef(intent)
+        }
+        // The presenting screen owns late responses, even after the picker is dismissed.
+        if let onBlocked {
+          onStaged()
+          if let draft = await coordinator.takeBlockedDraft(in: conversationID, clientID: clientID)
+          {
+            onBlocked(draft)
+          }
+        } else if let draft = await coordinator.takeBlockedDraft(
+          in: conversationID, clientID: clientID)
+        {
+          recovered = draft
+          question = draft.text
+          errorMessage = ChatStrings.contentBlocked
+        } else {
+          onStaged()
+        }
       } catch SetRefSendError.messageTooLong {
         errorMessage = ChatStrings.messageTooLong
       } catch {
