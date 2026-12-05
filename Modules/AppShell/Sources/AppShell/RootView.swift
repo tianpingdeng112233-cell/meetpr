@@ -12,6 +12,7 @@ import SwiftUI
 @available(iOS 17.0, macOS 14.0, *)
 public struct RootView: View {
   enum AuthenticatedDestination: Equatable {
+    case login
     case coach
     case studentBehindE1RMGate
   }
@@ -163,19 +164,19 @@ public struct RootView: View {
   private func authenticatedContent(for user: User) -> some View {
     Group {
       switch Self.authenticatedDestination(for: user.role) {
+      case .login:
+        AuthFlowView()
       case .coach:
         coachRoot(for: user)
       case .studentBehindE1RMGate:
         studentEntry(for: user)
       }
     }
-    .onAppear { pushRegistrar?.authenticatedRootDidAppear(role: user.role) }
+    .onAppear { registerForPushIfAllowed(role: user.role) }
   }
   static func authenticatedDestination(for role: UserRole) -> AuthenticatedDestination {
-    switch role {
-    case .coach: .coach
-    case .coachedStudent, .selfTrainStudent: .studentBehindE1RMGate
-    }
+    guard BuildConfig.allowsAppLogin(for: role) else { return .login }
+    return role == .coach ? .coach : .studentBehindE1RMGate
   }
   private func studentEntry(for user: User) -> some View {
     StudentSetSyncHost(

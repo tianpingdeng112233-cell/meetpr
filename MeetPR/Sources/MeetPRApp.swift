@@ -96,7 +96,7 @@ struct MeetPRApp: App {
       let controller = ChatSessionController()
       let session = Session(
         auth: DemoAuthRepository(user: user),
-        tokenStore: DemoTokenStore(user: user),
+        tokenStore: DemoTokenStore.forLaunch(user: user),
         onLogout: {
           await controller.cancelAllAndWaitForCleanup()
           try? await draftStore.deleteAll()
@@ -496,7 +496,7 @@ struct MeetPRApp: App {
       return .light
     }
     switch user.role {
-    case .coach:
+    case .coach, .unknown:
       // ⚖️ 2026-07-30: 教练端恒亮(样机只有浅色一版).
       return .light
     case .coachedStudent, .selfTrainStudent:
@@ -521,7 +521,7 @@ struct MeetPRApp: App {
         rootView
       }
     #elseif DEMO_MODE
-      if ProcessInfo.processInfo.arguments.contains("-spec092-coach") {
+      if BuildConfig.coachAppEnabled, ProcessInfo.processInfo.arguments.contains("-spec092-coach") {
         CoachFlexibleDayDemoView()
       } else {
         rootView
