@@ -282,12 +282,13 @@ private actor InMemoryTimezoneStore: TimezoneStoring {
   }
 }
 
-private actor GlobalAuthRepositorySpy: AuthRepository {
+actor GlobalAuthRepositorySpy: AuthRepository {
   private let result: AuthResult
   private let timezoneUpdateError: AuthRepositoryError?
   private var emailLoginResults: [AuthResult]
   private var updates: [String] = []
   private var registrationTimezone: String?
+  private(set) var refreshCount = 0
 
   init(
     user: User,
@@ -354,7 +355,8 @@ private actor GlobalAuthRepositorySpy: AuthRepository {
   }
 
   func refresh(refreshToken: String) async throws -> TokenPair {
-    TokenPair(accessToken: "new-access", refreshToken: "new-refresh")
+    refreshCount += 1
+    return TokenPair(accessToken: "new-access", refreshToken: "new-refresh")
   }
 
   func timezoneUpdates() -> [String] {

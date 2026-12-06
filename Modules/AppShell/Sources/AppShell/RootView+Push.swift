@@ -1,4 +1,5 @@
 import CoreModels
+import Networking
 import StudentKit
 import SwiftUI
 
@@ -9,6 +10,11 @@ extension RootView {
       canRequest: { await pushRegistrar?.canRequestNotificationPermission() ?? false },
       request: { await pushRegistrar?.requestNotificationPermission() }
     )
+  }
+
+  func registerForPushIfAllowed(role: UserRole) {
+    guard BuildConfig.allowsAppLogin(for: role) else { return }
+    pushRegistrar?.authenticatedRootDidAppear(role: role)
   }
 
   static func isAuthenticated(_ state: Session.State) -> Bool {

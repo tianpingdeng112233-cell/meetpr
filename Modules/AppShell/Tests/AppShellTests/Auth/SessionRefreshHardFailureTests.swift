@@ -14,7 +14,7 @@ import Testing
 @Test func rejectedAccessTokenWithRefreshBadRequestLogsOut() async throws {
   let repository = InMemoryAuthRepository()
   let signup = try await repository.signup(
-    phone: "13800000001", password: "password123", role: .coach)
+    phone: "13800000001", password: "password123", role: .coachedStudent)
   let store = InMemoryTokenStore(
     access: signup.accessToken,
     refresh: signup.refreshToken,
@@ -39,7 +39,7 @@ import Testing
 @Test func automaticRefreshFailureRunsLogoutCleanupBeforeTokenClear() async throws {
   let repository = InMemoryAuthRepository()
   let signup = try await repository.signup(
-    phone: "13800000001", password: "password123", role: .coach)
+    phone: "13800000001", password: "password123", role: .coachedStudent)
   let store = InMemoryTokenStore(
     access: signup.accessToken,
     refresh: signup.refreshToken,

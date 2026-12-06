@@ -5,7 +5,7 @@ import SwiftUI
 
 @available(iOS 17.0, macOS 14.0, *)
 public struct GlobalLoginView: View {
-  @Environment(Session.self) private var session
+  @Environment(Session.self) private var session: Session?
   @Environment(\.colorScheme) private var colorScheme
   @State private var viewModel: GlobalLoginViewModel
   private let buildTrack: MeetPRBuildTrack
@@ -49,7 +49,11 @@ public struct GlobalLoginView: View {
           )
           .authScrollTarget("global.login.password")
 
-          if let message = passwordResetMessage ?? viewModel.toastMessage {
+          if let message = viewModel.blockedAccountMessage(for: session?.loginBlockReason) {
+            StudentAccountNotice(
+              message: message, linkTitle: text("auth.createStudentAccount"), buildTrack: buildTrack
+            )
+          } else if let message = passwordResetMessage ?? viewModel.toastMessage {
             GlobalAuthToast(
               message: message,
               color: passwordResetMessage == nil ? Color.MeetPR.danger : Color.MeetPR.success
@@ -62,6 +66,7 @@ public struct GlobalLoginView: View {
             isLoading: viewModel.isSubmitting,
             isDisabled: !viewModel.canSubmitEmail
           ) {
+            guard let session else { return }
             Task { await viewModel.signInWithEmail(using: session) }
           }
           .accessibilityIdentifier("global.login.submit")
@@ -92,6 +97,7 @@ public struct GlobalLoginView: View {
             appleButton
 
             Button {
+              guard let session else { return }
               Task { await viewModel.signInWithGoogle(using: session) }
             } label: {
               Label(text("auth.google"), systemImage: "globe")
@@ -135,7 +141,9 @@ public struct GlobalLoginView: View {
     }
     .background { GlobalAuthBackground() }
     .hideNavigationBar()
-    .task { if buildTrack == .global { await viewModel.prepareApple(using: session) } }
+    .onChange(of: viewModel.email) { session?.clearLoginBlockReason() }
+    .onChange(of: viewModel.password) { session?.clearLoginBlockReason() }
+    .task { if buildTrack == .global, let session { await viewModel.prepareApple(using: session) } }
   }
 
   private var appleButton: some View {
@@ -145,6 +153,7 @@ public struct GlobalLoginView: View {
     } onCompletion: { result in
       switch result {
       case .success(let authorization):
+        guard let session else { return }
         guard
           let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
           let identityTokenData = credential.identityToken,
@@ -204,4 +213,32 @@ public struct GlobalLoginView: View {
     EmailAuthStrings.text(key, track: buildTrack)
   }
 
+}
+
+@available(iOS 17.0, macOS 14.0, *)
+private struct StudentAccountNotice: View {
+  let message: String
+  let linkTitle: String
+  let buildTrack: MeetPRBuildTrack
+
+  var body: some View {
+    let explanation = Text(message)
+      .font(Font.MeetPR.footnote)
+      .foregroundStyle(Color.MeetPR.danger)
+    let register = NavigationLink(linkTitle) { GlobalRegisterView(buildTrack: buildTrack) }
+      .font(.MeetPR.body(size: MeetPRFontMetrics.size13, weight: .semibold))
+      .foregroundStyle(Color.MeetPR.goldText)
+
+    ViewThatFits(in: .horizontal) {
+      HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.space1) {
+        explanation
+        register
+      }
+      .fixedSize()
+      VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
+        explanation
+        register
+      }
+    }
+  }
 }

@@ -42,11 +42,11 @@ import Testing
 }
 
 @available(iOS 17.0, macOS 14.0, *)
-@Test func demoTokenStoreClearKeepsSeededValues() async {
-  let store = DemoTokenStore()
+@Test func demoTokenStoreClearKeepsStudentSeed() async {
+  let store = DemoTokenStore(user: DemoUserSeed.coachedStudent)
   await store.clear()
 
   #expect(await store.accessToken() == DemoUserSeed.accessToken)
   #expect(await store.refreshToken() == DemoUserSeed.refreshToken)
-  #expect(await store.cachedUser() == DemoUserSeed.coach)
+  #expect(await store.cachedUser() == DemoUserSeed.coachedStudent)
 }

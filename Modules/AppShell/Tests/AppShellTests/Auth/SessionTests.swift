@@ -25,7 +25,7 @@ import Testing
 @Test func bootstrapWithRefreshSuccessAuthenticatesCachedUserAndRotatesTokens() async throws {
   let repository = InMemoryAuthRepository()
   let signup = try await repository.signup(
-    phone: "13800000001", password: "password123", role: .coach)
+    phone: "13800000001", password: "password123", role: .coachedStudent)
   let store = InMemoryTokenStore(
     access: signup.accessToken,
     refresh: signup.refreshToken,
@@ -56,7 +56,7 @@ func bootstrapWithAnyRecognizedUnauthorizedErrorClearsStoreAndReturnsAnonymous(
   code: AuthErrorCode
 ) async {
   let store = InMemoryTokenStore(
-    access: "access", refresh: "refresh", user: AuthTestSupport.user())
+    access: "access", refresh: "refresh", user: AuthTestSupport.user(role: .coachedStudent))
   let repository = InMemoryAuthRepository(
     forcedError: .backend(statusCode: 401, code: code, issues: []))
   let session = Session(auth: repository, tokenStore: store)
@@ -81,7 +81,7 @@ func bootstrapWithAnyRecognizedUnauthorizedErrorClearsStoreAndReturnsAnonymous(
 func bootstrapWithTransientRefreshFailureKeepsSessionAndCredentials(
   error: AuthRepositoryError
 ) async {
-  let user = AuthTestSupport.user()
+  let user = AuthTestSupport.user(role: .coachedStudent)
   let store = InMemoryTokenStore(access: "access", refresh: "refresh", user: user)
   let repository = InMemoryAuthRepository(forcedError: error)
   let session = Session(auth: repository, tokenStore: store)
@@ -97,7 +97,7 @@ func bootstrapWithTransientRefreshFailureKeepsSessionAndCredentials(
 @MainActor
 @available(iOS 17.0, macOS 14.0, *)
 @Test func bootstrapWithUnknownRefreshFailureClearsStoreAndReturnsAnonymous() async {
-  let user = AuthTestSupport.user()
+  let user = AuthTestSupport.user(role: .coachedStudent)
   let store = InMemoryTokenStore(access: "access", refresh: "refresh", user: user)
   let session = Session(auth: UnknownFailureAuthRepository(), tokenStore: store)
 
@@ -141,14 +141,14 @@ func bootstrapWithTransientRefreshFailureKeepsSessionAndCredentials(
   let store = InMemoryTokenStore()
   let session = Session(auth: InMemoryAuthRepository(), tokenStore: store)
 
-  try await session.signup(phone: "13800000001", password: "password123", role: .coach)
+  try await session.signup(phone: "13800000001", password: "password123", role: .coachedStudent)
 
   guard case .authenticated(let user) = session.state else {
     Issue.record("Expected authenticated session after signup")
     return
   }
 
-  #expect(user.role == .coach)
+  #expect(user.role == .coachedStudent)
   #expect(await store.accessToken() != nil)
   #expect(await store.refreshToken() != nil)
   #expect(await store.cachedUser() == user)
@@ -185,7 +185,7 @@ func bootstrapWithTransientRefreshFailureKeepsSessionAndCredentials(
     await spy.record()
   }
 
-  try await session.signup(phone: "13800000001", password: "password123", role: .coach)
+  try await session.signup(phone: "13800000001", password: "password123", role: .coachedStudent)
   await session.logout()
 
   #expect(session.state == .anonymous)
@@ -204,7 +204,7 @@ func bootstrapWithTransientRefreshFailureKeepsSessionAndCredentials(
     await spy.record(accessTokenWasAvailable: await store.accessToken() != nil)
   }
 
-  try await session.signup(phone: "13800000001", password: "password123", role: .coach)
+  try await session.signup(phone: "13800000001", password: "password123", role: .coachedStudent)
   await session.logout()
 
   #expect(await spy.accessTokenWasAvailableDuringCleanup == true)
@@ -216,7 +216,7 @@ func bootstrapWithTransientRefreshFailureKeepsSessionAndCredentials(
 @Test func accessTokenRefreshesExpiredJWTBeforeReturningIt() async throws {
   let repository = InMemoryAuthRepository()
   let signup = try await repository.signup(
-    phone: "13800000001", password: "password123", role: .coach)
+    phone: "13800000001", password: "password123", role: .coachedStudent)
   let expiredAccess = jwt(exp: Date().addingTimeInterval(-60))
   let store = InMemoryTokenStore(
     access: expiredAccess,
@@ -251,7 +251,7 @@ func accessTokenTransientRefreshFailureKeepsAuthenticatedSession(
 ) async throws {
   let repository = InMemoryAuthRepository()
   let signup = try await repository.signup(
-    phone: "13800000001", password: "password123", role: .coach)
+    phone: "13800000001", password: "password123", role: .coachedStudent)
   let expiredAccess = jwt(exp: Date().addingTimeInterval(-60))
   let store = InMemoryTokenStore(
     access: signup.accessToken,
@@ -278,7 +278,7 @@ func accessTokenTransientRefreshFailureKeepsAuthenticatedSession(
 @Test func rejectedAccessTokenRefreshesWithoutLoggingOut() async throws {
   let repository = InMemoryAuthRepository()
   let signup = try await repository.signup(
-    phone: "13800000001", password: "password123", role: .coach)
+    phone: "13800000001", password: "password123", role: .coachedStudent)
   let store = InMemoryTokenStore(
     access: signup.accessToken,
     refresh: signup.refreshToken,
@@ -301,7 +301,7 @@ func accessTokenTransientRefreshFailureKeepsAuthenticatedSession(
 @Test func staleUnauthorizedResponseReusesAlreadyRotatedAccessToken() async throws {
   let repository = InMemoryAuthRepository()
   let signup = try await repository.signup(
-    phone: "13800000001", password: "password123", role: .coach)
+    phone: "13800000001", password: "password123", role: .coachedStudent)
   let store = InMemoryTokenStore(
     access: signup.accessToken,
     refresh: signup.refreshToken,
@@ -337,7 +337,7 @@ func rejectedAccessTokenWithAnyRecognizedUnauthorizedErrorLogsOut(
 ) async throws {
   let repository = InMemoryAuthRepository()
   let signup = try await repository.signup(
-    phone: "13800000001", password: "password123", role: .coach)
+    phone: "13800000001", password: "password123", role: .coachedStudent)
   let store = InMemoryTokenStore(
     access: signup.accessToken,
     refresh: signup.refreshToken,

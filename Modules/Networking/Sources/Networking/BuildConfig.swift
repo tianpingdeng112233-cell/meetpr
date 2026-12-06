@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 
 public enum MeetPRBuildTrack: Sendable, Equatable {
@@ -6,6 +7,12 @@ public enum MeetPRBuildTrack: Sendable, Equatable {
 }
 
 public enum BuildConfig {
+  public static let coachAppEnabled = false
+
+  public static func allowsAppLogin(for role: UserRole) -> Bool {
+    role == .coachedStudent || role == .selfTrainStudent || (coachAppEnabled && role == .coach)
+  }
+
   public static func buildNumber(infoDictionary: [String: Any]? = Bundle.main.infoDictionary)
     -> Int?
   {
