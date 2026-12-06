@@ -19,6 +19,29 @@ import ViewInspector
 }
 
 @MainActor
+@Test func suspensionContactLinkDismissesNoticeAndOpensSupport() throws {
+  var presented = true
+  var openedURLs: [URL] = []
+  let localized = try LocalizationCatalogTestSupport.simplifiedChineseSource(
+    AppShellStrings.suspensionContact, key: "appShell.suspensionContact")
+  let notice = SuspensionNotice(
+    isPresented: Binding(get: { presented }, set: { presented = $0 }),
+    openURL: { openedURLs.append($0) }, message: localized)
+  let body = try notice.inspect().find(text: localized)
+  let message = try body.attributedString()
+  let linkAttribute = AttributeScopes.FoundationAttributes.LinkAttribute.self
+  let links = message.runs.filter { $0[linkAttribute] != nil }
+  try #require(links.count == 1)
+  let link = try #require(links.first)
+  #expect(String(message[link.range].characters) == "meetpr.cn/support/")
+  let destination = try #require(link[linkAttribute])
+  #expect(destination.absoluteString == "https://meetpr.cn/support/")
+  try body.environment(\.openURL)(destination)
+  #expect(!presented)
+  #expect(openedURLs == [destination])
+}
+
+@MainActor
 @Test func suspendedStudentReturnsToLoginAfterAuthenticatedRequest() async throws {
   let login = try AuthTestSupport.authResultData(role: .coachedStudent)
   let suspended = try AuthTestSupport.errorData(code: "ACCOUNT_SUSPENDED")

@@ -57,7 +57,7 @@ private struct AccountNoticePresentation: ViewModifier {
 
 public struct AccountNotice: View {
   let title: String
-  let message: String
+  let message: Text
   let confirm: String
   let cancel: String?
   let confirmRole: ButtonRole?
@@ -66,6 +66,16 @@ public struct AccountNotice: View {
 
   public init(
     title: String, message: String, confirm: String, cancel: String?,
+    confirmRole: ButtonRole? = nil,
+    dismiss: @escaping (Bool) -> Void
+  ) {
+    self.init(
+      title: title, message: Text(message), confirm: confirm, cancel: cancel,
+      confirmRole: confirmRole, dismiss: dismiss)
+  }
+
+  public init(
+    title: String, message: Text, confirm: String, cancel: String?,
     confirmRole: ButtonRole? = nil,
     dismiss: @escaping (Bool) -> Void
   ) {
@@ -84,7 +94,7 @@ public struct AccountNotice: View {
         .ignoresSafeArea()
       VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
         Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-        Text(message).font(.subheadline).foregroundStyle(Color.MeetPR.textSecondary)
+        message.font(.subheadline).foregroundStyle(Color.MeetPR.textSecondary)
         HStack(spacing: MeetPRSpacing.point10) {
           if let cancel {
             action(cancel, primary: false, color: Color.MeetPR.textPrimary) { dismiss(false) }

@@ -35,16 +35,34 @@ public struct AuthFlowView: View {
 struct SuspensionNotice: View {
   @Binding var isPresented: Bool
   let openURL: (URL) -> Void
+  var message = AppShellStrings.suspensionContact
+
+  private static let supportAddress = "meetpr.cn/support/"
+  private static let supportURL = URL(string: "https://\(supportAddress)")
 
   var body: some View {
-    AccountNotice(
-      title: AppShellStrings.accountSuspended, message: AppShellStrings.suspensionContact,
-      confirm: AppShellStrings.leaveMessage, cancel: AppShellStrings.acknowledge
-    ) { leaveMessage in
-      isPresented = false
-      if leaveMessage, let url = URL(string: "https://meetpr.cn/support/") {
-        openURL(url)
-      }
+    var contact = AttributedString(message)
+    if let range = contact.range(of: Self.supportAddress) {
+      typealias Style = AttributeScopes.SwiftUIAttributes
+      contact[range][AttributeScopes.FoundationAttributes.LinkAttribute.self] = Self.supportURL
+      contact[range][Style.ForegroundColorAttribute.self] = Color.MeetPR.goldText
+      contact[range][Style.UnderlineStyleAttribute.self] = .single
     }
+    return AccountNotice(
+      title: AppShellStrings.accountSuspended, message: Text(contact),
+      confirm: AppShellStrings.leaveMessage, cancel: AppShellStrings.acknowledge,
+      dismiss: dismiss
+    )
+    .environment(
+      \.openURL,
+      OpenURLAction { _ in
+        dismiss(leaveMessage: true)
+        return .handled
+      })
+  }
+
+  private func dismiss(leaveMessage: Bool) {
+    isPresented = false
+    if leaveMessage, let url = Self.supportURL { openURL(url) }
   }
 }
