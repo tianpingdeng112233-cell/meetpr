@@ -3,40 +3,6 @@ import Foundation
 import Observation
 import RepositoryContracts
 
-/// Neutral notices shown atop the enter-code page (spec 031 D8: rejection is
-/// never surfaced as rejection — wiki §3.4 silent semantics).
-public enum BindNotice: Hashable, Sendable {
-  /// Latest request was rejected — neutral copy, no "拒绝" wording.
-  case coachNotAccepting
-  /// Latest request lazily expired after 7 days.
-  case requestExpired
-  /// Coach ended the binding; training history remains available (spec 098).
-  case coachUnlinked(coachDisplayName: String?)
-  /// Stashed code turned out invalid at submit time.
-  case invalidCode
-  /// Auto-resubmission failed on transport; stash kept.
-  case network
-
-  public var message: String {
-    switch self {
-    case .coachNotAccepting:
-      StudentStrings.localized(.bindGateViewModel001)
-    case .requestExpired:
-      StudentStrings.localized(.bindGateViewModel002)
-    case .coachUnlinked(let coachDisplayName):
-      if let coachDisplayName {
-        StudentStrings.replacing(.bindGateViewModel005, values: [coachDisplayName])
-      } else {
-        StudentStrings.localized(.bindGateViewModel006)
-      }
-    case .invalidCode:
-      StudentStrings.localized(.bindGateViewModel003)
-    case .network:
-      StudentStrings.localized(.bindGateViewModel004)
-    }
-  }
-}
-
 public enum BindGateState: Equatable, Sendable {
   case loading
   case needsCode(prefillDisplayName: String?, notice: BindNotice?)
@@ -61,6 +27,7 @@ public enum BindGateState: Equatable, Sendable {
 /// onCompleted callback so the gate lands on the exact state the contract
 /// table specifies (spec 031 §技术要求 / 032 §6) without a duplicate POST.
 public enum BindHandoffOutcome: Equatable, Sendable {
+  case savedForLater
   /// 201 — stash cleared, go straight to pending acceptance.
   case requestSent(BindRequest)
   /// INVITE_CODE_INVALID — stash cleared, back to enter-code with prefill.
@@ -267,6 +234,9 @@ public final class BindGateViewModel {
     case .requestSent(let request):
       offlineRecovery?.remember(nil)
       state = .pendingAcceptance(request)
+    case .savedForLater:
+      state = .needsCode(
+        prefillDisplayName: stash.peek(studentId: studentId)?.displayName, notice: nil)
     case .invalidCode(let displayName):
       state = .needsCode(prefillDisplayName: displayName, notice: .invalidCode)
     case .needsReload:
@@ -297,7 +267,7 @@ public final class BindGateViewModel {
     }
 
     guard await isOnboardingComplete() else {
-      return .needsOnboarding(pending)
+      return .needsCode(prefillDisplayName: pending.displayName, notice: Self.notice(for: latest))
     }
 
     // Stash + onboarding complete → auto-resubmit (the 032 handoff's
@@ -386,6 +356,9 @@ public final class BindGateViewModel {
     }
   }
 
+}
+
+extension BindGateViewModel {
   private static func activeCoachID(in state: BindGateState) -> UUID? {
     switch state {
     case .bound(let request), .welcome(let request): request.coachId
@@ -394,5 +367,4 @@ public final class BindGateViewModel {
       nil
     }
   }
-
 }

@@ -3,7 +3,7 @@ import DesignSystem
 import RepositoryContracts
 import SwiftUI
 
-/// Account lifetime owns the queue, including evaluation and bind-gate screens.
+/// A training-capable student session owns the foreground sync queue.
 public struct StudentSetSyncHost<Content: View>: View {
   private let studentID: UUID
   private let plans: any StudentPlanRepository
@@ -57,10 +57,14 @@ public struct StudentSetSyncHost<Content: View>: View {
               logs: logs, videos: videos, onLogout: onLogout)
           }
         }
+        runtime?.foregroundStarted(studentID: studentID)
         session?.start(network: UploadNetworkMonitor())
       } catch { loadError = error.localizedDescription }
     }
-    .onDisappear { session?.stop() }
+    .onDisappear {
+      runtime?.foregroundEnded(studentID: studentID)
+      session?.stop()
+    }
   }
 }
 

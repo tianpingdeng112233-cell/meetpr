@@ -33,6 +33,22 @@ enum StudentStrings {
 
   // swiftlint:disable:next type_body_length
   struct Key {
+    static let shellExample = Key("student.shellExample")
+    static let shellTrainingInvite = Key("student.shellTrainingInvite")
+    static let shellCoachInvite = Key("student.shellCoachInvite")
+    static let shellCurveInvite = Key("student.shellCurveInvite")
+    static let shellHistoryInvite = Key("student.shellHistoryInvite")
+    static let shellIntensityInvite = Key("student.shellIntensityInvite")
+    static let shellInvite = Key("student.shellInvite")
+    static let shellWaiting = Key("student.shellWaiting")
+    static let shellWaited = Key("student.shellWaited")
+    static let shellJustSent = Key("student.shellJustSent")
+    static let shellPendingCoach = Key("student.shellPendingCoach")
+    static let conversionTitle = Key("student.conversionTitle")
+    static let conversionWeight = Key("student.conversionWeight")
+    static let conversionReps = Key("student.conversionReps")
+    static let shellBack = Key("student.shellBack")
+    static let shellDemoCoach = Key("student.shellDemoCoach")
     static let cycleTitle = Key("student.cycleTitle")
     static let cycleScheduled = Key("student.cycleScheduled")
     static let cycleUnscheduled = Key("student.cycleUnscheduled")

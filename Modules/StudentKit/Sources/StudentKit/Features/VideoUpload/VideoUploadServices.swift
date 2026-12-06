@@ -16,6 +16,10 @@ public struct VideoUploadServices: Sendable {
     self.replayRepository = replayRepository
   }
 
+  @MainActor public func suspendUnboundTraining(studentID: UUID) {
+    completionRuntime?.suspendUnbound(studentID: studentID)
+  }
+
   /// Demo/preview wiring: real AVFoundation export, loopback "uploads" that
   /// always succeed, nothing persisted across launches.
   public static func demo() -> VideoUploadServices {
@@ -43,6 +47,7 @@ public struct VideoUploadServices: Sendable {
       failureNotifier: UploadFailureNotifier(),
       enableNetworkMonitoring: true
     )
+    let bind = BackendBindRepository(api: api, session: session)
     let runtime = StudentSetSyncRuntime(
       identity: {
         guard let user = try? await session.currentUser(), user.role == .coachedStudent else {
@@ -50,6 +55,11 @@ public struct VideoUploadServices: Sendable {
         }
         return user.id
       }, prepare: prepareSession,
+      hasActiveBinding: { studentID in
+        guard let request = try? await bind.myBindRequest() else { return false }
+        return request.studentId == studentID && request.status == .accepted
+          && request.endedAt == nil
+      },
       factory: { studentID, videos in
         try StudentSetSyncSession.live(
           studentID: studentID,

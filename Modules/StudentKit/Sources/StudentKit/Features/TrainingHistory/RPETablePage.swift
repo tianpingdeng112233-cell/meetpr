@@ -13,19 +13,20 @@ struct RPETablePage: View {
   @State private var snapshot: RPETableSnapshot?
   @State private var family: LiftFamily? = .squat
   @State private var failed = false
-  @ScaledMetric(relativeTo: .caption) private var cellWidth = 56.0
-  @ScaledMetric(relativeTo: .caption) private var cellHeight = 34.0
+  var hidesEmptyPicker = false
 
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: MeetPRSpacing.space3) {
-        Picker(StudentStrings.localized(.rpeTableTitle), selection: $family) {
-          ForEach(CycleOutlook.families, id: \.self) { lift in
-            Text(lift.studentDisplayName).tag(Optional(lift))
+        if !hidesEmptyPicker || snapshot?.e1RM.isEmpty == false {
+          Picker(StudentStrings.localized(.rpeTableTitle), selection: $family) {
+            ForEach(CycleOutlook.families, id: \.self) { lift in
+              Text(lift.studentDisplayName).tag(Optional(lift))
+            }
+            Text("%").tag(Optional<LiftFamily>.none)
           }
-          Text("%").tag(Optional<LiftFamily>.none)
+          .pickerStyle(.segmented)
         }
-        .pickerStyle(.segmented)
         if let snapshot {
           let value = family.flatMap { snapshot.e1RM[$0] }
           HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.space2) {
@@ -34,22 +35,7 @@ struct RPETablePage: View {
             Text(value == nil ? "1RM" : "e1RM · \(UnitDisplay.weightUnitSuffix(snapshot.unit))")
               .font(.caption).foregroundStyle(Color.MeetPR.textMuted)
           }
-          let values = RPETable.values(e1RM: value, unit: snapshot.unit)
-          HStack(spacing: MeetPRSpacing.zero) {
-            RPETableColumn(
-              values: [StudentStrings.localized(.rpeTableReps)] + (1...12).map(String.init),
-              width: cellWidth, height: cellHeight, isIndex: true)
-            ScrollView(.horizontal) {
-              HStack(spacing: MeetPRSpacing.zero) {
-                ForEach(RPETable.efforts.indices, id: \.self) { column in
-                  RPETableColumn(
-                    values: ["@" + CycleOutlook.number(RPETable.efforts[column])]
-                      + values.map { $0[column] }, width: cellWidth, height: cellHeight)
-                }
-              }
-            }
-            .scrollIndicators(.hidden)
-          }
+          RPETableGrid(e1RM: value, unit: snapshot.unit)
         } else if failed {
           ProgressRetryRow { Task { await load() } }
         } else {
@@ -78,23 +64,57 @@ struct RPETablePage: View {
   }
 }
 
-private struct RPETableColumn: View {
-  let values: [String]
-  let width: CGFloat
-  let height: CGFloat
-  var isIndex = false
+struct RPETableGrid: View {
+  var e1RM: Double?
+  let unit: UnitPreference
+  var selectedRow: Int?
+  var selectedEffort: Double?
+  @ScaledMetric(relativeTo: .caption) private var width = 56.0
+  @ScaledMetric(relativeTo: .caption) private var height = 34.0
+  @State private var visibleEffort: Double?
 
   var body: some View {
+    let values = RPETable.values(e1RM: e1RM, unit: unit)
+    HStack(spacing: MeetPRSpacing.zero) {
+      column([StudentStrings.localized(.rpeTableReps)] + (1...12).map(String.init), effort: nil)
+      ScrollView(.horizontal) {
+        HStack(spacing: MeetPRSpacing.zero) {
+          ForEach(RPETable.efforts.indices, id: \.self) { index in
+            let effort = RPETable.efforts[index]
+            column(["@" + CycleOutlook.number(effort)] + values.map { $0[index] }, effort: effort)
+              .id(effort)
+          }
+        }
+        .scrollTargetLayout()
+      }
+      .scrollIndicators(.hidden)
+      .scrollPosition(id: $visibleEffort, anchor: .center)
+      .onChange(of: selectedEffort, initial: true) { _, effort in visibleEffort = effort }
+    }
+  }
+
+  private func column(_ values: [String], effort: Double?) -> some View {
     VStack(spacing: MeetPRSpacing.zero) {
-      ForEach(values.indices, id: \.self) { index in
-        Text(values[index])
+      ForEach(values.indices, id: \.self) { row in
+        let rowSelected = row == selectedRow
+        let columnSelected = effort != nil && effort == selectedEffort
+        Text(values[row])
           .font(.caption.monospacedDigit())
           .foregroundStyle(
-            isIndex || index == 0 ? Color.MeetPR.textMuted : Color.MeetPR.textSecondary
+            rowSelected && columnSelected
+              ? Color.MeetPR.bgBase
+              : (effort == nil || row == 0 ? Color.MeetPR.textMuted : Color.MeetPR.textSecondary)
           )
           .frame(width: width, height: height)
-          .background(
-            index > 0 && index.isMultiple(of: 2) ? Color.MeetPR.bgStack : Color.MeetPR.bgBase)
+          .background {
+            if rowSelected && columnSelected {
+              Color.MeetPR.goldText
+            } else if rowSelected || columnSelected {
+              Color.MeetPR.goldRGB.opacity(0.18)
+            } else {
+              row > 0 && row.isMultiple(of: 2) ? Color.MeetPR.bgStack : Color.MeetPR.bgBase
+            }
+          }
       }
     }
   }

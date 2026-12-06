@@ -7,6 +7,7 @@ struct StudentMenuRow: View {
   let title: String
   var value: String?
   var valueColor: Color = .MeetPR.textMuted
+  var isLocked = false
   let action: () -> Void
 
   var body: some View {
@@ -39,7 +40,7 @@ struct StudentMenuRow: View {
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        Image(systemName: "chevron.right")
+        Image(systemName: isLocked ? "lock" : "chevron.right")
           .font(.system(size: MeetPRFontMetrics.size14, weight: .semibold))
           .foregroundStyle(Color.MeetPR.textDim)
           .accessibilityHidden(true)
@@ -52,7 +53,8 @@ struct StudentMenuRow: View {
     .buttonStyle(.plain)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(
-      [title, value].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+      [title, value, isLocked ? StudentStrings.localized(.shellExample) : nil].compactMap { $0 }
+        .filter { !$0.isEmpty }.joined(separator: ", "))
   }
 }
 
