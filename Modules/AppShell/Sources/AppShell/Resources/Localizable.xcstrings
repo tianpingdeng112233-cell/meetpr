@@ -2255,25 +2255,48 @@
         }
       }
     },
+    "appShell.leaveMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave a message"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去留言"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去留言"
+          }
+        }
+      }
+    },
     "appShell.suspensionContact": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For questions, contact support@meetpr.cn"
+            "value": "If you have questions, leave us a message at meetpr.cn/support/"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "如有疑问，请联系 support@meetpr.cn"
+            "value": "如有疑问，请到 meetpr.cn/support/ 留言"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "如有疑問，請聯絡 support@meetpr.cn"
+            "value": "如有疑問，請到 meetpr.cn/support/ 留言"
           }
         }
       }

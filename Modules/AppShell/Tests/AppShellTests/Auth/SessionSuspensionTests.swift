@@ -1,10 +1,22 @@
 import CoreModels
 import Foundation
 import Networking
+import SwiftUI
 import Testing
+import ViewInspector
 
 @testable import AppShell
 @testable import StudentKit
+
+@MainActor
+@Test func suspensionNoticeDirectsUsersToTheSupportForm() throws {
+  let inspected = try SuspensionNotice(isPresented: .constant(true), openURL: { _ in }).inspect()
+  let text = try inspected.find(text: AppShellStrings.suspensionContact).string()
+  let message = try LocalizationCatalogTestSupport.simplifiedChineseSource(
+    text, key: "appShell.suspensionContact")
+  #expect(message.contains("meetpr.cn/support/"))
+  #expect(!message.contains("@"))
+}
 
 @MainActor
 @Test func suspendedStudentReturnsToLoginAfterAuthenticatedRequest() async throws {
@@ -38,10 +50,12 @@ import Testing
   #expect(session.state == .anonymous)
   #expect(session.showsSuspensionNotice)
   #expect(await store.refreshToken() == nil)
+  try checkSuspensionAction(session: session, leaveMessage: true)
 }
 
 @MainActor
-@Test func suspendedEmailLoginPresentsSuspensionNotice() async throws {
+@Test(arguments: [true, false])
+func suspendedEmailLoginPresentsSuspensionNotice(leaveMessage: Bool) async throws {
   let suspended = try AuthTestSupport.errorData(code: "ACCOUNT_SUSPENDED")
   let api = APIClient { _ in APIResponse(data: suspended, statusCode: 403) }
   let session = Session(auth: NetworkingAuthRepository(api: api), tokenStore: InMemoryTokenStore())
@@ -50,6 +64,20 @@ import Testing
   }
   #expect(session.state == .anonymous)
   #expect(session.showsSuspensionNotice)
+  try checkSuspensionAction(session: session, leaveMessage: leaveMessage)
+}
+
+@MainActor
+private func checkSuspensionAction(session: Session, leaveMessage: Bool) throws {
+  var openedURLs: [URL] = []
+  let notice = SuspensionNotice(
+    isPresented: Bindable(session).showsSuspensionNotice,
+    openURL: { openedURLs.append($0) })
+  let inspected = try notice.inspect()
+  let label = leaveMessage ? AppShellStrings.leaveMessage : AppShellStrings.acknowledge
+  try inspected.find(button: label).tap()
+  #expect(!session.showsSuspensionNotice)
+  #expect(openedURLs.map(\.absoluteString) == (leaveMessage ? ["https://meetpr.cn/support/"] : []))
 }
 
 @MainActor

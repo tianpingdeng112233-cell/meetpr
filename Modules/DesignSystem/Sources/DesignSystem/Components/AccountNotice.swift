@@ -11,6 +11,19 @@ extension View {
         isPresented: isPresented, title: title, message: message,
         confirm: confirm, cancel: cancel, onConfirm: onConfirm))
   }
+
+  public func accountNotice<Notice: View>(
+    isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+    @ViewBuilder notice: @escaping () -> Notice
+  ) -> some View {
+    #if os(iOS)
+      fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
+        notice().meetPRStudentAppearance().presentationBackground(.clear)
+      }
+    #else
+      sheet(isPresented: isPresented, onDismiss: onDismiss) { notice().meetPRStudentAppearance() }
+    #endif
+  }
 }
 
 private struct AccountNoticePresentation: ViewModifier {
@@ -23,21 +36,15 @@ private struct AccountNoticePresentation: ViewModifier {
   @State private var confirmed = false
 
   func body(content: Content) -> some View {
-    #if os(iOS)
-      content.fullScreenCover(isPresented: $isPresented, onDismiss: finish) {
-        dialog.presentationBackground(.clear)
+    content.accountNotice(isPresented: $isPresented, onDismiss: finish) {
+      AccountNotice(
+        title: title, message: message, confirm: confirm, cancel: cancel,
+        confirmRole: cancel == nil ? nil : .destructive
+      ) { didConfirm in
+        confirmed = didConfirm
+        isPresented = false
       }
-    #else
-      content.sheet(isPresented: $isPresented, onDismiss: finish) { dialog }
-    #endif
-  }
-
-  private var dialog: some View {
-    AccountNotice(title: title, message: message, confirm: confirm, cancel: cancel) { didConfirm in
-      confirmed = didConfirm
-      isPresented = false
     }
-    .meetPRStudentAppearance()
   }
 
   private func finish() {
@@ -48,15 +55,29 @@ private struct AccountNoticePresentation: ViewModifier {
   }
 }
 
-private struct AccountNotice: View {
+public struct AccountNotice: View {
   let title: String
   let message: String
   let confirm: String
   let cancel: String?
+  let confirmRole: ButtonRole?
   let dismiss: (Bool) -> Void
   @Environment(\.colorScheme) private var scheme
 
-  var body: some View {
+  public init(
+    title: String, message: String, confirm: String, cancel: String?,
+    confirmRole: ButtonRole? = nil,
+    dismiss: @escaping (Bool) -> Void
+  ) {
+    self.title = title
+    self.message = message
+    self.confirm = confirm
+    self.cancel = cancel
+    self.confirmRole = confirmRole
+    self.dismiss = dismiss
+  }
+
+  public var body: some View {
     ZStack {
       (scheme == .dark
         ? Color.black.opacity(0.6) : Color(red: 0.067, green: 0.094, blue: 0.153).opacity(0.45))
@@ -69,8 +90,8 @@ private struct AccountNotice: View {
             action(cancel, primary: false, color: Color.MeetPR.textPrimary) { dismiss(false) }
           }
           action(
-            confirm, primary: cancel == nil,
-            color: cancel == nil ? Color.MeetPR.bgBase : Color.MeetPR.dangerMuted
+            confirm, primary: confirmRole != .destructive,
+            color: confirmRole == .destructive ? Color.MeetPR.dangerMuted : Color.MeetPR.bgBase
           ) {
             dismiss(true)
           }
