@@ -41,7 +41,7 @@ extension Session {
       }
       return try await auth.registerWithEmail(email: email, password: password, timezone: timezone)
     }
-    await timezoneStore.saveReportedIdentifier(timezone, for: result.user.id)
+    if let result { await timezoneStore.saveReportedIdentifier(timezone, for: result.user.id) }
   }
 
   public func loginWithEmail(email: String, password: String) async throws {
@@ -52,7 +52,8 @@ extension Session {
     await reportTimezoneAfterLoginIfNeeded(result: result, timezone: timezone)
   }
 
-  private func reportTimezoneAfterLoginIfNeeded(result: AuthResult, timezone: String) async {
+  private func reportTimezoneAfterLoginIfNeeded(result: AuthResult?, timezone: String) async {
+    guard let result else { return }
     await reportTimezoneIfNeeded(
       userID: result.user.id,
       accessToken: result.accessToken,
@@ -117,7 +118,7 @@ extension Session {
   @discardableResult
   private func authenticate(
     using operation: () async throws -> AuthResult
-  ) async throws -> AuthResult {
+  ) async throws -> AuthResult? {
     // Unlike the CN phone flow this stays in `.anonymous` while the attempt is
     // in flight: flipping to `.authenticating` swaps RootView away from the
     // login screen, so a failure remounts GlobalLoginView and silently drops
@@ -128,10 +129,7 @@ extension Session {
     guard isCurrentSession(generation) else { throw CancellationError() }
     do {
       let result = try await operation()
-      guard isCurrentSession(generation) else { throw CancellationError() }
-      guard await persist(result, generation: generation) else { throw CancellationError() }
-      state = .authenticated(result.user)
-      return result
+      return try await establishSession(result, generation: generation)
     } catch {
       guard isCurrentSession(generation) else { throw error }
       await tokenStore.clear()

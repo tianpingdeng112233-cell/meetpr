@@ -157,7 +157,8 @@ extension APIClient {
 @MainActor
 @Test func chinaRegistrationPassesCodeThroughSessionAndRepository() async throws {
   let capture = RequestCapture()
-  let api = try APIClient.stub(data: AuthTestSupport.authResultData(), capture: capture)
+  let api = try APIClient.stub(
+    data: AuthTestSupport.authResultData(role: .coachedStudent), capture: capture)
   let session = Session(auth: NetworkingAuthRepository(api: api), tokenStore: InMemoryTokenStore())
   try await session.registerWithEmail(
     email: "new@example.com", password: "password123", code: "654321")
@@ -166,4 +167,27 @@ extension APIClient {
   #expect(payload["code"] as? String == "654321")
   #expect(payload["role"] as? String == "coached_student")
   #expect(payload["confirmPassword"] == nil)
+}
+
+@MainActor
+@Test func unrecognizedRoleIsBlockedLocallyAfterLogin() async throws {
+  let response = try AuthTestSupport.authResultData()
+  let json = try #require(String(data: response, encoding: .utf8))
+  let wireData = Data(json.replacing("\"coach\"", with: "\"staff\"").utf8)
+
+  try await confirmation("Only the sign-in request is sent") { sent in
+    let api = APIClient { _ in
+      sent()
+      return APIResponse(data: wireData, statusCode: 200)
+    }
+    let store = InMemoryTokenStore()
+    let session = Session(auth: NetworkingAuthRepository(api: api), tokenStore: store)
+
+    try await session.loginWithEmail(email: "staff@example.com", password: "password123")
+
+    #expect(session.state == .anonymous)
+    #expect(session.loginBlockReason == .studentAccountRequired)
+    #expect(await store.accessToken() == nil)
+    #expect(await store.refreshToken() == nil)
+  }
 }
