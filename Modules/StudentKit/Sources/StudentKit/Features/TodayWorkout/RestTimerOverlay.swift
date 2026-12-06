@@ -20,7 +20,8 @@ struct RestTimerOverlay: View {
             ? seconds : session.model.remaining(at: session.clock),
           total: session.model.totalSeconds,
           running: session.model.phase == .running, done: session.model.phase == .done,
-          showsHint: session.settings.showsHint,
+          showsHint: session.presentation == nil && scenePhase == .active && session.showsHint,
+          onHintAppear: session.hintDidAppear, onHintDisappear: session.hintDidDisappear,
           headerBottom: headerBottom, dockTop: dockTop,
           onTap: { session.tap(seconds: seconds, exercise: exercise) },
           onHold: {
@@ -62,7 +63,7 @@ private struct RestRingModal: View {
 
   var body: some View {
     GeometryReader { proxy in
-      let settings = presentation == .settings
+      let settings = presentation != .countdown
       let diameter = settings ? 340.0 : 280.0
       let scale = min(1, (proxy.size.width - 12) / diameter)
       ZStack {
@@ -79,6 +80,9 @@ private struct RestRingModal: View {
             vibration: $session.settings.vibration, sound: $session.settings.sound
           )
           .scaleEffect(scale)
+          .onAppear {
+            if presentation == .firstSettings { session.firstSettingsDidAppear() }
+          }
         } else {
           RestRingCountdownDisk(
             remaining: session.model.remaining(at: session.clock),

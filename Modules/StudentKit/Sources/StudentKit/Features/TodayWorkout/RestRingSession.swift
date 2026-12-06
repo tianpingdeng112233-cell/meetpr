@@ -4,12 +4,14 @@ import Observation
 @MainActor @Observable
 final class RestRingSession {
   enum Presentation: String, Identifiable {
-    case settings, countdown
+    case firstSettings, settings, countdown
     var id: String { rawValue }
   }
   private(set) var model = RestRingModel()
   var settings = RestRingSettings()
   var presentation: Presentation?
+  private var hintIsVisible = false
+  var showsHint: Bool { settings.showsHint || hintIsVisible }
   private(set) var clock: Date
   private var foreground = true
   private var pendingBackgroundCompletion = false
@@ -36,6 +38,8 @@ final class RestRingSession {
   ) {
     guard configuredStudent != student else { return }
     if configuredStudent != nil { end() }
+    presentation = nil
+    hintIsVisible = false
     configuredStudent = student
     self.settings = settings
     self.persist = persist
@@ -43,16 +47,33 @@ final class RestRingSession {
   }
 
   func updatePresentationContext(isTrainable: Bool, hasOtherPresentation: Bool) {
-    guard settings.needsFirstSettings else { return }
     guard isTrainable, !hasOtherPresentation else {
-      // Yield an unfinished automatic setup without marking it as seen.
-      if presentation == .settings { presentation = nil }
+      hintIsVisible = false
+      if presentation == .firstSettings { presentation = nil }
       return
     }
-    if presentation == nil { presentation = .settings }
+    if settings.needsFirstSettings && presentation == nil { presentation = .firstSettings }
+  }
+
+  func firstSettingsDidAppear() {
+    guard presentation == .firstSettings, settings.needsFirstSettings else { return }
+    settings.didPresentFirstSettings()
+    persist(settings)
+  }
+
+  func hintDidAppear() {
+    guard settings.showsHint, presentation == nil else { return }
+    hintIsVisible = true
+    settings.didPresentHint()
+    persist(settings)
+  }
+
+  func hintDidDisappear() {
+    hintIsVisible = false
   }
 
   func tap(seconds: Int, exercise: String) {
+    hintIsVisible = false
     settings.useRing()
     persist(settings)
     tick()
@@ -64,14 +85,14 @@ final class RestRingSession {
   }
 
   func openSettings() {
+    hintIsVisible = false
     settings.useRing()
     persist(settings)
     presentation = .settings
   }
 
   func dismiss() {
-    if presentation == .settings {
-      settings.finishSetup()
+    if presentation == .firstSettings || presentation == .settings {
       persist(settings)
       applyAlertSettings()
     }
