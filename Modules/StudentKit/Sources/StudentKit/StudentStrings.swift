@@ -103,7 +103,6 @@ enum StudentStrings {
     static let weightTodayTitle = Key("student.weightTodayTitle")
     static let dailyWeightSettingHelp = Key("student.dailyWeightSettingHelp")
     static let dailyWeightSetting = Key("student.dailyWeightSetting")
-    static let coachTabSubtitle = Key("student.coachTabSubtitle")
     static let coachPlanNotice = Key("student.coachPlanNotice")
     static let coachMarkerCount = Key("student.coachMarkerCount")
     static let coachTabTitle = Key("student.coachTabTitle")

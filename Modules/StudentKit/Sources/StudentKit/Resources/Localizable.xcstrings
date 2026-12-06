@@ -28755,29 +28755,6 @@
         }
       }
     },
-    "student.coachTabSubtitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedback, messages and plan updates are all here"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "反馈、留言和计划通知都在这里"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回饋、留言和計畫通知都在這裡"
-          }
-        }
-      }
-    },
     "student.dailyWeightSetting": {
       "extractionState": "manual",
       "localizations": {
