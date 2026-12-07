@@ -49,7 +49,7 @@ enum SetVideoUploadIndicatorStyle: Equatable, Sendable {
     case .attached:
       Color.MeetPR.textMuted
     case .failed:
-      Color.MeetPR.danger
+      Color.MeetPR.failure
     }
   }
 
@@ -83,8 +83,11 @@ struct SetVideoUploadIndicator: View {
   }
 
   private func glyph(_ color: Color) -> some View {
-    Image(systemName: "video")
-      .font(.system(size: size))
-      .foregroundStyle(color)
+    Image(
+      systemName: style == .failed
+        ? "exclamationmark.triangle.fill" : (style == .unattached ? "video" : "video.fill")
+    )
+    .font(.system(size: size))
+    .foregroundStyle(status == .uploaded ? Color.MeetPR.success : color)
   }
 }

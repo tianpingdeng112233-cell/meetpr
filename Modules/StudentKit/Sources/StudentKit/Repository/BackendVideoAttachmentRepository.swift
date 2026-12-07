@@ -1,6 +1,7 @@
 import CoreModels
 import Foundation
 import Networking
+import OSLog
 import RepositoryContracts
 
 /// File-backed attachment store + backend playback URLs (spec 027).
@@ -10,8 +11,11 @@ import RepositoryContracts
 /// precedent — because backend spec 004 keeps attachments association-free.
 /// Only `playbackURL` talks to the backend (`GET /uploads/:id/url`).
 public actor BackendVideoAttachmentRepository: VideoAttachmentRepository {
+  private static let logger = Logger(
+    subsystem: "com.meetpr.app.studentkit", category: "video-store")
   private let api: APIClient
   private let session: any SessionStateReader
+  private let filesDirectory: URL
   private let directory: URL
   private var cached: [VideoAttachment]?
 
@@ -25,6 +29,7 @@ public actor BackendVideoAttachmentRepository: VideoAttachmentRepository {
       directory
       ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("video_attachments", isDirectory: true)
+    filesDirectory = directory ?? URL.documentsDirectory.appending(path: "video_uploads/files")
     let encoder = JSONEncoder()
     encoder.dateEncodingStrategy = .iso8601
     encoder.outputFormatting = [.sortedKeys]
@@ -55,9 +60,7 @@ public actor BackendVideoAttachmentRepository: VideoAttachmentRepository {
     guard let index = all.firstIndex(where: { $0.id == recordID }),
       all[index].uploadGeneration == expectedUploadGeneration
     else { return nil }
-    all[index].uploadedParts.removeAll { $0.partNumber == part.partNumber }
-    all[index].uploadedParts.append(part)
-    all[index].uploadedParts.sort { $0.partNumber < $1.partNumber }
+    all[index].confirmUploadedPart(part)
     let attachment = all[index]
     try persist(all)
     return attachment
@@ -106,9 +109,41 @@ public actor BackendVideoAttachmentRepository: VideoAttachmentRepository {
       cached = []
       return []
     }
-    let loaded = try decoder.decode([VideoAttachment].self, from: Data(contentsOf: fileURL))
+    var loaded = try decoder.decode([VideoAttachment].self, from: Data(contentsOf: fileURL))
+    if loaded.contains(where: { $0.transfer.version == 0 }) {
+      for index in loaded.indices where loaded[index].transfer.version == 0 {
+        migrate(&loaded[index])
+      }
+      do {
+        try persist(loaded)
+      } catch {
+        Self.logger.error(
+          "Video attachment migration write deferred (code \((error as NSError).code))")
+      }
+    }
     cached = loaded
     return loaded
+  }
+
+  private func migrate(_ record: inout VideoAttachment) {
+    record.transfer = VideoTransferState()
+    guard record.status != .uploaded else { return }
+    let normal = filesDirectory.appending(
+      path: record.localFileName ?? "\(record.id.uuidString).mp4")
+    let exported = (try? normal.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    if record.pendingDraftID != nil {
+      let files = (try? FileManager.default.contentsOfDirectory(atPath: filesDirectory.path)) ?? []
+      record.status =
+        files.contains { $0.hasPrefix("\(record.id.uuidString).source.") } ? .pending : .failed
+    } else if exported == 0 {
+      let source =
+        (try? FileManager.default.contentsOfDirectory(atPath: filesDirectory.path))?
+        .contains { $0.hasPrefix("\(record.id.uuidString).source.") } ?? false
+      if !source { record.status = .failed }
+    } else if record.firstUploadFailureAt != nil, record.sizeBytes == Int64(exported) {
+      record.status = .pending
+      record.transfer.hadNetworkFailure = true
+    }
   }
 
   private func persist(_ attachments: [VideoAttachment]) throws {

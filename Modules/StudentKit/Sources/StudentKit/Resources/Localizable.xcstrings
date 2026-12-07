@@ -13347,19 +13347,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video upload failed"
+            "value": "Not uploaded"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "视频上传失败"
+            "value": "没传上"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "影片上傳失敗"
+            "value": "沒傳上"
           }
         }
       }
@@ -17970,19 +17970,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video upload failed"
+            "value": "Not uploaded"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "视频上传失败"
+            "value": "没传上"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "影片上傳失敗"
+            "value": "沒傳上"
           }
         }
       }
@@ -19695,19 +19695,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Training video upload failed"
+            "value": "Training video not uploaded"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "训练视频上传失败"
+            "value": "训练视频没传上"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "訓練影片上傳失敗"
+            "value": "訓練影片沒傳上"
           }
         }
       }
@@ -19994,19 +19994,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upload failed"
+            "value": "Not uploaded"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "上传失败"
+            "value": "没传上"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "上傳失敗"
+            "value": "沒傳上"
           }
         }
       }
@@ -26921,19 +26921,19 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "{0} 条视频没传上，正在自动重试"
+            "value": "{0} 条视频没传上"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "{0} videos didn't upload. Retrying…"
+            "value": "{0} not uploaded"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "{0} 條影片沒傳上，正在自動重試"
+            "value": "{0} 條影片沒傳上"
           }
         }
       }
@@ -26944,19 +26944,19 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "{0} 条视频没传上，正在自动重试"
+            "value": "{0} 条视频没传上"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "{0} video didn't upload. Retrying…"
+            "value": "{0} not uploaded"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "{0} 條影片沒傳上，正在自動重試"
+            "value": "{0} 條影片沒傳上"
           }
         }
       }

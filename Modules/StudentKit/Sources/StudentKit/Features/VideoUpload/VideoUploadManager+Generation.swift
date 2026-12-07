@@ -2,6 +2,11 @@ import CoreModels
 import Foundation
 
 extension VideoUploadManager {
+  func nextActiveUploadOwnership() -> Int {
+    activeUploadOwnershipCounter += 1
+    return activeUploadOwnershipCounter
+  }
+
   @discardableResult
   func advanceUploadGeneration(recordID: UUID) -> Int {
     nextUploadGeneration += 1
@@ -86,6 +91,7 @@ extension VideoUploadManager {
     }
     try requireCurrentUploadGeneration(generation, recordID: recordID)
     record.uploadGeneration = generation
+    record.transfer.resetSpeedSample()
     try await repository.save(record)
     try requireCurrentUploadGeneration(generation, recordID: recordID)
     return record
@@ -107,6 +113,8 @@ extension VideoUploadManager {
       return
     }
     guard record.uploadGeneration == generation, record.status == .uploaded else { return }
+    scheduledRetries.removeValue(forKey: recordID)?.cancel()
+    scheduledRetryGenerations[recordID] = nil
     record.uploadGeneration = nil
     try? await repository.save(record)
     guard uploadGenerations[recordID] == generation else { return }
@@ -125,5 +133,62 @@ extension VideoUploadManager {
     nextUploadGeneration = max(nextUploadGeneration, generation)
     uploadGenerations[record.id] = generation
     return true
+  }
+
+  @discardableResult
+  func startUploadTask(
+    recordID: UUID,
+    sourceURL: URL?,
+    previousGeneration: Int? = nil
+  ) -> Task<Void, Never> {
+    if let previousGeneration {
+      nextUploadGeneration = max(nextUploadGeneration, previousGeneration)
+    }
+    let generation = advanceUploadGeneration(recordID: recordID)
+    let ownership = nextActiveUploadOwnership()
+    let registry = BackgroundUploadCompletionRegistry.shared
+    let handoff =
+      VideoUploadWakeContext.schedulesBackgroundParts
+      ? registry.beginEvent(identifier: BackgroundVideoPartUploader.sessionIdentifier) : nil
+    // Task {} inherits actor isolation, so the bookkeeping call is direct.
+    let task = Task {
+      defer { if let handoff { registry.acknowledgeEvent(handoff) } }
+      await self.run(recordID: recordID, sourceURL: sourceURL, generation: generation)
+      self.clearActiveUpload(recordID: recordID, ownership: ownership)
+    }
+    activeUploads[recordID] = task
+    activeUploadOwnerships[recordID] = ownership
+    return task
+  }
+
+  @discardableResult
+  func startFailureTask(
+    recordID: UUID,
+    failure: VideoPartUploadFailure,
+    generation: Int? = nil
+  ) -> Task<Void, Never> {
+    if let active = activeUploads[recordID] { return active }
+    let failureGeneration =
+      generation
+      ?? uploadGenerations[recordID]
+      ?? advanceUploadGeneration(recordID: recordID)
+    let ownership = nextActiveUploadOwnership()
+    let task = Task {
+      await self.handleUploadFailure(
+        recordID: recordID,
+        error: failure,
+        generation: failureGeneration
+      )
+      self.clearActiveUpload(recordID: recordID, ownership: ownership)
+    }
+    activeUploads[recordID] = task
+    activeUploadOwnerships[recordID] = ownership
+    return task
+  }
+
+  private func clearActiveUpload(recordID: UUID, ownership: Int) {
+    guard activeUploadOwnerships[recordID] == ownership else { return }
+    activeUploads[recordID] = nil
+    activeUploadOwnerships[recordID] = nil
   }
 }

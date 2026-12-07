@@ -50,7 +50,7 @@ struct AllDayVideoReplayTests {
     #expect(replay.selected?.badge.exerciseName == draft.displayExerciseName)
   }
 
-  @Test func uploadingTurnsFromYellowToGreenAndSurvivesDayCompletion() async throws {
+  @Test func uploadingTurnsFromGrayToGreenAndSurvivesDayCompletion() async throws {
     let day = StudentAddedTestPlan.unsettledDemo().days[0]
     var draft = try #require(TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: []).first)
     let setID = UUID()
@@ -70,7 +70,7 @@ struct AllDayVideoReplayTests {
       draft: draft, trainingDate: day.scheduledDate, editable: true, uploads: uploads,
       replay: replay, onEditVideo: { editingOpened = true })
     #expect(editable.deliveredVideoRemoval == nil)
-    #expect(try color(of: editable) == Color.MeetPR.gold500)
+    #expect(try color(of: editable) == Color.MeetPR.textMuted)
     try await waitUntilOnMain { uploads.rowStates[setID]?.attachment.status == .uploaded }
     #expect(try color(of: editable) == Color.MeetPR.success)
     try editable.inspect().find(ViewType.Button.self).tap()
@@ -107,7 +107,7 @@ struct AllDayVideoReplayTests {
       uploads.apply(.updated(record, progress: fraction))
       let button = try view.inspect().find(ViewType.Button.self)
       #expect(try button.accessibilityValue().string() == fraction.formatted(.percent))
-      #expect(try color(of: view) == Color.MeetPR.gold500)
+      #expect(try color(of: view) == Color.MeetPR.textMuted)
     }
   }
 

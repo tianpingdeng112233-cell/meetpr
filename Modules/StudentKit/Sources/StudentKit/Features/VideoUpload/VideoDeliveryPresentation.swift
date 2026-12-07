@@ -1,8 +1,7 @@
 import CoreModels
 import Foundation
 
-/// Delivery failures are visible from the first failure, independently of the
-/// retry scheduler's pending/uploading states. A successful delivery clears them.
+/// Only recordings that require the student to act appear as failures.
 struct VideoDeliveryPresentation: Equatable, Sendable {
   let failedDraftIDs: Set<UUID>
   var failureCount: Int { failedDraftIDs.count }
@@ -31,8 +30,6 @@ struct VideoDeliveryPresentation: Equatable, Sendable {
   }
 
   static func hasFailure(_ attachment: VideoAttachment) -> Bool {
-    attachment.pendingDraftID != nil
-      || (attachment.status != .uploaded
-        && (attachment.status == .failed || attachment.firstUploadFailureAt != nil))
+    attachment.status == .failed
   }
 }

@@ -158,3 +158,65 @@ private struct StubSessionReader: SessionStateReader {
     throw SessionStateReaderError.missingCurrentUser
   }
 }
+
+@Test(arguments: [VideoAttachment.Status.failed, .pending, .uploaded], [true, false])
+func upgradeReadsLegacyUploadOnFirstFetch(_ status: VideoAttachment.Status, intact: Bool)
+  async throws
+{
+  let directory = tempDirectory()
+  defer { try? FileManager.default.removeItem(at: directory) }
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  var old = makeAttachment(status: status)
+  old.firstUploadFailureAt = status == .uploaded ? nil : old.recordedAt
+  old.uploadRetryCount = status == .uploaded ? 0 : 6
+  if intact {
+    try Data(repeating: 1, count: Int(old.sizeBytes)).write(
+      to: directory.appending(path: "clip.mp4"))
+  }
+  let original = try legacyJSON(old)
+  try original.write(to: directory.appending(path: "attachments.json"))
+  let first = try #require(try await makeBackendRepository(directory: directory).fetch(id: old.id))
+  let expected: VideoAttachment.Status =
+    status == .uploaded ? .uploaded : (intact ? .pending : .failed)
+  #expect(first.status == expected)
+  #expect(first.transfer.version == 1)
+  #expect(try await makeBackendRepository(directory: directory).fetch(id: old.id) == first)
+  #expect(first.setLogID == old.setLogID)
+}
+
+private func legacyJSON(_ attachment: VideoAttachment) throws -> Data {
+  let encoder = JSONEncoder()
+  encoder.dateEncodingStrategy = .iso8601
+  var json = try #require(
+    JSONSerialization.jsonObject(with: encoder.encode(attachment)) as? [String: Any])
+  json.removeValue(forKey: "transfer")
+  return try JSONSerialization.data(withJSONObject: [json])
+}
+
+@Test func migrationWriteFailurePreservesOldFileAndReadableHistory() async throws {
+  let directory = tempDirectory()
+  let files = FileManager.default
+  try files.createDirectory(at: directory, withIntermediateDirectories: true)
+  defer {
+    try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+    try? files.removeItem(at: directory)
+  }
+  var old = makeAttachment(status: .failed)
+  old.firstUploadFailureAt = old.recordedAt
+  try Data(repeating: 1, count: Int(old.sizeBytes)).write(to: directory.appending(path: "clip.mp4"))
+  let original = try legacyJSON(old)
+  let url = directory.appending(path: "attachments.json")
+  try original.write(to: url)
+  try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+  let repository = makeBackendRepository(directory: directory)
+  let records = try await repository.fetchAll(studentID: old.studentID)
+  let migrated = try #require(records.first)
+  #expect(migrated.id == old.id)
+  #expect(migrated.status == .pending)
+  #expect(migrated.transfer.hadNetworkFailure)
+  #expect(try Data(contentsOf: url) == original)
+  try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+  try await repository.save(makeAttachment(status: .uploaded))
+  #expect(try Data(contentsOf: url) != original)
+  #expect(try await makeBackendRepository(directory: directory).fetch(id: old.id) == migrated)
+}

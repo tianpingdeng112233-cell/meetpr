@@ -134,7 +134,7 @@ extension CameraReturnDuringPersistenceTests {
     #expect(await upload.manager.attachments(studentID: fixture.studentID).count == 1)
     let pending = try #require(await upload.manager.attachments(studentID: fixture.studentID).first)
     #expect(pending.pendingDraftID == draftID)
-    #expect(pending.status == .failed)
+    #expect(pending.status == .pending)
     #expect(videos.pendingRowState(draftID: draftID, trainingDate: fixture.day.date) != nil)
     await fixture.logs.setOffline(false)
     #expect(await fixture.workout.commitSet(rowIndex: 0))

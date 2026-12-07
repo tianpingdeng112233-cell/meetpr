@@ -78,11 +78,13 @@ public struct BackgroundVideoPartEvent: Sendable {
 
 public enum BackgroundVideoUploadEvent: Sendable {
   case part(BackgroundVideoPartEvent)
+  case recoveryWake(studentID: UUID, token: BackgroundUploadEventToken)
   case sessionEventsFinished(identifier: String, completionToken: BackgroundUploadEventToken)
 }
 
 protocol BackgroundUploadTask: AnyObject {
   var taskIdentifier: Int { get }
+  var earliestBeginDate: Date? { get set }
   var taskDescription: String? { get set }
   func resume()
 }
@@ -140,6 +142,24 @@ final class BackgroundVideoPartUploader: NSObject, @unchecked Sendable {
     eventContinuation.finish()
   }
 
+  func scheduleWake(studentID: UUID, url: URL, after seconds: TimeInterval) async {
+    let tag = "recovery-" + studentID.uuidString
+    let earliest = Date().addingTimeInterval(seconds)
+    let tasks = await session.allTasks
+    if tasks.contains(where: {
+      $0.taskDescription == tag && $0.state == .running
+        && ($0.earliestBeginDate ?? .distantPast) <= earliest
+    }) {
+      return
+    }
+    var request = URLRequest(url: url)
+    request.cachePolicy = .reloadIgnoringLocalCacheData
+    let task = session.downloadTask(with: request)
+    task.taskDescription = tag
+    task.earliestBeginDate = earliest
+    task.resume()
+  }
+
   func upload(
     to url: URL,
     from fileURL: URL,
@@ -158,14 +178,28 @@ final class BackgroundVideoPartUploader: NSObject, @unchecked Sendable {
   func schedule(
     to url: URL,
     from fileURL: URL,
-    identifier: VideoUploadPartIdentifier
+    identifier: VideoUploadPartIdentifier, notBefore: Date? = nil
   ) throws {
     guard FileManager.default.fileExists(atPath: fileURL.path) else {
       throw VideoUploadError.localFileMissing
     }
     let task = makeUploadTask(request: Self.makePartRequest(url: url), fileURL: fileURL)
     task.taskDescription = identifier.taskDescription
+    task.earliestBeginDate = notBefore
     task.resume()
+  }
+
+  func cancelDeferredPart(recordID: UUID, generation: Int) async {
+    for task in await session.allTasks {
+      guard let id = VideoUploadPartIdentifier(taskDescription: task.taskDescription),
+        id.recordID == recordID, id.generation == generation,
+        let deadline = task.earliestBeginDate, deadline > Date()
+      else { continue }
+      // This task has no continuation. Suppress its cancellation event before
+      // the wake planner replaces it, leaving all already in-flight PUTs alone.
+      task.taskDescription = nil
+      task.cancel()
+    }
   }
 
   func sentBytesByPart(recordID: UUID, generation: Int) async -> [Int: Int64] {
@@ -310,12 +344,25 @@ final class BackgroundVideoPartUploader: NSObject, @unchecked Sendable {
   }
 }
 
-extension BackgroundVideoPartUploader: URLSessionTaskDelegate, URLSessionDelegate {
+extension BackgroundVideoPartUploader: URLSessionDownloadDelegate {
+  func urlSession(
+    _ session: URLSession, downloadTask: URLSessionDownloadTask,
+    didFinishDownloadingTo location: URL
+  ) {}
+
   func urlSession(
     _ session: URLSession,
     task: URLSessionTask,
     didCompleteWithError error: (any Error)?
   ) {
+    if let tag = task.taskDescription, tag.hasPrefix("recovery-"),
+      let id = UUID(uuidString: String(tag.dropFirst("recovery-".count)))
+    {
+      let token = BackgroundUploadCompletionRegistry.shared.beginEvent(
+        identifier: sessionIdentifier)
+      eventContinuation.yield(.recoveryWake(studentID: id, token: token))
+      return
+    }
     receiveCompletion(
       taskIdentifier: task.taskIdentifier,
       taskDescription: task.taskDescription,

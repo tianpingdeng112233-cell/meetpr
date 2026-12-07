@@ -49,9 +49,20 @@ import Foundation
       }
       await videos.registerCompletionAccount(studentID)
       session.start(network: UploadNetworkMonitor())
+      if await videos.service.isBackgroundWakeActive(), session.queue.pendingCount > 0 {
+        await session.queue.flushNetworkWake()
+      }
       await session.queue.videoCompletion?.refresh()
     } catch {
       // Leave the durable queue for the next authenticated wake.
     }
+  }
+}
+
+extension SetSyncQueue {
+  func flushNetworkWake() async {
+    guard Self.drainingQueue != ObjectIdentifier(self) else { return }
+    networkRestored()
+    await worker?.value
   }
 }

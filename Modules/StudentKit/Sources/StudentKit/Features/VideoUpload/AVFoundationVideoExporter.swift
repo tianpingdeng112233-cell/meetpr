@@ -12,7 +12,10 @@ public struct AVFoundationVideoExporter: VideoExporting {
   /// grain), which would defeat the upload-size goal of spec 065.
   private static let peakVideoBitRate = 3_500_000
 
-  public init() {}
+  let low: LowVideoRendition?
+
+  public init() { low = nil }
+  init(low: LowVideoRendition) { self.low = low }
 
   public func durationSeconds(of sourceURL: URL) async throws -> Double {
     let asset = AVURLAsset(url: sourceURL)
@@ -35,6 +38,7 @@ public struct AVFoundationVideoExporter: VideoExporting {
       if !succeeded { try? FileManager.default.removeItem(at: destinationURL) }
     }
 
+    var reducingFrameRate = false
     var step = VideoExportStep.videoTracks
     do {
       try Task.checkCancellation()
@@ -44,10 +48,14 @@ public struct AVFoundationVideoExporter: VideoExporting {
       guard let videoTrack = try await AVAssetMainVideoTrack.select(from: videoTracks) else {
         throw VideoUploadError.exportFailed("No enabled video track")
       }
+      if let low {
+        reducingFrameRate = try await low.requiresFrameConversion(
+          source: videoTrack.load(.nominalFrameRate))
+      }
       step = .audioTracks
       let audioTrack = try await asset.loadTracks(withMediaType: .audio).first
       step = .strategy
-      let decision = try await Self.exportDecision(videoTrack: videoTrack, audioTrack: audioTrack)
+      let decision = try await exportDecision(videoTrack: videoTrack, audioTrack: audioTrack)
 
       try await VideoExportStrategy.run(initialDecision: decision) { attempt in
         try Task.checkCancellation()
@@ -68,13 +76,24 @@ public struct AVFoundationVideoExporter: VideoExporting {
         let coordinator = AssetWriterCoordinator(reader: reader, writer: writer, streams: streams)
         try await coordinator.run()
       }
+      try await validateLowCadence(at: destinationURL, source: videoTrack)
       succeeded = true
-    } catch is CancellationError {
-      throw CancellationError()
     } catch {
-      if Task.isCancelled { throw CancellationError() }
-      throw error as? VideoExportFailure ?? VideoExportFailure(step: step, cause: error)
+      throw exportError(error, reducingFrameRate: reducingFrameRate, step: step)
     }
+  }
+
+  private func exportError(_ error: any Error, reducingFrameRate: Bool, step: VideoExportStep)
+    -> any Error
+  {
+    if Task.isCancelled || error is CancellationError { return CancellationError() }
+    if error is LowVideoExportError { return error }
+    if reducingFrameRate, let failure = error as? VideoExportFailure,
+      [.videoReader, .startReader, .finishReader].contains(failure.step)
+    {
+      return LowVideoExportError.frameRateUnavailable
+    }
+    return error as? VideoExportFailure ?? VideoExportFailure(step: step, cause: error)
   }
 
   func makeVideoStream(
@@ -89,14 +108,17 @@ public struct AVFoundationVideoExporter: VideoExporting {
       naturalSize: naturalSize,
       preferredTransform: preferredTransform
     )
-    let bitRate = Self.outputVideoBitRate(sourceBitRate: estimatedDataRate)
+    let bitRate =
+      low?.videoRate(source: estimatedDataRate)
+      ?? Self.outputVideoBitRate(sourceBitRate: estimatedDataRate)
 
     let convertsToSDR = try await Self.requiresSDRConversion(track)
     var readerSettings: [String: Any] = [
       kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     ]
     if convertsToSDR { readerSettings[AVVideoColorPropertiesKey] = Self.sdrColorProperties }
-    let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: readerSettings)
+    let readerOutput = try await videoReader(
+      track: track, settings: readerSettings, size: naturalSize)
     readerOutput.alwaysCopiesSampleData = false
     guard reader.canAdd(readerOutput) else {
       throw VideoExportFailure.rejected(
@@ -112,7 +134,7 @@ public struct AVFoundationVideoExporter: VideoExporting {
         AVVideoAverageBitRateKey: bitRate,
         AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
         kVTCompressionPropertyKey_DataRateLimits as String: [
-          Self.peakVideoBitRate / 8, 1,
+          (low == nil ? Self.peakVideoBitRate : 1_500_000) / 8, 1,
         ],
       ],
     ]
@@ -135,10 +157,9 @@ public struct AVFoundationVideoExporter: VideoExporting {
     writer: AVAssetWriter
   ) async throws -> AssetWriterStream {
     let audio = try await Self.audioEncoding(for: track)
-    let readerOutput = AVAssetReaderTrackOutput(
-      track: track,
-      outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM]
-    )
+    var pcm: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM]
+    if let low { pcm[AVNumberOfChannelsKey] = low.audioChannels }
+    let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: pcm)
     readerOutput.alwaysCopiesSampleData = false
     guard reader.canAdd(readerOutput) else {
       throw VideoExportFailure.rejected(
@@ -147,15 +168,14 @@ public struct AVFoundationVideoExporter: VideoExporting {
     }
     reader.add(readerOutput)
 
-    let writerInput = AVAssetWriterInput(
-      mediaType: .audio,
-      outputSettings: [
-        AVFormatIDKey: kAudioFormatMPEG4AAC,
-        AVEncoderBitRateKey: VideoAudioEncoding.bitRate,
-        AVSampleRateKey: VideoAudioEncoding.outputRateHz,
-        AVNumberOfChannelsKey: audio.channels,
-      ]
-    )
+    var settings: [String: Any] = [
+      AVFormatIDKey: kAudioFormatMPEG4AAC,
+      AVEncoderBitRateKey: low?.audioRate ?? VideoAudioEncoding.bitRate,
+      AVSampleRateKey: VideoAudioEncoding.outputRateHz,
+      AVNumberOfChannelsKey: low?.audioChannels ?? audio.channels,
+    ]
+    if low != nil { settings[AVEncoderBitRateStrategyKey] = AVAudioBitRateStrategy_Constant }
+    let writerInput = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
     writerInput.expectsMediaDataInRealTime = false
     guard writer.canAdd(writerInput) else {
       throw VideoExportFailure.rejected(

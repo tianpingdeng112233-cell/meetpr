@@ -25,9 +25,7 @@ public actor InMemoryVideoAttachmentRepository: VideoAttachmentRepository {
     guard var attachment = storage[recordID],
       attachment.uploadGeneration == expectedUploadGeneration
     else { return nil }
-    attachment.uploadedParts.removeAll { $0.partNumber == part.partNumber }
-    attachment.uploadedParts.append(part)
-    attachment.uploadedParts.sort { $0.partNumber < $1.partNumber }
+    attachment.confirmUploadedPart(part)
     storage[recordID] = attachment
     return attachment
   }

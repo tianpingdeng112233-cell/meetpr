@@ -6,23 +6,27 @@ import Testing
 
 @Suite("Video delivery failure presentation")
 struct VideoDeliveryPresentationTests {
-  @Test("first failure stays visible through backoff and retry until delivery")
-  func firstFailureIsVisibleUntilDelivered() {
+  @Test("only actionable failures are visible")
+  func waitingForNetworkCountsAsUploading() {
     let date = Date(timeIntervalSince1970: 1_794_000_000)
     var video = VideoAttachment(
       id: UUID(), setLogID: UUID(), studentID: UUID(), status: .pending,
       contentType: "video/mp4", durationSeconds: 30, sizeBytes: 100, recordedAt: date)
     #expect(!VideoDeliveryPresentation.hasFailure(video))
     video.firstUploadFailureAt = date
-    #expect(VideoDeliveryPresentation.hasFailure(video))
+    #expect(!VideoDeliveryPresentation.hasFailure(video))
     video.status = .uploading
-    #expect(VideoDeliveryPresentation.hasFailure(video))
+    #expect(!VideoDeliveryPresentation.hasFailure(video))
+    #expect(
+      VideoCompletionPresentation(
+        attachments: [video], trainingDate: date, allSetsDone: true, waiting: true
+      ).uploading == 1)
     video.status = .uploaded
     #expect(!VideoDeliveryPresentation.hasFailure(video))
     video.status = .pending
     video.firstUploadFailureAt = nil
     video.pendingDraftID = UUID()
-    #expect(VideoDeliveryPresentation.hasFailure(video))
+    #expect(!VideoDeliveryPresentation.hasFailure(video))
   }
   @Test @MainActor func dayAndExerciseFailuresShareTheSameProjection() throws {
     let day = try #require(StudentDemoSeed.makePlanView().days.first)
@@ -40,13 +44,13 @@ struct VideoDeliveryPresentationTests {
       pendingSetSlot: drafts[1].pendingVideoSlot)
     let projection = VideoDeliveryPresentation(
       drafts: drafts, trainingDate: day.scheduledDate, attachments: [failed, pending])
-    #expect(projection.failureCount == 2)
-    #expect(projection.failedDraftIDs == [drafts[0].id, drafts[1].id])
+    #expect(projection.failureCount == 1)
+    #expect(projection.failedDraftIDs == [drafts[1].id])
     let presentation = TodayWorkoutPresentation(
       day: day, drafts: drafts, references: [:], started: true)
     let completed = CompletedDayPresentation(
       presentation: presentation, addedDrafts: [], unit: .kg, local: [failed, pending])
-    #expect(completed.exercises[0].rows[0].videoFailed)
+    #expect(!completed.exercises[0].rows[0].videoFailed)
     #expect(completed.exercises[0].rows[1].videoFailed)
     #expect(!completed.exercises[0].rows[2].videoFailed)
   }

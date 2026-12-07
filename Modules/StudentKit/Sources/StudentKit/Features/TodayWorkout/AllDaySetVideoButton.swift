@@ -52,46 +52,34 @@ struct AllDaySetVideoButton: View {
     return nil
   }
 
-  private var observedTransfer: VideoAttachment? {
-    guard let live = rowState?.attachment, live.status == .uploading,
-      live.uploadGeneration != nil, live.remoteAttachmentID != nil
-    else { return nil }
-    return live
-  }
-
-  private var fillFraction: Double? {
-    guard status == .uploading || status == .pending else { return nil }
-    if attachment?.status == .uploaded { return 1 }
-    if let rowState { return rowState.progress }
-    let partSize =
-      uploads?.manager.configuration.partSizeBytes
+  private var accessibilityProgress: String {
+    guard status == .uploading || status == .pending else { return "" }
+    let size =
+      attachment?.transfer.sessionPartSize ?? uploads?.manager.configuration.partSizeBytes
       ?? VideoUploadConfiguration.default.partSizeBytes
-    return attachment?.uploadFraction(partSize: partSize) ?? 0
+    let fraction = rowState?.progress ?? attachment?.uploadFraction(partSize: size) ?? 0
+    return fraction.formatted(.percent.precision(.fractionLength(0)))
   }
 
   var body: some View {
     if editable || status != nil {
       Button(action: openVideo) {
-        Image(systemName: status == .uploaded ? "video.fill" : "video")
-          .foregroundStyle(color)
-          .overlay {
-            if let fillFraction {
-              Image(systemName: "video.fill")
-                .foregroundStyle(color)
-                .mask { Rectangle().scaleEffect(y: fillFraction, anchor: .bottom) }
-            }
-          }
-          .font(.MeetPR.system(size: MeetPRFontMetrics.size16))
-          .frame(width: 40, height: MeetPRSpacing.minimumHitTarget)
+        Image(
+          systemName: status == .failed
+            ? "exclamationmark.triangle.fill" : (status == nil ? "video" : "video.fill")
+        )
+        .foregroundStyle(color)
+        .font(.MeetPR.system(size: MeetPRFontMetrics.size16))
+        .frame(width: 40, height: MeetPRSpacing.minimumHitTarget)
       }
       .buttonStyle(.plain)
       .disabled(!editable && video == nil && status != .failed)
       .accessibilityLabel(accessibilityLabel)
-      .accessibilityValue(
-        Text(verbatim: fillFraction?.formatted(.percent.precision(.fractionLength(0))) ?? "")
-      )
-      .task(id: observedTransfer?.remoteAttachmentID) {
-        if let observedTransfer { await uploads?.observeTransfer(of: observedTransfer) }
+      .accessibilityValue(Text(verbatim: accessibilityProgress))
+      .task(id: rowState?.attachment.remoteAttachmentID) {
+        if let current = rowState?.attachment, current.status == .uploading {
+          await uploads?.observeTransfer(of: current)
+        }
       }
       .accessibilityIdentifier("allDay.camera.\(draft.id)")
     }
@@ -100,8 +88,8 @@ struct AllDaySetVideoButton: View {
   private var color: Color {
     switch status {
     case .uploaded: Color.MeetPR.success
-    case .pending, .uploading: Color.MeetPR.gold500
-    case .failed: Color.MeetPR.danger
+    case .pending, .uploading: Color.MeetPR.textMuted
+    case .failed: Color.MeetPR.failure
     case nil: Color.MeetPR.textSecondary
     }
   }

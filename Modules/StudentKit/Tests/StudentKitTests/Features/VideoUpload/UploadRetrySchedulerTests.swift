@@ -49,39 +49,12 @@ private let retryEpoch = Date(timeIntervalSince1970: 1_780_000_000)
   )
 }
 
-@Test func retrySchedulerEndsAfterFiveRetriesOrThirtyMinutes() {
+@Test func retrySchedulerKeepsRetryingAtTheLastDelayAfterThirtyFiveMinutes() {
   let scheduler = UploadRetryScheduler()
   #expect(
     scheduler.decision(
-      failure: .transient,
-      retryCount: 6,
-      firstFailureAt: retryEpoch,
-      now: retryEpoch,
-      networkState: .available
-    ) == .terminalFailure
-  )
-  #expect(
-    scheduler.decision(
-      failure: .transient,
-      retryCount: 2,
-      firstFailureAt: retryEpoch,
-      now: retryEpoch.addingTimeInterval(30 * 60),
-      networkState: .available
-    ) == .terminalFailure
-  )
-}
-
-@Test func retrySchedulerPreservesRemainingWindowAcrossRestart() {
-  let scheduler = UploadRetryScheduler()
-  #expect(
-    scheduler.decision(
-      failure: .transient,
-      retryCount: 4,
-      firstFailureAt: retryEpoch,
-      now: retryEpoch.addingTimeInterval(29 * 60),
-      networkState: .unavailable
-    ) == .retryAfter(60)
-  )
+      failure: .transient, retryCount: 8, firstFailureAt: retryEpoch,
+      now: retryEpoch.addingTimeInterval(35 * 60), networkState: .available) == .retryAfter(900))
 }
 
 @Test func uploadFailureClassificationIsConservativeAndTreatsOSS403AsTransient() {
@@ -93,4 +66,11 @@ private let retryEpoch = Date(timeIntervalSince1970: 1_780_000_000)
     VideoUploadManager.failureKind(for: APIError.httpStatus(422, Data())) == .deterministic
   )
   #expect(VideoUploadManager.failureKind(for: MockServiceError.partFailed) == .transient)
+}
+
+@Test(arguments: [408, 429, 503])
+func networkResponsesWaitForConnectivity(_ status: Int) {
+  #expect(
+    VideoUploadManager.failureKind(for: VideoPartUploadFailure.httpStatus(status)) == .transient)
+  #expect(VideoUploadManager.failureKind(for: APIError.httpStatus(status, Data())) == .transient)
 }

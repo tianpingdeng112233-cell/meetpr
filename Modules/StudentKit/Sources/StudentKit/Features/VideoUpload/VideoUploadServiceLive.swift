@@ -8,7 +8,9 @@ protocol VideoUploadByteReporting: Sendable {
 /// Production `VideoUploadService`: backend `/uploads/*` via `APIClient` and
 /// part PUTs straight to OSS via `OSSPartUploader` (presigned URLs live on
 /// the OSS domain, outside the API base URL).
-public struct BackendVideoUploadService: VideoUploadService, VideoUploadByteReporting {
+public struct BackendVideoUploadService: VideoUploadService, VideoUploadByteReporting,
+  UploadRecoveryWaking, DeferredVideoPartScheduling
+{
   private let api: APIClient
   private let session: any SessionStateReader
   private let partUploader: BackgroundVideoPartUploader
@@ -26,6 +28,15 @@ public struct BackendVideoUploadService: VideoUploadService, VideoUploadByteRepo
     self.partUploader = BackgroundVideoPartUploader()
   }
 
+  func requestWake(studentID: UUID, after seconds: TimeInterval) async {
+    await partUploader.scheduleWake(
+      studentID: studentID, url: api.baseURL.appending(path: "health"), after: seconds)
+  }
+
+  func isCurrentStudent(_ id: UUID) async -> Bool {
+    (try? await session.currentUser().id) == id
+  }
+
   public func initiate(
     _ request: InitiateUploadRequestDTO
   ) async throws -> InitiateUploadResponseDTO {
@@ -38,6 +49,16 @@ public struct BackendVideoUploadService: VideoUploadService, VideoUploadByteRepo
     identifier: VideoUploadPartIdentifier
   ) async throws -> String {
     try await partUploader.upload(to: url, from: fileURL, identifier: identifier)
+  }
+
+  func scheduleDeferredPart(
+    to url: URL, from file: URL, identifier: VideoUploadPartIdentifier, notBefore: Date
+  ) throws {
+    try partUploader.schedule(to: url, from: file, identifier: identifier, notBefore: notBefore)
+  }
+
+  func cancelDeferredPart(recordID: UUID, generation: Int) async {
+    await partUploader.cancelDeferredPart(recordID: recordID, generation: generation)
   }
 
   public func schedulePart(
