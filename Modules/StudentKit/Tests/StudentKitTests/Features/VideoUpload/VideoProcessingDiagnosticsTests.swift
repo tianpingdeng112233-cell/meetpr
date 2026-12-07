@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 
@@ -68,6 +69,17 @@ func videoProcessingDiagnosticsIgnoreCancellation() async throws {
   diagnostics.report(
     .trimExport, error: NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled))
   diagnostics.report(.picker, code: .noTransferable, isActive: false)
+  let cancelled = NSError(
+    domain: AVFoundationErrorDomain, code: AVError.operationCancelled.rawValue)
+  diagnostics.report(.export, error: VideoExportFailure(step: .startReader, cause: cancelled))
+  diagnostics.report(
+    .export,
+    error: VideoExportFailure(
+      step: .finishWriter,
+      cause:
+        NSError(
+          domain: AVFoundationErrorDomain, code: -11800, userInfo: [NSUnderlyingErrorKey: cancelled]
+        )))
   let task = Task {
     withUnsafeCurrentTask { $0?.cancel() }
     diagnostics.report(.export, error: VideoUploadError.exportFailed("late"))
@@ -136,6 +148,113 @@ func videoProcessingDiagnosticsCodeLength(
     ])
   let event = try await recordedVideoDiagnostic(error, stage: stage)
   #expect(event.props["code"] == .enumCase(expectedCode))
+}
+
+@Test("An unreadable movie records the failed track operation and AVFoundation code")
+func exportTrackFailureDiagnostic() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let source = directory.appending(path: "private-secret.mov")
+  try Data("invalid movie".utf8).write(to: source)
+  let asset = AVURLAsset(url: source)
+  let expected: NSError
+  do {
+    _ = try await asset.loadTracks(withMediaType: .video)
+    Issue.record("Corrupt movie unexpectedly loaded")
+    return
+  } catch { expected = error as NSError }
+  #expect(expected.domain == AVFoundationErrorDomain)
+
+  let exporter: any VideoExporting = AVFoundationVideoExporter()
+  let output = directory.appending(path: "output.mp4")
+  do {
+    try await exporter.exportForUpload(from: source, to: output)
+    Issue.record("Corrupt movie unexpectedly exported")
+  } catch {
+    let event = try await recordedVideoDiagnostic(error, stage: .export)
+    guard case .enumCase(let code) = event.props["code"] else {
+      Issue.record("Missing export diagnostic")
+      return
+    }
+    #expect(
+      code.split(separator: ".").prefix(4).joined(separator: ".")
+        == "video.export.video_tracks.AV_\(expected.code)")
+    print("Corrupt movie diagnostic: \(code)")
+  }
+  #expect(!FileManager.default.fileExists(atPath: output.path))
+}
+
+@Test("Writer diagnostics keep the step and the signed native cause within the server limit")
+func exportWriterFailureDiagnostics() async throws {
+  let native = NSError(
+    domain: AVFoundationErrorDomain, code: -11800,
+    userInfo: [
+      NSLocalizedDescriptionKey: "private-secret.mov",
+      NSUnderlyingErrorKey: NSError(domain: "CoreMediaErrorDomain", code: -12909),
+    ])
+  let failure = VideoExportFailure(step: .appendVideo, cause: native)
+  let event = try await recordedVideoDiagnostic(failure, stage: .export)
+  #expect(event.props["code"] == .enumCase("video.export.append_video.AV_-11800.COREMEDIA_-12909"))
+
+  let long = VideoExportFailure(
+    step: .finishWriter,
+    cause: NSError(
+      domain: "NSItemProviderErrorDomain", code: Int.min,
+      userInfo: [NSUnderlyingErrorKey: native]))
+  let bounded = try await recordedVideoDiagnostic(long, stage: .export)
+  #expect(bounded.props["code"] == .enumCase("video.export.finish_writer.ITEMPROVIDER_\(Int.min)"))
+
+  let guardFailure = VideoExportFailure(
+    step: .selectTrack, cause: VideoUploadError.exportFailed("secret"))
+  let stepOnly = try await recordedVideoDiagnostic(guardFailure, stage: .export)
+  #expect(stepOnly.props["code"] == .enumCase("video.export.select_track"))
+}
+
+@Test("Reader and writer guard rejections keep distinct steps without a native error")
+func exportGuardFailureDiagnostics() async throws {
+  for step in [
+    VideoExportStep.videoReader, .videoWriter, .audioReader, .audioWriter,
+    .dimensions, .transform, .audioFormat, .audioLayout,
+  ] {
+    let failure = VideoExportFailure.rejected(step, "private-secret.mov")
+    let event = try await recordedVideoDiagnostic(failure, stage: .export)
+    #expect(event.props["code"] == .enumCase("video.export.\(step.rawValue)"))
+    #expect(failure.uploadError == .exportFailed("private-secret.mov"))
+  }
+}
+
+@Test(
+  "The upload manager automatically reports one failed track selection after duration validation")
+func uploadManagerRecordsExportFailure() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let source = directory.appending(path: "private-secret.caf")
+  let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1))
+  do {
+    let audio = try AVAudioFile(forWriting: source, settings: format.settings)
+    let silence = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 800))
+    silence.frameLength = 800
+    try audio.write(from: silence)
+  }
+  let queue = EventQueueStore(directory: directory.appending(path: "events"))
+  let core = AnalyticsCore(queue: queue, installCrashCapture: { _, _ in nil })
+  let analytics = Analytics(makeCore: { core })
+  analytics.configure(
+    baseURL: URL(fileURLWithPath: "/"), transport: { _, _ in throw CancellationError() },
+    accessTokenProvider: { nil }, privacyNoticeConfirmed: false)
+  let repository = InMemoryVideoAttachmentRepository()
+  let manager = VideoUploadManager(
+    service: MockVideoUploadService(), exporter: AVFoundationVideoExporter(),
+    repository: repository,
+    filesDirectory: directory.appending(path: "files"), analytics: analytics)
+  let record = try await manager.enqueue(sourceURL: source, setLogID: UUID(), studentID: UUID())
+  _ = try await waitForStatus(repository, id: record.id, oneOf: [.failed])
+  try await waitUntil { await queue.count() > 0 }
+  let events = await queue.events()
+  try expectPrivateVideoPayloads(events)
+  #expect(events.map { $0.props["code"] } == [.enumCase("video.export.select_track")])
 }
 
 private func recordedVideoDiagnostic(

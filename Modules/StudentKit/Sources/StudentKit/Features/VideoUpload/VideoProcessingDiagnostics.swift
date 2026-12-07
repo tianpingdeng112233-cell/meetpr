@@ -25,11 +25,21 @@ struct VideoProcessingDiagnostics: Sendable {
     enqueue(stage, code: code.rawValue)
   }
 
-  func report(_ stage: VideoProcessingStage, error: Error, isActive: Bool = true) {
+  func report(
+    _ stage: VideoProcessingStage, error: Error, isActive: Bool = true
+  ) {
+    let failure = error as? VideoExportFailure
+    let error = failure?.cause ?? error
+    let prefix = failure.map { $0.step.rawValue + "." } ?? ""
     guard isActive, !Task.isCancelled, !Self.isCancellation(error) else { return }
+    let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError
+    if failure != nil, let underlying, Self.isCancellation(underlying) { return }
     var code: String
     if error is AlbumVideoImportError {
       code = "ERR_INCOMPLETE_VIDEO"
+    } else if let failure, error is VideoUploadError {
+      enqueue(stage, code: failure.step.rawValue)
+      return
     } else if case VideoUploadError.exportFailed = error {
       code = "EXPORT_FAILED"
     } else if case VideoUploadError.durationExceedsLimit = error {
@@ -37,14 +47,14 @@ struct VideoProcessingDiagnostics: Sendable {
     } else {
       let native = error as NSError
       code = Self.symbolicCode(native)
-      if let underlying = native.userInfo[NSUnderlyingErrorKey] as? NSError {
+      if let underlying {
         let combined = "\(code).\(Self.symbolicCode(underlying))"
-        if "video.\(stage.rawValue).\(combined)".count <= 64 {
+        if "video.\(stage.rawValue).\(prefix)\(combined)".count <= 64 {
           code = combined
         }
       }
     }
-    enqueue(stage, code: code)
+    enqueue(stage, code: prefix + code)
   }
 
   static func isCancellation(_ error: Error) -> Bool {
@@ -62,6 +72,7 @@ struct VideoProcessingDiagnostics: Sendable {
     case NSURLErrorDomain: domain = "URL"
     case "AVFoundationErrorDomain": domain = "AV"
     case NSOSStatusErrorDomain: domain = "OSSTATUS"
+    case "CoreMediaErrorDomain": domain = "COREMEDIA"
     case "CoreTransferable.TransferableSupportError": domain = "TRANSFER"
     case "PHPhotosErrorDomain": domain = "PHOTOS"
     case "NSItemProviderErrorDomain": domain = "ITEMPROVIDER"

@@ -42,33 +42,41 @@ extension AVFoundationVideoExporter {
     reader: AVAssetReader,
     writer: AVAssetWriter
   ) async throws -> [AssetWriterStream] {
-    let videoStream: AssetWriterStream
-    switch decision {
-    case .passthrough:
-      videoStream = try await makePassthroughStream(
-        track: videoTrack,
-        mediaType: .video,
-        reader: reader,
-        writer: writer
-      )
-    case .transcode:
-      videoStream = try await makeVideoStream(track: videoTrack, reader: reader, writer: writer)
-    }
-    guard let audioTrack else { return [videoStream] }
+    var step = VideoExportStep.videoSetup
+    do {
+      let videoStream: AssetWriterStream
+      switch decision {
+      case .passthrough:
+        videoStream = try await makePassthroughStream(
+          track: videoTrack,
+          mediaType: .video,
+          reader: reader,
+          writer: writer
+        )
+      case .transcode:
+        videoStream = try await makeVideoStream(track: videoTrack, reader: reader, writer: writer)
+      }
+      guard let audioTrack else { return [videoStream] }
 
-    let audioStream: AssetWriterStream
-    switch decision {
-    case .passthrough:
-      audioStream = try await makePassthroughStream(
-        track: audioTrack,
-        mediaType: .audio,
-        reader: reader,
-        writer: writer
-      )
-    case .transcode:
-      audioStream = try await makeAudioStream(track: audioTrack, reader: reader, writer: writer)
+      step = .audioSetup
+      let audioStream: AssetWriterStream
+      switch decision {
+      case .passthrough:
+        audioStream = try await makePassthroughStream(
+          track: audioTrack,
+          mediaType: .audio,
+          reader: reader,
+          writer: writer
+        )
+      case .transcode:
+        audioStream = try await makeAudioStream(track: audioTrack, reader: reader, writer: writer)
+      }
+      return [videoStream, audioStream]
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      throw error as? VideoExportFailure ?? VideoExportFailure(step: step, cause: error)
     }
-    return [videoStream, audioStream]
   }
 
   private static func codecFourCCs(for track: AVAssetTrack) async throws -> [UInt32] {
@@ -87,7 +95,9 @@ extension AVFoundationVideoExporter {
     let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
     readerOutput.alwaysCopiesSampleData = false
     guard reader.canAdd(readerOutput) else {
-      throw VideoUploadError.exportFailed("Unable to add the passthrough reader output")
+      throw VideoExportFailure.rejected(
+        mediaType == .audio ? .audioReader : .videoReader,
+        "Unable to add the passthrough reader output", underlying: reader.error)
     }
     reader.add(readerOutput)
 
@@ -101,7 +111,9 @@ extension AVFoundationVideoExporter {
       writerInput.transform = try await track.load(.preferredTransform)
     }
     guard writer.canAdd(writerInput) else {
-      throw VideoUploadError.exportFailed("Unable to add the passthrough writer input")
+      throw VideoExportFailure.rejected(
+        mediaType == .audio ? .audioWriter : .videoWriter,
+        "Unable to add the passthrough writer input", underlying: writer.error)
     }
     writer.add(writerInput)
 

@@ -31,21 +31,28 @@ extension VideoUploadManager {
     _ record: VideoAttachment,
     from sourceURL: URL
   ) async throws -> VideoAttachment {
-    try FileManager.default.createDirectory(at: filesDirectory, withIntermediateDirectories: true)
+    do {
+      try FileManager.default.createDirectory(at: filesDirectory, withIntermediateDirectories: true)
+    } catch {
+      exportDiagnostics.report(
+        .export, error: VideoExportFailure(step: .directory, cause: error))
+      throw error
+    }
     let destination = fileURL(for: record)
     let duration: Double
     do {
       duration = try await exporter.durationSeconds(of: sourceURL)
     } catch {
-      VideoProcessingDiagnostics().report(.export, error: error)
+      exportDiagnostics.report(
+        .export, error: VideoExportFailure(step: .duration, cause: error))
       throw error
     }
     do {
-      try await exporter.export(from: sourceURL, to: destination)
+      try await exporter.exportForUpload(from: sourceURL, to: destination)
     } catch {
-      VideoProcessingDiagnostics().report(.export, error: error)
+      exportDiagnostics.report(.export, error: error)
       try? FileManager.default.removeItem(at: destination)
-      throw error
+      throw (error as? VideoExportFailure)?.uploadError ?? error
     }
 
     try Task.checkCancellation()
@@ -55,7 +62,13 @@ extension VideoUploadManager {
     }
     var exported = record
     exported.durationSeconds = duration
-    exported.sizeBytes = try Self.fileSize(at: destination)
+    do {
+      exported.sizeBytes = try Self.fileSize(at: destination)
+    } catch {
+      exportDiagnostics.report(
+        .export, error: VideoExportFailure(step: .outputSize, cause: error))
+      throw error
+    }
     try await repository.save(exported)
     broadcast(.updated(exported, progress: nil))
     return exported

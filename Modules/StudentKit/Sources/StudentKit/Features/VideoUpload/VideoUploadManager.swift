@@ -1,3 +1,4 @@
+import Analytics
 import CoreModels
 import Foundation
 import Networking
@@ -9,6 +10,7 @@ public actor VideoUploadManager {
   // Internal (not private): the upload pipeline lives in
   // VideoUploadManager+Pipeline.swift and needs these.
   let service: any VideoUploadService
+  let exportDiagnostics: VideoProcessingDiagnostics
   let exporter: any VideoExporting
   let repository: any VideoAttachmentRepository
   nonisolated let configuration: VideoUploadConfiguration
@@ -70,9 +72,11 @@ public actor VideoUploadManager {
     removeLocalFile: @escaping @Sendable (URL) throws -> Void = {
       try FileManager.default.removeItem(at: $0)
     },
-    enableNetworkMonitoring: Bool = false
+    enableNetworkMonitoring: Bool = false,
+    analytics: Analytics = .shared
   ) {
     self.service = service
+    self.exportDiagnostics = VideoProcessingDiagnostics(analytics: analytics)
     self.exporter = exporter
     self.repository = repository
     self.configuration = configuration
