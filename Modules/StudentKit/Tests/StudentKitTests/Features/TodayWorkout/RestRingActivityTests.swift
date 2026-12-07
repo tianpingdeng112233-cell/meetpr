@@ -42,7 +42,8 @@ import Testing
   #expect(session.presentation == nil)
   #expect(session.settings.needsFirstSettings)
   session.updatePresentationContext(isTrainable: true, hasOtherPresentation: false)
-  #expect(session.presentation == .settings)
+  #expect(session.presentation == .firstSettings)
+  session.firstSettingsDidAppear()
   session.dismiss()
   #expect(!session.settings.needsFirstSettings)
   session.updatePresentationContext(isTrainable: true, hasOtherPresentation: false)
@@ -53,14 +54,47 @@ import Testing
 @Test func restRingDefersUnfinishedSetupWhenTrainingLosesPresentationPriority() {
   let session = RestRingSession(controller: RingActivitySpy())
   session.updatePresentationContext(isTrainable: true, hasOtherPresentation: false)
-  #expect(session.presentation == .settings)
+  #expect(session.presentation == .firstSettings)
   session.updatePresentationContext(isTrainable: true, hasOtherPresentation: true)
   #expect(session.presentation == nil)
   #expect(session.settings.needsFirstSettings)
   session.updatePresentationContext(isTrainable: false, hasOtherPresentation: false)
   #expect(session.presentation == nil)
   session.updatePresentationContext(isTrainable: true, hasOtherPresentation: false)
-  #expect(session.presentation == .settings)
+  #expect(session.presentation == .firstSettings)
+}
+
+@MainActor
+@Test func restRingIntroductionDoesNotRepeatAfterLeavingWithoutUsingTheRing() throws {
+  let suite = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let store = UserDefaultsRestTimerSettingsStore(defaults: defaults)
+  let student = UUID()
+  func visit(_ id: UUID) -> RestRingSession {
+    let session = RestRingSession(controller: RingActivitySpy())
+    session.configure(student: id, settings: store.ringSettings(for: id)) {
+      store.saveRingSettings($0, for: id)
+    }
+    session.updatePresentationContext(isTrainable: true, hasOtherPresentation: false)
+    return session
+  }
+  let first = visit(student)
+  #expect(first.presentation == .firstSettings)
+  first.firstSettingsDidAppear()
+  let interrupted = visit(student)
+  #expect(interrupted.presentation == nil)
+  #expect(interrupted.showsHint)
+  interrupted.hintDidAppear()
+  #expect(interrupted.showsHint)
+  let reopened = visit(student)
+  #expect(reopened.presentation == nil)
+  #expect(!reopened.showsHint)
+  interrupted.hintDidDisappear()
+  #expect(!interrupted.showsHint)
+  reopened.openSettings()
+  #expect(reopened.presentation == .settings)
+  #expect(visit(UUID()).presentation == .firstSettings)
 }
 
 @MainActor
