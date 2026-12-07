@@ -4,7 +4,7 @@ import Testing
 
 @testable import StudentKit
 
-@Test func manualRetryBypassesBackoffWithoutHidingFailure() async throws {
+@Test func manualRetryResumesWithNeutralPresentation() async throws {
   let harness = VideoUploadHarness()
   let date = Date()
   let record = VideoAttachment(
@@ -16,7 +16,7 @@ import Testing
   await harness.service.setPartDelay(.milliseconds(100))
   await harness.manager.retry(attachmentID: record.id)
   let retrying = try #require(await harness.manager.attachments(studentID: record.studentID).first)
-  #expect(VideoDeliveryPresentation.hasFailure(retrying))
+  #expect(!VideoDeliveryPresentation.hasFailure(retrying))
   let delivered = try await waitForStatus(harness.repository, id: record.id, oneOf: [.uploaded])
   #expect(delivered.setLogID == record.setLogID)
   #expect(!VideoDeliveryPresentation.hasFailure(delivered))
@@ -63,7 +63,7 @@ import Testing
   #expect(delivered.pendingDraftID == nil)
 }
 
-@Test @MainActor func videoRetryWakesPendingSetWithoutWaitingForBackoff() async throws {
+@Test @MainActor func networkRestorationWakesPendingSetWithoutManualRetry() async throws {
   let harness = VideoUploadHarness()
   let clock = SetSyncTestClock()
   let student = StudentDemoSeed.studentID
@@ -99,7 +99,8 @@ import Testing
   await clock.waitUntilSleeping()
   #expect(attempts == 1)
 
-  await videos.retryFailures(studentID: student, workout: workout, trainingDate: day.scheduledDate)
+  #expect(!VideoDeliveryPresentation.hasFailure(pending))
+  queue.networkRestored()
 
   try await waitForSetSync {
     queue.pendingCount == 0 && workout.currentDrafts?.first?.loggedSetID != nil
@@ -109,4 +110,19 @@ import Testing
   #expect(delivered.pendingDraftID == nil)
   #expect(delivered.setLogID == workout.currentDrafts?.first?.loggedSetID)
   #expect(videos.lastErrorMessage == nil)
+}
+
+@Test func manualRetryOfFivePartRecordingKeepsSessionAndFirstTwoETags() async throws {
+  let harness = VideoUploadHarness(exporter: MockVideoExporter(exportedBytes: 5 * 1024))
+  await harness.service.setDeterministicFailures([3: 1])
+  let created = try await harness.manager.enqueue(
+    sourceURL: harness.sourceURL, setLogID: UUID(), studentID: UUID())
+  let failed = try await waitForStatus(harness.repository, id: created.id, oneOf: [.failed])
+  #expect(failed.uploadedParts.map(\.partNumber) == [1, 2])
+  try await waitUntil { await harness.manager.activeUploads[created.id] == nil }
+  await harness.manager.retry(attachmentID: created.id)
+  let delivered = try await waitForStatus(harness.repository, id: created.id, oneOf: [.uploaded])
+  #expect(delivered.remoteAttachmentID == failed.remoteAttachmentID)
+  #expect(await harness.service.calls.filter { $0.hasPrefix("initiate:") }.count == 1)
+  #expect(await harness.service.partAttempts == [1: 1, 2: 1, 3: 2, 4: 1, 5: 1])
 }

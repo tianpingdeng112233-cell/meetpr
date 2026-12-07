@@ -97,6 +97,15 @@ struct VideoProcessingDiagnostics: Sendable {
     return "\(domain)_\(error.code)"
   }
 
+  func upload(_ code: String) {
+    analytics.track(
+      .clientError,
+      props: [
+        "domain": .enumCase(ClientErrorDomain.network), "code": .enumCase(code),
+        "screen": .enumCase(AnalyticsScreen.todayWorkout),
+      ])
+  }
+
   private func enqueue(_ stage: VideoProcessingStage, code: String) {
     analytics.track(
       .clientError,

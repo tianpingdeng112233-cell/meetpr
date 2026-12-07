@@ -110,10 +110,12 @@ import Testing
       contentType: "video/mp4", durationSeconds: 1, sizeBytes: 1, localFileName: "wait.mp4",
       recordedAt: started, trainingDate: day.scheduledDate)
     try await repository.save(video)
+    try queue.completionGate.markTimeoutScheduled(dayID: day.id)
     let first = VideoCompletionCoordinator(queue: queue, plans: plans, videos: manager)
     await first.refresh()
     await first.refresh()
-    #expect(await notifier.timeouts == 1)
+    #expect(await notifier.cancellations == 1)
+    #expect(await notifier.failures == 0)
     #expect(queue.completionGate.pendingDays == [day.id])
     first.stop()
     let restored = try SetSyncQueue(studentID: student, storage: storage) {
@@ -121,7 +123,8 @@ import Testing
     }
     let second = VideoCompletionCoordinator(queue: restored, plans: plans, videos: manager)
     await second.refresh()
-    #expect(await notifier.timeouts == 1)
+    #expect(await notifier.cancellations == 1)
+    #expect(await notifier.failures == 0)
     video.status = .uploaded
     try await repository.save(video)
     await second.refresh()
@@ -133,13 +136,14 @@ import Testing
 }
 
 private actor CompletionNotificationSpy: UploadFailureNotifying {
-  var timeouts = 0
+  var cancellations = 0
+  var failures = 0
   var completions = 0
   func requestAuthorization() async {}
-  func notifyTerminalFailures(count: Int, destination: UploadFailureDestination) async {}
-  func scheduleCompletionTimeout(count: Int, deadline: Date, destination: UploadFailureDestination)
-    async
-  { timeouts += 1 }
+  func notifyTerminalFailures(count: Int, destination: UploadFailureDestination) async {
+    failures += count
+  }
+  func cancelCompletionTimeout(destination: UploadFailureDestination) async { cancellations += 1 }
   func notifyWorkoutCompleted(count: Int, destination: UploadFailureDestination) async {
     completions += 1
   }

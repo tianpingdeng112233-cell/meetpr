@@ -6,7 +6,12 @@ import UserNotifications
 /// Opt-in spec 101 evidence: production disk store, manager and retry scheduler;
 /// only the transport/playback server is replaced with the bundled demo clip.
 enum VideoDeliveryDemoScenario {
-  static var enabled: Bool { has("video") }
+  static var enabled: Bool {
+    #if DEBUG
+      if VideoUploadLegacyFixture.enabled { return true }
+    #endif
+    return has("video")
+  }
   static var missing: Bool { has("missing") }
 
   private static let sharedServices = makeServices()
@@ -22,23 +27,7 @@ enum VideoDeliveryDemoScenario {
         Task { _ = await VideoLibrarySaver.save(clip) }
       }
     #endif
-    let directory = URL.documentsDirectory.appending(
-      path: "spec101-video", directoryHint: .isDirectory)
-    let storeFile = directory.appending(path: "attachments.json")
-    if has("reset") { try? FileManager.default.removeItem(at: directory) }
-    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    if !FileManager.default.fileExists(atPath: storeFile.path) {
-      let records = seed(directory: directory)
-      let encoder = JSONEncoder()
-      encoder.dateEncodingStrategy = .iso8601
-      print(
-        "Spec101 seeded \(records.count) attachments; missing=\(missing)",
-        "notification=\(has("notification"))"
-      )
-      if let data = try? encoder.encode(records) {
-        try? data.write(to: storeFile, options: .atomic)
-      }
-    }
+    let directory = prepareStore()
     let api = APIClient(environment: ["MEETPR_API_BASE_URL": "https://spec101.invalid"]) { _ in
       guard let clip = Bundle.main.url(forResource: "coach-demo-video", withExtension: "mp4") else {
         return APIResponse(data: Data(), statusCode: 404)
@@ -58,6 +47,38 @@ enum VideoDeliveryDemoScenario {
         retryScheduler: UploadRetryScheduler(backoffSeconds: [900], timeBoxSeconds: 1_800),
         failureNotifier: UploadFailureNotifier()),
       replayRepository: CompletedVideoDemoRepository())
+  }
+
+  private static func prepareStore() -> URL {
+    var folder = "spec101-video"
+    #if DEBUG
+      if VideoUploadLegacyFixture.enabled { folder = "spec122-upgrade" }
+    #endif
+    let directory = URL.documentsDirectory.appending(
+      path: folder, directoryHint: .isDirectory)
+    let storeFile = directory.appending(path: "attachments.json")
+    if has("reset") { try? FileManager.default.removeItem(at: directory) }
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    if !FileManager.default.fileExists(atPath: storeFile.path) {
+      let records = seed(directory: directory)
+      let encoder = JSONEncoder()
+      encoder.dateEncodingStrategy = .iso8601
+      print(
+        "Spec101 seeded \(records.count) attachments; missing=\(missing)",
+        "notification=\(has("notification"))"
+      )
+      #if DEBUG
+        if VideoUploadLegacyFixture.enabled {
+          try? VideoUploadLegacyFixture.write(records, to: storeFile, directory: directory)
+        }
+      #endif
+      if !FileManager.default.fileExists(atPath: storeFile.path),
+        let data = try? encoder.encode(records)
+      {
+        try? data.write(to: storeFile, options: .atomic)
+      }
+    }
+    return directory
   }
 
   private static func seed(directory: URL) -> [VideoAttachment] {

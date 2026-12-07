@@ -2,15 +2,15 @@ import AVFoundation
 import CoreMedia
 
 extension AVFoundationVideoExporter {
-  static func exportDecision(
+  func exportDecision(
     videoTrack: AVAssetTrack,
     audioTrack: AVAssetTrack?
   ) async throws -> VideoExportDecision {
-    if try await requiresSDRConversion(videoTrack) { return .transcode }
+    if try await Self.requiresSDRConversion(videoTrack) { return .transcode }
     let naturalSize = try await videoTrack.load(.naturalSize)
     let transform = try await videoTrack.load(.preferredTransform)
     let videoProperties = VideoTrackExportProperties(
-      codecFourCCs: try await codecFourCCs(for: videoTrack),
+      codecFourCCs: try await Self.codecFourCCs(for: videoTrack),
       naturalSize: VideoDimensions(
         width: Double(naturalSize.width),
         height: Double(naturalSize.height)
@@ -26,11 +26,27 @@ extension AVFoundationVideoExporter {
     let audioProperties: AudioTrackExportProperties?
     if let audioTrack {
       audioProperties = AudioTrackExportProperties(
-        codecFourCCs: try await codecFourCCs(for: audioTrack),
+        codecFourCCs: try await Self.codecFourCCs(for: audioTrack),
         estimatedDataRate: Double(try await audioTrack.load(.estimatedDataRate))
       )
     } else {
       audioProperties = nil
+    }
+    if let low {
+      let rate = try await videoTrack.load(.nominalFrameRate)
+      guard rate > 0 else { throw LowVideoExportError.frameRateUnavailable }
+      if low.requiresFrameConversion(source: rate) || videoProperties.estimatedDataRate > 1_200_000
+      {
+        return .transcode
+      }
+      if let audioTrack, let audioProperties {
+        let formats = try await audioTrack.load(.formatDescriptions)
+        guard let format = formats.first,
+          let description = CMAudioFormatDescriptionGetStreamBasicDescription(format),
+          description.pointee.mChannelsPerFrame == 1,
+          audioProperties.estimatedDataRate <= Double(low.audioRate)
+        else { return .transcode }
+      }
     }
     return VideoPassthroughEligibility.decision(video: videoProperties, audio: audioProperties)
   }

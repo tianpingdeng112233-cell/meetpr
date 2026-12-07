@@ -33,11 +33,12 @@ import Testing
 @Test func setVideoUploadIndicatorStrokeColorsMatchDesignTokens() {
   #expect(SetVideoUploadIndicatorStyle.unattached.strokeColor == Color.MeetPR.textMuted)
   #expect(SetVideoUploadIndicatorStyle.attached.strokeColor == Color.MeetPR.textMuted)
-  #expect(SetVideoUploadIndicatorStyle.failed.strokeColor == Color.MeetPR.danger)
+  #expect(
+    SetVideoUploadIndicatorStyle.failed.strokeColor == Color.MeetPR.failure)
 }
 
 @Test func setVideoUploadIndicatorAccessibilityLabelsAreDistinct() {
   #expect(SetVideoUploadIndicatorStyle.unattached.accessibilityLabel == "未附视频")
   #expect(SetVideoUploadIndicatorStyle.attached.accessibilityLabel == "已附视频")
-  #expect(SetVideoUploadIndicatorStyle.failed.accessibilityLabel == "视频上传失败")
+  #expect(SetVideoUploadIndicatorStyle.failed.accessibilityLabel == "没传上")
 }

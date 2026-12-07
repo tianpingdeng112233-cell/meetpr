@@ -7,15 +7,21 @@ extension VideoUploadManager {
     else {
       return false
     }
-    return !FileManager.default.fileExists(atPath: fileURL(for: record).path)
+    return !hasTransferFile(record)
       && retainedSourceURL(recordID: attachmentID) == nil
   }
 
   /// Restores only missing media, preserving the durable identity and set binding.
   /// Copy first: picker/import failures must never remove the recovery record.
   func replaceMissingSource(attachmentID: UUID, sourceURL: URL) async throws {
+    try await serializePendingSetMutation {
+      try await self.performReplaceMissingSource(attachmentID: attachmentID, sourceURL: sourceURL)
+    }
+  }
+
+  private func performReplaceMissingSource(attachmentID: UUID, sourceURL: URL) async throws {
     guard !removingRecordIDs.contains(attachmentID), activeUploads[attachmentID] == nil,
-      let record = try await repository.fetch(id: attachmentID), record.status != .uploaded,
+      var record = try await repository.fetch(id: attachmentID), record.status != .uploaded,
       await needsReplacement(attachmentID: attachmentID)
     else { return }
     let duration = try await diagnosedDuration(of: sourceURL)
@@ -30,6 +36,16 @@ extension VideoUploadManager {
     try FileManager.default.createDirectory(at: filesDirectory, withIntermediateDirectories: true)
     let destination = sourceFileURL(recordID: attachmentID, pathExtension: sourceURL.pathExtension)
     try FileManager.default.copyItem(at: sourceURL, to: destination)
+    var committed = false
+    defer { if !committed { try? FileManager.default.removeItem(at: destination) } }
+    // A different album selection cannot reuse signatures and ETags for the missing bytes.
+    guard await abandonRemoteSession(record: &record) else { throw URLError(.cannotConnectToHost) }
+    guard !removingRecordIDs.contains(attachmentID) else { throw CancellationError() }
+    record.transfer = VideoTransferState()
+    if record.pendingDraftID != nil { record.status = .pending }
+    try await repository.save(record)
+    committed = true
+    guard !removingRecordIDs.contains(attachmentID) else { throw CancellationError() }
     try? FileManager.default.removeItem(at: sourceURL)
     await retry(attachmentID: attachmentID)
   }

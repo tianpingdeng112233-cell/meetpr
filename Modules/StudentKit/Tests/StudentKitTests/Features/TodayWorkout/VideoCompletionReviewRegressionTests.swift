@@ -14,6 +14,11 @@ import Testing
     try await fixture.repository.save(fixture.video())
     let first = VideoCompletionCoordinator(
       queue: fixture.queue, plans: fixture.plans, videos: manager)
+    try fixture.queue.completionGate.markTimeoutScheduled(dayID: fixture.day.id)
+    await notifier.scheduleCompletionTimeout(
+      count: 1, deadline: fixture.start.addingTimeInterval(1800),
+      destination: UploadFailureDestination(
+        setLogID: fixture.day.id, trainingDate: fixture.day.scheduledDate))
     await first.refresh()
     first.stop()
     await notifier.waitForCancellation()
@@ -24,7 +29,7 @@ import Testing
     let second = VideoCompletionCoordinator(queue: restored, plans: fixture.plans, videos: manager)
     await second.refresh()
     await second.refresh()
-    #expect(await notifier.delivered == 1)
+    #expect(await notifier.delivered == 0)
     #expect(restored.completionGate.pendingDays == [fixture.day.id])
     second.stop()
   }
@@ -74,8 +79,8 @@ import Testing
     let coordinator = VideoCompletionCoordinator(
       queue: fixture.queue, plans: fixture.plans, videos: manager)
     await coordinator.refresh()
-    let scheduled = try #require(await notifier.pending)
-    let removed = scheduled.setLogID == second.setLogID ? second : first
+    #expect(await notifier.pending == nil)
+    let removed = first
     var remaining = removed.id == first.id ? second : first
     try await fixture.repository.delete(id: removed.id)
     remaining.status = .uploaded

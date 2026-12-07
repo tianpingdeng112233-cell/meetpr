@@ -18,11 +18,16 @@ public actor VideoUploadManager {
   let now: @Sendable () -> Date
   let retryScheduler: UploadRetryScheduler
   let failureNotifier: any UploadFailureNotifying
+  var abortDiagnostics: VideoAbortDiagnostics?
   let cleanupStore: any RemoteAttachmentCleanupStoring
   let localCleanupStore: any LocalVideoCleanupStoring
   let removeLocalFile: @Sendable (URL) throws -> Void
   private let networkMonitor: UploadNetworkMonitor?
 
+  #if DEBUG
+    var faults = VideoUploadDebugFaults()
+  #endif
+  var abortRetry: Task<Void, Never>?
   var activeUploads: [UUID: Task<Void, Never>] = [:]
   var activeUploadOwnerships: [UUID: Int] = [:]
   var removingRecordIDs: Set<UUID> = []
@@ -57,6 +62,7 @@ public actor VideoUploadManager {
   private var networkEventTask: Task<Void, Never>?
   private var requestedNotificationAuthorization = false
   var lastNetworkAvailable: Bool?
+  var lastNetworkChangeAt: Date?
 
   public init(
     service: any VideoUploadService,
@@ -85,7 +91,12 @@ public actor VideoUploadManager {
       ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("video_uploads", isDirectory: true)
       .appendingPathComponent("files", isDirectory: true)
-    self.now = now
+    #if DEBUG
+      let clock = faults.clock
+      self.now = { clock.date(now()) }
+    #else
+      self.now = now
+    #endif
     self.retryScheduler = retryScheduler
     self.failureNotifier = failureNotifier ?? NoopUploadFailureNotifier()
     self.cleanupStore =
@@ -198,7 +209,7 @@ public actor VideoUploadManager {
       let updates = networkMonitor.updates
       networkEventTask = Task { [weak self] in
         for await available in updates {
-          await self?.networkAvailabilityChanged(available)
+          await self?.observedNetworkPath(available)
         }
       }
     }
@@ -235,60 +246,4 @@ public actor VideoUploadManager {
     observers[observerID] = nil
   }
 
-  func nextActiveUploadOwnership() -> Int {
-    activeUploadOwnershipCounter += 1
-    return activeUploadOwnershipCounter
-  }
-
-  @discardableResult
-  func startUploadTask(
-    recordID: UUID,
-    sourceURL: URL?,
-    previousGeneration: Int? = nil
-  ) -> Task<Void, Never> {
-    if let previousGeneration {
-      nextUploadGeneration = max(nextUploadGeneration, previousGeneration)
-    }
-    let generation = advanceUploadGeneration(recordID: recordID)
-    let ownership = nextActiveUploadOwnership()
-    // Task {} inherits actor isolation, so the bookkeeping call is direct.
-    let task = Task {
-      await self.run(recordID: recordID, sourceURL: sourceURL, generation: generation)
-      self.clearActiveUpload(recordID: recordID, ownership: ownership)
-    }
-    activeUploads[recordID] = task
-    activeUploadOwnerships[recordID] = ownership
-    return task
-  }
-
-  @discardableResult
-  func startFailureTask(
-    recordID: UUID,
-    failure: VideoPartUploadFailure,
-    generation: Int? = nil
-  ) -> Task<Void, Never> {
-    if let active = activeUploads[recordID] { return active }
-    let failureGeneration =
-      generation
-      ?? uploadGenerations[recordID]
-      ?? advanceUploadGeneration(recordID: recordID)
-    let ownership = nextActiveUploadOwnership()
-    let task = Task {
-      await self.handleUploadFailure(
-        recordID: recordID,
-        error: failure,
-        generation: failureGeneration
-      )
-      self.clearActiveUpload(recordID: recordID, ownership: ownership)
-    }
-    activeUploads[recordID] = task
-    activeUploadOwnerships[recordID] = ownership
-    return task
-  }
-
-  private func clearActiveUpload(recordID: UUID, ownership: Int) {
-    guard activeUploadOwnerships[recordID] == ownership else { return }
-    activeUploads[recordID] = nil
-    activeUploadOwnerships[recordID] = nil
-  }
 }

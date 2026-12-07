@@ -156,7 +156,7 @@ private func productionEventTokens(
     case .sessionEventsFinished(let identifier, let completionToken):
       #expect(identifier == sessionIdentifier)
       finishToken = completionToken
-    case nil:
+    case .recoveryWake, nil:
       Issue.record("Expected production uploader events")
     }
   }
@@ -205,6 +205,21 @@ private func productionEventTokens(
   #expect(scheduledRequest.value(forHTTPHeaderField: "Content-Type") == "")
 }
 
+@Test func deferredBackgroundPUTReceivesDeadlineBeforeResume() throws {
+  let factory = FakeBackgroundUploadTaskFactory()
+  let uploader = BackgroundVideoPartUploader(
+    sessionIdentifier: "deferred-part-\(UUID())", uploadTaskFactory: factory.makeTask)
+  let file = try makeTemporaryVideoSource()
+  defer { try? FileManager.default.removeItem(at: file) }
+  let until = Date().addingTimeInterval(60)
+  try uploader.schedule(
+    to: try #require(URL(string: "https://oss.test/parts/1")), from: file,
+    identifier: VideoUploadPartIdentifier(recordID: UUID(), partNumber: 1, generation: 1),
+    notBefore: until)
+  #expect(factory.request?.httpMethod == "PUT")
+  #expect(factory.task?.deadlineAtResume == until)
+}
+
 private final class FakeBackgroundUploadTaskFactory: @unchecked Sendable {
   private let lock = NSLock()
   private var storage: FakeBackgroundUploadTask?
@@ -227,6 +242,8 @@ private final class FakeBackgroundUploadTask: BackgroundUploadTask, @unchecked S
   let taskIdentifier: Int
   private let lock = NSLock()
   private var descriptionStorage: String?
+  var earliestBeginDate: Date?
+  private(set) var deadlineAtResume: Date?
   private var resumedStorage = false
 
   var taskDescription: String? {
@@ -241,7 +258,10 @@ private final class FakeBackgroundUploadTask: BackgroundUploadTask, @unchecked S
   }
 
   func resume() {
-    lock.withLock { resumedStorage = true }
+    lock.withLock {
+      deadlineAtResume = earliestBeginDate
+      resumedStorage = true
+    }
   }
 }
 
