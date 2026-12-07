@@ -114,19 +114,18 @@ jobs:
         run: |
           # Dedicated CI simulator on the self-hosted Mac, so test runs never
           # touch the booted simulator David is using for manual walkthroughs.
-          simulator_name="MeetPR-CI"
-          if ! xcrun simctl list devices available | grep -q "$simulator_name"; then
-            simulator_name=$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ { gsub(/^[ \t]+|[ \t]+$/, "", $1); print $1; exit }')
-          fi
-          echo "name=$simulator_name" >> "$GITHUB_OUTPUT"
-          echo "Using simulator: $simulator_name"
+          simulator_id=$(xcrun simctl list devices available --json | jq -er '
+            [.devices[][] | select(.name == "MeetPR-CI")] |
+            if length == 1 then .[0].udid else error("Expected one available MeetPR-CI simulator") end')
+          echo "id=$simulator_id" >> "$GITHUB_OUTPUT"
+          echo "Using MeetPR-CI: $simulator_id"
 
       - name: Xcode test
         run: |
           xcodebuild \
             -project MeetPR.xcodeproj \
             -scheme MeetPR \
-            -destination "platform=iOS Simulator,name=${{ steps.simulator.outputs.name }}" \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}" \
             -enableCodeCoverage YES \
             -resultBundlePath TestResults.xcresult \
             test
