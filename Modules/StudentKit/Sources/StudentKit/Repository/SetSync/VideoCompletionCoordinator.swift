@@ -123,7 +123,8 @@ import RepositoryContracts
     dayID: UUID, wait: WorkoutCompletionGate.VideoWait,
     queue: SetSyncQueue, generation: Int
   ) async throws -> PlanDayCompletion {
-    if queue.completionGate.actualCompletionDate(dayID: dayID) == nil,
+    if queue.completionGate.fill(dayID: dayID) == nil,
+      queue.completionGate.actualCompletionDate(dayID: dayID) == nil,
       let day = try await plans.fetchDay(studentID: queue.studentID, dayID: dayID),
       let date = day.completedAt
     {
@@ -138,7 +139,8 @@ import RepositoryContracts
     else { throw CancellationError() }
     return try await plans.completeDay(
       id: dayID, studentID: queue.studentID,
-      actualCompletionDate: queue.completionGate.actualCompletionDate(dayID: dayID))
+      actualCompletionDate: queue.completionGate.actualCompletionDate(dayID: dayID),
+      fill: queue.completionGate.fill(dayID: dayID))
   }
 
   private func updateTimeout(

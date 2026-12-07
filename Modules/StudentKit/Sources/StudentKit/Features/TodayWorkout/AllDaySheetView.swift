@@ -25,7 +25,10 @@ struct AllDaySheetView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space4) {
       AllDaySummary(
-        date: presentation.day.date, today: today, exercises: groups.count,
+        isToday: presentation.day.id == viewModel?.defaultDayID
+          || (viewModel?.defaultDayID == nil
+            && Calendar.current.isDate(presentation.day.date, inSameDayAs: today)),
+        day: presentation.day, exercises: groups.count,
         sets: groups.flatMap(\.rows).filter { !$0.isWarmup }.count, editable: editable)
       ForEach(groups) { group in
         HStack(alignment: .top, spacing: MeetPRSpacing.space3) {
@@ -98,8 +101,8 @@ struct AllDaySheetView: View {
 }
 
 private struct AllDaySummary: View {
-  let date: Date
-  let today: Date
+  let isToday: Bool
+  let day: StudentPlanDay
   let exercises: Int
   let sets: Int
   let editable: Bool
@@ -110,8 +113,8 @@ private struct AllDaySummary: View {
         StudentStrings.replacing(
           .allDaySummary,
           values: [
-            Calendar.current.isDate(date, inSameDayAs: today)
-              ? StudentStrings.localized(.allDayToday) : StudentFormatting.monthDay(date),
+            isToday
+              ? StudentStrings.localized(.allDayToday) : "W\(day.weekNumber)D\(day.dayOfWeek)",
             String(exercises),
           ])
       )

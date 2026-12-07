@@ -59,6 +59,29 @@ struct AllDaySetRow: View {
       } else {
         camera
       }
+      if !draft.isWarmup, !draft.isExtra, !draft.isStudentAdded {
+        Button {
+          Task { await viewModel?.cycleSetResult(id: draft.id) }
+        } label: {
+          Image(
+            systemName: draft.failed
+              ? "xmark.circle" : draft.needsTrainingResult ? "circle" : "checkmark.circle.fill"
+          )
+          .foregroundStyle(
+            draft.failed
+              ? Color.MeetPR.danger
+              : draft.needsTrainingResult ? Color.MeetPR.textMuted : Color.MeetPR.success
+          )
+          .frame(
+            minWidth: MeetPRSpacing.minimumHitTarget, minHeight: MeetPRSpacing.minimumHitTarget)
+        }
+        .disabled(!editable)
+        .accessibilityLabel(
+          StudentStrings.localized(
+            draft.failed ? .loadTypeUndo : draft.completed ? .setEntrySheet009 : .setEntrySheet012)
+        )
+        .accessibilityIdentifier("allDay.result.\(draft.id)")
+      }
       if case .percentage(let value) = draft.prescribed.intensity {
         Text(StudentFormatting.decimal(value) + "%")
           .font(.MeetPR.body(size: MeetPRFontMetrics.size11))

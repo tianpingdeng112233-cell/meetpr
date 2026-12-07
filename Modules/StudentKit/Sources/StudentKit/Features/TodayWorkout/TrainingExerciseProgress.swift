@@ -22,5 +22,5 @@ struct TrainingExerciseProgress: Equatable, Sendable {
 }
 
 extension TodayWorkoutViewModel.SetRowDraft {
-  var needsTrainingResult: Bool { assumed || !(completed || failed) }
+  var needsTrainingResult: Bool { filledBy == nil && (assumed || !(completed || failed)) }
 }

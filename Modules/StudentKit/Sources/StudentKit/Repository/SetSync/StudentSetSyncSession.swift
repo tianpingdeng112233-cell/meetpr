@@ -74,7 +74,8 @@ import RepositoryContracts
         videosDelivered: true,
         complete: {
           // A response may have been lost immediately before process death.
-          if self.queue.completionGate.actualCompletionDate(dayID: dayID) == nil,
+          if self.queue.completionGate.fill(dayID: dayID) == nil,
+            self.queue.completionGate.actualCompletionDate(dayID: dayID) == nil,
             let day = try await self.plans.fetchDay(
               studentID: self.queue.studentID, dayID: dayID),
             let completedAt = day.completedAt
@@ -85,7 +86,8 @@ import RepositoryContracts
           }
           return try await self.plans.completeDay(
             id: dayID, studentID: self.queue.studentID,
-            actualCompletionDate: self.queue.completionGate.actualCompletionDate(dayID: dayID))
+            actualCompletionDate: self.queue.completionGate.actualCompletionDate(dayID: dayID),
+            fill: self.queue.completionGate.fill(dayID: dayID))
         })
     }
   }

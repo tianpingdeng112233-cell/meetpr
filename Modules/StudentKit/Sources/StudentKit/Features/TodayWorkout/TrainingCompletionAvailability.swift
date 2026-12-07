@@ -15,7 +15,7 @@ extension TodayWorkoutPresentation {
     dayState: TodayWorkoutDayState, showingHistory: Bool, waitingForVideos: Bool = false
   ) -> TrainingCompletionDockContent {
     guard !showingHistory else { return .none }
-    if case .completed(let canUndo) = dayState {
+    if case .completed(let canUndo, _) = dayState {
       return .completed(showsUndo: canUndo)
     }
     return completionAvailability(isEditable: dayState.isEditable).sticky || waitingForVideos

@@ -413,3 +413,190 @@ private struct CompletionTestSession: SessionStateReader {
     #expect(BackendErrorEnvelope.machineCode(from: error) == "PLAN_NOT_FOUND")
   }
 }
+
+@MainActor @Test func lastPrescribedResultCelebratesAndKeepsTheDayEditable() async throws {
+  let student = UUID()
+  let plan = sequencePlan()
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+    logs: InMemoryStudentTrainingLogRepository())
+  await model.load(dayID: nil, studentID: student)
+  #expect(await model.commitSet(rowIndex: 0))
+  #expect(model.completionPhase == nil)
+  #expect(await model.commitSet(rowIndex: 1, failed: true))
+  #expect(model.completionPhase == .celebration)
+  #expect(model.currentDay?.id == plan.days[0].id)
+  #expect(model.currentDay?.completedAt != nil)
+  model.addExtraSet(exerciseID: plan.days[0].exercises[0].id)
+  #expect(model.currentDrafts?.last?.isExtra == true)
+}
+
+@MainActor @Test(arguments: [false, true])
+func completedWorkoutEditsRespectFourAM(afterBoundary: Bool) async throws {
+  let student = UUID()
+  let base = sequencePlan()
+  let completedAt = try Date("2026-12-07T03:59:58Z", strategy: .iso8601)
+  let instant = completedAt.addingTimeInterval(afterBoundary ? 2 : 1)
+  var calendar = Calendar(identifier: .gregorian)
+  calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+  let day = base.days[0].replacingCompletion(completedAt: completedAt, source: "manual")
+  let plan = replacingDays(in: base, with: [day])
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+    logs: InMemoryStudentTrainingLogRepository(), calendar: calendar, now: { instant })
+  await model.load(dayID: day.id, studentID: student)
+  model.updateWeight(rowIndex: 0, weight: 130)
+  #expect(model.currentDrafts?.first?.actualWeight == (afterBoundary ? 100 : 130))
+  #expect(await model.commitSet(rowIndex: 0, failed: true) == !afterBoundary)
+  model.addExtraSet(exerciseID: day.exercises[0].id)
+  #expect(model.currentDrafts?.contains(where: \.isExtra) == !afterBoundary)
+}
+
+@MainActor @Test func pastPartialDayIsSkippedUntilServerSilentlyCompletesIt() async throws {
+  let student = UUID()
+  let plan = StudentAddedTestPlan.unsettledDemo()
+  let previous = plan.days[0]
+  let next = plan.days[1]
+  let store = TestStudentPlanStore(seed: [student: plan])
+  let logs = InMemoryStudentTrainingLogRepository()
+  let instant = Date()
+  let exercise = try #require(previous.exercises.first)
+  _ = try await logs.recordSet(
+    StudentSetLog(
+      id: UUID(), studentID: student, planExerciseID: exercise.id,
+      exerciseID: exercise.exercise.id, setIndex: 0, loggedAt: instant.addingTimeInterval(-86400),
+      weightKg: 100, reps: 5, rpe: 7, completed: true))
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(store: store),
+    logs: logs, now: { instant })
+  await model.load(dayID: nil, studentID: student)
+  #expect(model.currentDay?.id == next.id)
+  #expect(model.planDays.first?.completedAt == nil)
+  let refreshed = replacingDays(
+    in: plan,
+    with: plan.days.map { day in
+      day.id == previous.id ? day.replacingCompletion(completedAt: instant, source: "silent") : day
+    })
+  await store.savePublishedProjection(refreshed, forStudent: student)
+  #expect(await model.commitSet(rowIndex: 0))
+  #expect(model.planDays.first?.completionSource == "silent")
+  #expect(model.completionPhase == nil)
+  #expect(model.currentDay?.id == next.id)
+}
+
+@Test func defaultDaySkipsOnlyEarlierTrainingDaysAcrossPublishedPlans() throws {
+  let first = sequencePlan()
+  let next = sequencePlan()
+  var calendar = Calendar(identifier: .gregorian)
+  calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+  let morning = try Date("2026-12-07T04:00:00Z", strategy: .iso8601)
+  let before = morning.addingTimeInterval(-1)
+  let recorded = [first.days[0].id: before, first.days[1].id: before]
+  func cursor(at instant: Date, plans: [StudentPlanView]) -> UUID? {
+    StudentPlanSequence.defaultDay(
+      in: plans, lastRecordedAt: recorded, now: instant,
+      calendar: calendar)?.day.id
+  }
+  #expect(cursor(at: before, plans: [first, next]) == first.days[0].id)
+  #expect(cursor(at: morning, plans: [first, next]) == next.days[0].id)
+  #expect(cursor(at: morning, plans: [first]) == first.days[1].id)
+}
+
+@Test func completionSendsEditedOverridesAlongsideActualDate() async throws {
+  let student = UUID()
+  let day = UUID()
+  let exercise = UUID()
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let api = APIClient(transport: { request in
+    if request.httpMethod == "POST" {
+      #expect(request.url?.path == "/plans/days/\(day)/complete")
+      let data = try #require(request.httpBody)
+      let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      #expect(body["actual_completion_date"] as? String == "2026-12-07")
+      #expect(body["fill_remaining"] as? Bool == true)
+      let rows = try #require(body["fill"] as? [[String: Any]])
+      #expect(rows.count == 1)
+      let row = try #require(rows.first)
+      #expect(row["plan_exercise_id"] as? String == exercise.uuidString)
+      #expect(row["set_index"] as? Int == 0)
+      #expect(row["reps"] as? Int == 5)
+      #expect(row["weight_kg"] is NSNull)
+      #expect(row["rpe"] as? String == "7.5")
+      return APIResponse(
+        data: try MeetPRCodec.encoder.encode(
+          PlanDayCompletionDTO(
+            id: UUID(), planDayID: day, studentID: student, source: "manual", completedAt: Date())),
+        statusCode: 200)
+    }
+    throw URLError(.badURL)
+  })
+  let plans: any StudentPlanRepository = BackendStudentPlanRepository(
+    api: api, session: CompletionTestSession(), cache: StudentPlanCache(directory: directory))
+  let result = try await plans.completeDay(
+    id: day, studentID: student, actualCompletionDate: "2026-12-07",
+    fill: [.init(planExerciseID: exercise, setIndex: 0, weightKg: nil, reps: 5, rpe: 7.5)])
+  #expect(result.dayID == day)
+}
+
+@Test func setHistoryDecodesFillProvenanceWithoutChangingAssumedHistory() async throws {
+  let student = UUID()
+  let exercise = UUID()
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let api = APIClient(transport: { request in
+    #expect(request.url?.path == "/students/\(student)/sets")
+    let logs = ["hold", "silent", nil].enumerated().map { index, source -> [String: Any] in
+      [
+        "id": UUID().uuidString, "student_id": student.uuidString,
+        "plan_exercise_id": exercise.uuidString,
+        "set_index": index, "reps": 5, "completed": true, "assumed": true,
+        "filled_by": source as Any,
+        "logged_at": "2026-12-07T10:00:00Z",
+      ]
+    }
+    return APIResponse(
+      data: try JSONSerialization.data(withJSONObject: ["logs": logs]), statusCode: 200)
+  })
+  let logs = BackendStudentTrainingLogRepository(
+    api: api, session: CompletionTestSession(),
+    cache: TrainingLogCache(directory: directory))
+  let records = try await logs.fetchLogs(
+    studentID: student, in: Date()...Date().addingTimeInterval(1))
+  #expect(records.map(\.filledBy) == ["hold", "silent", nil])
+  #expect(records.allSatisfy { $0.assumed })
+}
+
+@MainActor @Test func holdPreservesCheckedRowsAndUndoRemovesOnlyFilledRows() async throws {
+  let student = UUID()
+  let plan = sequencePlan()
+  let logs = InMemoryStudentTrainingLogRepository()
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+    logs: logs)
+  await model.load(dayID: nil, studentID: student)
+  #expect(await model.commitSet(rowIndex: 0, failed: true))
+  model.updateWeight(rowIndex: 1, weight: 130)
+  #expect(await model.completeCurrentDay())
+  let rows = try #require(model.currentDrafts)
+  #expect(rows[0].failed)
+  #expect(rows[1].filledBy == "hold" && rows[1].actualWeight == 130)
+  #expect(rows[1].completed && rows[1].assumed)
+  let ordinary = try await logs.fetchLogs(
+    studentID: student, in: Date.distantPast...Date.distantFuture)
+  #expect(ordinary.count == 1)
+  #expect(await model.undoCurrentDayCompletion())
+  #expect(model.currentDrafts?[0].failed == true)
+  #expect(model.currentDrafts?[1].hasSavedRecord == false)
+  #expect(model.currentDay?.id == plan.days.first?.id)
+}
+
+@Test func holdTitleAndAccessibilityLabelMatchInAllLanguages() {
+  for (language, title) in [
+    ("en", "Hold to finish all"), ("zh-Hans", "长按全部完成"), ("zh-Hant", "長按全部完成"),
+  ] {
+    let locale = Locale(identifier: language)
+    #expect(StudentStrings.localized(.todayWorkoutScreen021, locale: locale) == title)
+    #expect(StudentStrings.localized(.todayWorkoutScreen022, locale: locale) == title)
+  }
+}

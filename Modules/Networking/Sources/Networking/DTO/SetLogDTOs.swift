@@ -107,6 +107,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
   public let completed: Bool
   public let failed: Bool
   public let isWarmup: Bool
+  public let filledBy: String?
   public let assumed: Bool
   public let loggedAt: Date
   /// Server-assigned training day (`YYYY-MM-DD`, the student's gym-day).
@@ -127,6 +128,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     completed: Bool,
     failed: Bool = false,
     isWarmup: Bool = false,
+    filledBy: String? = nil,
     assumed: Bool = false,
     loggedAt: Date,
     loggedDate: String? = nil
@@ -145,6 +147,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     self.completed = completed
     self.failed = failed
     self.isWarmup = isWarmup
+    self.filledBy = filledBy
     self.assumed = assumed
     self.loggedAt = loggedAt
     self.loggedDate = loggedDate
@@ -166,6 +169,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     completed = try container.decode(Bool.self, forKey: .completed)
     failed = try container.decodeIfPresent(Bool.self, forKey: .failed) ?? false
     isWarmup = try container.decodeIfPresent(Bool.self, forKey: .isWarmup) ?? false
+    filledBy = try container.decodeIfPresent(String.self, forKey: .filledBy)
     assumed = try container.decodeIfPresent(Bool.self, forKey: .assumed) ?? false
     loggedAt = try container.decode(Date.self, forKey: .loggedAt)
     loggedDate = try container.decodeIfPresent(String.self, forKey: .loggedDate)
@@ -191,6 +195,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     try container.encode(completed, forKey: .completed)
     try container.encode(failed, forKey: .failed)
     try container.encode(isWarmup, forKey: .isWarmup)
+    try container.encodeIfPresent(filledBy, forKey: .filledBy)
     try container.encode(assumed, forKey: .assumed)
     try container.encode(loggedAt, forKey: .loggedAt)
     try container.encodeIfPresent(loggedDate, forKey: .loggedDate)
@@ -211,7 +216,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     case completed
     case failed
     case isWarmup
-    case assumed
+    case filledBy, assumed
     case loggedAt
     case loggedDate
   }

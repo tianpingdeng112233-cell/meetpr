@@ -50,6 +50,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
   }
   public var completed: Bool
   public var failed: Bool
+  public var filledBy: String?
   public var assumed: Bool
   public var loggedSetID: UUID?
   public var recordedAt: Date?
@@ -86,6 +87,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
     actualRIR: Int? = nil,
     completed: Bool = false,
     failed: Bool = false,
+    filledBy: String? = nil,
     assumed: Bool = false,
     loggedSetID: UUID? = nil,
     recordedAt: Date? = nil
@@ -107,6 +109,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
     self.actualRIR = actualRIR
     self.completed = completed
     self.failed = failed
+    self.filledBy = filledBy
     self.assumed = assumed
     self.loggedSetID = loggedSetID
     self.recordedAt = recordedAt
@@ -148,6 +151,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
     self.failed = failed
     loggedSetID = persisted.id
     recordedAt = persisted.loggedAt
+    filledBy = persisted.filledBy
     assumed = persisted.assumed
   }
 }

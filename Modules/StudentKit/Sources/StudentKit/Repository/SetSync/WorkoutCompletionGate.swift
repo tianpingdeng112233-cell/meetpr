@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 import Networking
 import Observation
@@ -9,6 +10,7 @@ import RepositoryContracts
   private struct Intent: Codable {
     let dayID: UUID
     var actualCompletionDate: String?
+    var fill: [DayCompletionFill]?
     var preparingSets: Bool?
     var dateUsedForSets: Bool?
     var requestedAt: Date?
@@ -72,33 +74,17 @@ import RepositoryContracts
     intents.filter { $0.completedAt == nil && $0.preparingSets != true }.map(\.dayID)
   }
 
+  func fill(dayID: UUID) -> [DayCompletionFill]? {
+    intents.first { $0.dayID == dayID }?.fill
+  }
+
   func actualCompletionDate(dayID: UUID) -> String? {
     intents.first { $0.dayID == dayID }?.actualCompletionDate
   }
 
-  /// Reserve before the first group mutation. A crash here must resume filling
-  /// the same day before background workers may send the completion.
-  func prepareResumeWrites(dayID: UUID, date: String) throws {
-    guard active else { throw CancellationError() }
-    var next = intents
-    if let index = next.firstIndex(where: { $0.dayID == dayID }) {
-      guard next[index].actualCompletionDate == date else {
-        throw PlanDayCompletionError.unavailable
-      }
-      guard next[index].dateUsedForSets != true else { return }
-      next[index].dateUsedForSets = true
-      next[index].preparingSets = true
-    } else {
-      next.append(
-        Intent(
-          dayID: dayID, actualCompletionDate: date, preparingSets: true,
-          dateUsedForSets: true, requestedAt: Date()))
-    }
-    try save(next)
-    intents = next
-  }
-
-  func request(dayID: UUID, actualCompletionDate: String? = nil) throws {
+  func request(dayID: UUID, actualCompletionDate: String? = nil, fill: [DayCompletionFill]? = nil)
+    throws
+  {
     guard active else { throw CancellationError() }
     if let previous = intents.first(where: { $0.dayID == dayID }) {
       guard previous.actualCompletionDate == actualCompletionDate else {
@@ -109,6 +95,7 @@ import RepositoryContracts
       {
         var next = intents
         next[index].preparingSets = false
+        next[index].fill = fill
         try save(next)
         intents = next
       }
@@ -116,7 +103,8 @@ import RepositoryContracts
     }
     let next =
       intents + [
-        Intent(dayID: dayID, actualCompletionDate: actualCompletionDate, requestedAt: Date())
+        Intent(
+          dayID: dayID, actualCompletionDate: actualCompletionDate, fill: fill, requestedAt: Date())
       ]
     try save(next)
     intents = next
@@ -206,9 +194,7 @@ import RepositoryContracts
   }
 
   private func resetRejectedResume(dayID: UUID) throws {
-    guard let index = intents.firstIndex(where: { $0.dayID == dayID }),
-      intents[index].actualCompletionDate != nil
-    else { return }
+    guard let index = intents.firstIndex(where: { $0.dayID == dayID }) else { return }
     if intents[index].dateUsedForSets == true {
       var next = intents
       next[index].preparingSets = true

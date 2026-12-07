@@ -125,7 +125,13 @@ import Observation
   }
 
   func overlay(dayID: UUID, drafts: [TodayWorkoutSetRowDraft]) -> [TodayWorkoutSetRowDraft] {
-    var next = records
+    // Completion can replace a synced, unfinished log before the next plan read.
+    // Its old receipt must not hide the canonical fill or recreate it after undo.
+    let filledIDs = Set(drafts.filter { $0.filledBy != nil }.map(\.id))
+    var next = records.filter { record in
+      !(record.dayID == dayID && record.synced && !record.deleting
+        && !record.draft.completed && !record.draft.failed && filledIDs.contains(record.draft.id))
+    }
     for index in next.indices where next[index].dayID == dayID && next[index].synced {
       let local = next[index].draft
       let server = drafts.first { $0.loggedSetID != nil && $0.loggedSetID == local.loggedSetID }

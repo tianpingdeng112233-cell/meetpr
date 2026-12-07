@@ -112,10 +112,17 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
   public func completeDay(id: UUID, studentID: UUID, actualCompletionDate: String?) async throws
     -> PlanDayCompletion
   {
+    try await completeDay(
+      id: id, studentID: studentID, actualCompletionDate: actualCompletionDate, fill: nil)
+  }
+
+  public func completeDay(
+    id: UUID, studentID: UUID, actualCompletionDate: String?, fill: [DayCompletionFill]?
+  ) async throws -> PlanDayCompletion {
     let token = try await session.accessToken()
     do {
       let completion = try await api.completePlanDay(
-        id: id, accessToken: token, actualCompletionDate: actualCompletionDate)
+        id: id, accessToken: token, actualCompletionDate: actualCompletionDate, fill: fill)
       await updateCachedCompletion(
         dayID: id,
         completedAt: completion.completedAt,

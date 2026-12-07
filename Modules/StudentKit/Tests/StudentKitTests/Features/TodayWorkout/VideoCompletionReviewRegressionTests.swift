@@ -31,6 +31,8 @@ import Testing
 
   @Test func rewardDoesNotWaitForAutomaticCompletionRequest() async throws {
     let fixture = try ReviewCompletionFixture()
+    // This hold creates a new intent. A restored video wait already represents a completed day.
+    try fixture.queue.completionGate.forget(dayID: fixture.day.id)
     let repository = FlipToDeliveredCompletionRepository(record: fixture.video())
     let manager = VideoUploadManager(
       service: LoopbackVideoUploadService(), exporter: MockVideoExporter(),
