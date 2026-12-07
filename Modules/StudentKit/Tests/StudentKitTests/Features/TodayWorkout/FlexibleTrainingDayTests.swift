@@ -59,7 +59,7 @@ func flexibleUndoUsesRollingSevenDayWindow(elapsed: TimeInterval, allowed: Bool)
   let plan = StudentDemoSeed.makePlanView(today: Date(), todayOffset: 0)
   for day in plan.days {
     #expect(
-      FlexibleTrainingDay.canWrite(day, in: plan.days)
+      FlexibleTrainingDay.canWrite(day, in: plan.days, now: Date.distantFuture)
         == (day.completedAt == nil))
   }
 }

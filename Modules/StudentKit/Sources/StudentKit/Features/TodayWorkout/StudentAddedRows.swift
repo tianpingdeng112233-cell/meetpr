@@ -14,7 +14,7 @@ enum StudentAddedRows {
     let previous =
       copyLastVisible
       ? formal.max { $0.prescribed.setIndex < $1.prescribed.setIndex }
-      : formal.filter { $0.hasSavedRecord && !$0.assumed && ($0.completed || $0.failed) }
+      : formal.filter { $0.hasSavedRecord && !$0.needsTrainingResult }
         .max { ($0.recordedAt ?? .distantPast) < ($1.recordedAt ?? .distantPast) }
     let last = exercise.prescribedSets.last
     let index = max(

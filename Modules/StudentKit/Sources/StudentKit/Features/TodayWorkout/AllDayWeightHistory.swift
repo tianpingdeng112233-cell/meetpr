@@ -8,7 +8,7 @@ extension TodayWorkoutViewModel {
     planExerciseToExercise: [UUID: UUID]
   ) -> [UUID: Decimal] {
     var latest: [UUID: StudentSetLog] = [:]
-    for log in logs where !log.isWarmup && log.completed && !log.failed {
+    for log in logs where log.filledBy == nil && !log.isWarmup && log.completed && !log.failed {
       guard log.weightKg.map({ $0 > 0 }) == true else { continue }
       guard let exerciseID = log.exerciseID ?? planExerciseToExercise[log.planExerciseID] else {
         continue

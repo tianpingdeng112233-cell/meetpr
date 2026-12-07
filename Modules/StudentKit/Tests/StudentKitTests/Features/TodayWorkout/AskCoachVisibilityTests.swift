@@ -24,8 +24,12 @@ import ViewInspector
       for index in drafts.indices { drafts[index].completed = true }
     }
     if phase == .settled {
-      // Manual settlement may leave prescribed sets without individual results.
       day = day.replacingCompletion(completedAt: Date(), source: "manual")
+      for index in drafts.indices {
+        drafts[index].completed = true
+        drafts[index].assumed = true
+        drafts[index].filledBy = "hold"
+      }
     }
     let isEditable = FlexibleTrainingDay.canWrite(day, in: [day])
     let presentation = TodayWorkoutPresentation(

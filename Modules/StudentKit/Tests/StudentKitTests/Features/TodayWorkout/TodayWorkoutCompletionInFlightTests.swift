@@ -106,7 +106,7 @@ func completionDoesNotReopenDismissedReward(failing: Bool) async throws {
     #expect(viewModel.currentDay?.completedAt == originalDay.completedAt)
     #expect(viewModel.currentDrafts?.first?.actualWeight == originalDrafts.first?.actualWeight)
     #expect(viewModel.currentDrafts?.first?.actualReps == originalDrafts.first?.actualReps)
-    #expect(viewModel.currentDrafts?.allSatisfy(\.completed) == true)
+    #expect(viewModel.currentDrafts?.map(\.completed) == originalDrafts.map(\.completed))
   }
   #expect(viewModel.actionErrorMessage == StudentStrings.localized(.todayWorkoutViewModel001))
   #expect(viewModel.completionRevision == 0)
@@ -176,7 +176,7 @@ func completionDoesNotReopenDismissedReward(failing: Bool) async throws {
     #expect(viewModel.currentDay?.completedAt == originalDay.completedAt)
     #expect(viewModel.currentDrafts?.first?.actualWeight == originalDrafts.first?.actualWeight)
     #expect(viewModel.currentDrafts?.first?.actualReps == originalDrafts.first?.actualReps)
-    #expect(viewModel.currentDrafts?.allSatisfy(\.completed) == true)
+    #expect(viewModel.currentDrafts?.map(\.completed) == originalDrafts.map(\.completed))
   }
   #expect(viewModel.actionErrorMessage == StudentStrings.localized(.todayWorkoutViewModel001))
   await plans.releaseComplete()
@@ -186,7 +186,7 @@ func completionDoesNotReopenDismissedReward(failing: Bool) async throws {
     #expect(viewModel.currentDay?.completedAt == originalDay.completedAt)
     #expect(viewModel.currentDrafts?.first?.actualWeight == originalDrafts.first?.actualWeight)
     #expect(viewModel.currentDrafts?.first?.actualReps == originalDrafts.first?.actualReps)
-    #expect(viewModel.currentDrafts?.allSatisfy(\.completed) == true)
+    #expect(viewModel.currentDrafts?.map(\.completed) == originalDrafts.map(\.completed))
   }
   #expect(viewModel.completionRevision == 0)
 }

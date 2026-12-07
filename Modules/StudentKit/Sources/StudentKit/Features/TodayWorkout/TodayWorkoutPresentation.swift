@@ -253,7 +253,7 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
     // 2026-08-08 三次收敛). Assumed imported-history rows are not session
     // evidence; completed days are read-only detail via server `completedAt`.
     let hasSessionLog = drafts.contains {
-      !$0.assumed && ($0.completed || $0.failed)
+      !$0.needsTrainingResult
     }
     self.day = day
     self.hasAnyLoggedSet = hasSessionLog

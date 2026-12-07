@@ -35,9 +35,10 @@ import ViewInspector
     let cursor = try #require(StudentPlanSequence(days: plan.days).cursorDay)
     let day = try #require(plan.days.first { $0.weekNumber == cursor.weekNumber + 1 })
     let exercise = try #require(day.exercises.first)
-    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
-    let logs = InMemoryStudentTrainingLogRepository()
     let now = day.date.addingTimeInterval(Double(daysFromSelected) * 86400)
+    let plans = InMemoryStudentPlanRepository(
+      store: TestStudentPlanStore(seed: [student: plan]), now: { now })
+    let logs = InMemoryStudentTrainingLogRepository()
     let model = TodayWorkoutViewModel(plans: plans, logs: logs, now: { now })
     await model.load(dayID: day.id, studentID: student)
 
@@ -54,7 +55,7 @@ import ViewInspector
     model.addStudentExercise(added)
     #expect(
       model.currentDrafts?.contains { $0.isStudentAdded && $0.exerciseID == added.id } == true)
-    #expect(await model.completeCurrentDay())
+    #expect(model.currentDay?.completedAt != nil)
 
     let saved = try #require(try await plans.fetchCurrentPlan(studentID: student))
     #expect(saved.days.first { $0.id == day.id }?.completedAt != nil)
@@ -75,7 +76,8 @@ import ViewInspector
     let base = StudentAddedTestPlan.unsettledDemo()
     let cursor = try #require(StudentPlanSequence(days: base.days).cursorDay)
     let selected = try #require(base.days.first { $0.weekNumber > cursor.weekNumber })
-    let day = selected.replacingCompletion(completedAt: completed ? Date() : nil, source: "manual")
+    let day = selected.replacingCompletion(
+      completedAt: completed ? Date().addingTimeInterval(-86_400) : nil, source: "manual")
     let plan = StudentPlanView(
       cycleID: base.cycleID, weekIndex: base.weekIndex, startDate: base.startDate,
       days: base.days.map { $0.id == day.id ? day : $0 })

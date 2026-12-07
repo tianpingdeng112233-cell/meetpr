@@ -75,10 +75,8 @@ import Testing
   #expect(model.currentDrafts?[1].actualWeight == 95)
   #expect(await model.completeCurrentDay())
   #expect(
-    try await logs.fetchLogsForExercise(
-      studentID: StudentDemoSeed.studentID,
-      planExerciseID: backoff.id
-    ).first?.weightKg == 95)
+    model.currentDrafts?.first { $0.planExerciseID == backoff.id && $0.filledBy == "hold" }?
+      .actualWeight == 95)
 }
 
 @MainActor
@@ -103,7 +101,8 @@ import Testing
     let saved = try await logs.fetchAllLogs(
       studentID: StudentDemoSeed.studentID,
       in: Date.distantPast...Date.distantFuture)
-    #expect(saved.planned.count == exercises.count)
+    #expect(saved.planned.isEmpty)
+    #expect(model.currentDrafts?.filter { $0.filledBy == "hold" }.count == exercises.count)
     #expect(saved.added.isEmpty)
   }
 }

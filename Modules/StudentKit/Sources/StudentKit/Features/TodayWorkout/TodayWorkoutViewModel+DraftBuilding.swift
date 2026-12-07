@@ -359,6 +359,7 @@ extension TodayWorkoutViewModel {
       actualRIR: existingLog == nil ? prescribedRIR : existingLog?.actualRIR,
       completed: existingLog?.completed ?? false,
       failed: existingLog?.failed ?? false,
+      filledBy: existingLog?.filledBy,
       assumed: existingLog?.assumed ?? false,
       loggedSetID: existingLog?.id,
       recordedAt: existingLog?.loggedAt
