@@ -34,27 +34,24 @@ struct VideoProcessingDiagnostics: Sendable {
     guard isActive, !Task.isCancelled, !Self.isCancellation(error) else { return }
     let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError
     if failure != nil, let underlying, Self.isCancellation(underlying) { return }
+    let suffix = failure?.audio.map { "." + $0.diagnosticCode } ?? ""
+    let available = 64 - "video.\(stage.rawValue).\(prefix)\(suffix)".count
     var code: String
     if error is AlbumVideoImportError {
       code = "ERR_INCOMPLETE_VIDEO"
     } else if let failure, error is VideoUploadError {
-      enqueue(stage, code: failure.step.rawValue)
+      enqueue(stage, code: failure.step.rawValue + suffix)
       return
     } else if case VideoUploadError.exportFailed = error {
       code = "EXPORT_FAILED"
     } else if case VideoUploadError.durationExceedsLimit = error {
       code = Code.tooLong.rawValue
     } else {
-      let native = error as NSError
-      code = Self.symbolicCode(native)
-      if let underlying {
-        let combined = "\(code).\(Self.symbolicCode(underlying))"
-        if "video.\(stage.rawValue).\(prefix)\(combined)".count <= 64 {
-          code = combined
-        }
-      }
+      code = Self.nativeCode(
+        error as NSError, underlying: underlying, budget: available, hasAudio: failure?.audio != nil
+      )
     }
-    enqueue(stage, code: prefix + code)
+    enqueue(stage, code: prefix + code + suffix)
   }
 
   static func isCancellation(_ error: Error) -> Bool {
@@ -63,6 +60,24 @@ struct VideoProcessingDiagnostics: Sendable {
     return (native.domain == NSURLErrorDomain && native.code == NSURLErrorCancelled)
       || (native.domain == NSCocoaErrorDomain && native.code == NSUserCancelledError)
       || (native.domain == "AVFoundationErrorDomain" && native.code == -11878)
+  }
+
+  private static func nativeCode(
+    _ error: NSError, underlying: NSError?, budget: Int, hasAudio: Bool
+  ) -> String {
+    func segment(_ native: NSError, fitting limit: Int) -> String {
+      let full = symbolicCode(native)
+      guard hasAudio, full.count > limit else { return full }
+      let domain = full.prefix(while: { $0 != "_" }).prefix(3)
+      let short = "\(domain)_\(native.code)"
+      // A large signed integer still fits alongside the config when written in base 36.
+      return short.count <= limit ? short : "\(domain)_z\(String(native.code, radix: 36))"
+    }
+    let primary = segment(error, fitting: budget)
+    guard let underlying else { return primary }
+    let secondary = segment(underlying, fitting: budget - primary.count - 1)
+    let both = "\(primary).\(secondary)"
+    return both.count <= budget ? both : primary
   }
 
   private static func symbolicCode(_ error: NSError) -> String {

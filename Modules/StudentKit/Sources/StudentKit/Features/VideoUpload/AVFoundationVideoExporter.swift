@@ -11,7 +11,6 @@ public struct AVFoundationVideoExporter: VideoExporting {
   /// target the encoder overshoots ~3x on noise-like content (dim-gym sensor
   /// grain), which would defeat the upload-size goal of spec 065.
   private static let peakVideoBitRate = 3_500_000
-  private static let targetAudioBitRate = 96_000
 
   public init() {}
 
@@ -135,7 +134,7 @@ public struct AVFoundationVideoExporter: VideoExporting {
     reader: AVAssetReader,
     writer: AVAssetWriter
   ) async throws -> AssetWriterStream {
-    let audioDescription = try await Self.audioDescription(for: track)
+    let audio = try await Self.audioEncoding(for: track)
     let readerOutput = AVAssetReaderTrackOutput(
       track: track,
       outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM]
@@ -143,7 +142,8 @@ public struct AVFoundationVideoExporter: VideoExporting {
     readerOutput.alwaysCopiesSampleData = false
     guard reader.canAdd(readerOutput) else {
       throw VideoExportFailure.rejected(
-        .audioReader, "Unable to add the audio reader output", underlying: reader.error)
+        .audioReader, "Unable to add the audio reader output", underlying: reader.error,
+        audio: audio)
     }
     reader.add(readerOutput)
 
@@ -151,19 +151,19 @@ public struct AVFoundationVideoExporter: VideoExporting {
       mediaType: .audio,
       outputSettings: [
         AVFormatIDKey: kAudioFormatMPEG4AAC,
-        AVEncoderBitRateKey: Self.targetAudioBitRate,
-        AVSampleRateKey: audioDescription.sampleRate,
-        AVNumberOfChannelsKey: audioDescription.channelCount,
+        AVEncoderBitRateKey: VideoAudioEncoding.bitRate,
+        AVSampleRateKey: VideoAudioEncoding.outputRateHz,
+        AVNumberOfChannelsKey: audio.channels,
       ]
     )
     writerInput.expectsMediaDataInRealTime = false
     guard writer.canAdd(writerInput) else {
       throw VideoExportFailure.rejected(
-        .audioWriter, "Unable to add the AAC writer input", underlying: writer.error)
+        .audioWriter, "Unable to add the AAC writer input", underlying: writer.error, audio: audio)
     }
     writer.add(writerInput)
 
-    return AssetWriterStream(input: writerInput, output: readerOutput, label: "audio")
+    return AssetWriterStream(input: writerInput, output: readerOutput, label: "audio", audio: audio)
   }
 
   private static func outputGeometry(
@@ -213,8 +213,8 @@ public struct AVFoundationVideoExporter: VideoExporting {
     return min(targetVideoBitRate, max(1, Int(sourceBitRate.rounded(.down))))
   }
 
-  private static func audioDescription(for track: AVAssetTrack) async throws
-    -> AudioOutputDescription
+  private static func audioEncoding(for track: AVAssetTrack) async throws
+    -> VideoAudioEncoding
   {
     let descriptions = try await track.load(.formatDescriptions)
     guard
@@ -229,9 +229,9 @@ public struct AVFoundationVideoExporter: VideoExporting {
     guard sampleRate.isFinite, sampleRate > 0, sourceChannelCount > 0 else {
       throw VideoExportFailure.rejected(.audioLayout, "Invalid source audio format")
     }
-    return AudioOutputDescription(
-      sampleRate: sampleRate,
-      channelCount: min(sourceChannelCount, 2)
+    return VideoAudioEncoding(
+      inputRateHz: sampleRate,
+      channels: min(sourceChannelCount, 2)
     )
   }
 }
@@ -240,9 +240,4 @@ private struct VideoOutputGeometry {
   let width: Int
   let height: Int
   let transform: CGAffineTransform
-}
-
-private struct AudioOutputDescription {
-  let sampleRate: Double
-  let channelCount: Int
 }

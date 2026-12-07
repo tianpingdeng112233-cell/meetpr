@@ -5,6 +5,7 @@ struct AssetWriterStream: @unchecked Sendable {
   let input: AVAssetWriterInput
   let output: AVAssetReaderOutput
   let label: String
+  var audio: VideoAudioEncoding?
 }
 
 /// Owns AVFoundation's callback-based transfer loop and narrows its unchecked
@@ -152,7 +153,8 @@ final class AssetWriterCoordinator: @unchecked Sendable {
   }
 
   private func fail(_ step: VideoExportStep, _ message: String, underlying: (any Error)?) {
-    let failure = VideoExportFailure.rejected(step, message, underlying: underlying)
+    let failure = VideoExportFailure.rejected(
+      step, message, underlying: underlying, audio: streams.compactMap(\.audio).first)
     let startedState = lock.withLock { (writerHasStarted, readerHasStarted) }
     guard startedState.0 else {
       complete(with: .failure(failure))

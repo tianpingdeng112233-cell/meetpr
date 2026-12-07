@@ -211,6 +211,61 @@ func exportWriterFailureDiagnostics() async throws {
   #expect(stepOnly.props["code"] == .enumCase("video.export.select_track"))
 }
 
+@Test("An AAC append failure records the input rate, AAC output settings and both native codes")
+func audioEncodeFailureDiagnostic() async throws {
+  let native = NSError(
+    domain: AVFoundationErrorDomain, code: -11861,
+    userInfo: [
+      NSUnderlyingErrorKey: NSError(domain: NSOSStatusErrorDomain, code: -12651)
+    ])
+  let audio = VideoAudioEncoding(inputRateHz: 8_000, channels: 1)
+  let event = try await recordedVideoDiagnostic(
+    VideoExportFailure(step: .appendAudio, cause: native, audio: audio), stage: .export)
+  #expect(
+    event.props["code"]
+      == .enumCase("video.export.append_audio.AV_-11861.OSSTATUS_-12651.8000A48B96C1"))
+}
+
+@Test("Encoder configuration travels with a real writer failure to the analytics queue")
+func audioWriterReportsLiveConfiguration() async throws {
+  let fixture = try await VideoExportFixture.make(
+    .init(frameCount: 30, audioChannelCount: 1, audioSampleRate: 8_000))
+  defer { fixture.remove() }
+  let asset = AVURLAsset(url: fixture.sourceURL)
+  let audioTrack = try #require(try await asset.loadTracks(withMediaType: .audio).first)
+  let reader = try AVAssetReader(asset: asset)
+  let directory = fixture.directory.appending(path: "destination")
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  let writer = try AVAssetWriter(outputURL: directory.appending(path: "output.mp4"), fileType: .mp4)
+  let stream = try await AVFoundationVideoExporter().makeAudioStream(
+    track: audioTrack, reader: reader, writer: writer)
+  try FileManager.default.removeItem(at: directory)
+  do {
+    try await AssetWriterCoordinator(reader: reader, writer: writer, streams: [stream]).run()
+    Issue.record("Writing to the removed output directory unexpectedly succeeded")
+  } catch {
+    let event = try await recordedVideoDiagnostic(error, stage: .export)
+    guard case .enumCase(let code) = event.props["code"] else {
+      Issue.record("Missing writer error code")
+      return
+    }
+    #expect(code.hasPrefix("video.export.start_writer."))
+    #expect(code.hasSuffix(".8000A48B96C1"))
+  }
+}
+
+@Test("Large native error codes retain their sign and encoder configuration within 64 characters")
+func boundedAudioFailureDiagnostic() async throws {
+  let native = NSError(domain: "NSItemProviderErrorDomain", code: .min)
+  let event = try await recordedVideoDiagnostic(
+    VideoExportFailure(
+      step: .finishWriter, cause: native,
+      audio: VideoAudioEncoding(inputRateHz: 192_000, channels: 2)), stage: .export)
+  #expect(
+    event.props["code"]
+      == .enumCase("video.export.finish_writer.ITE_z-1y2p0ij32e8e8.192000A48B96C2"))
+}
+
 @Test("Reader and writer guard rejections keep distinct steps without a native error")
 func exportGuardFailureDiagnostics() async throws {
   for step in [
