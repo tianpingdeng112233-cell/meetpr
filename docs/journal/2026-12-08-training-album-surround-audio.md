@@ -15,3 +15,9 @@ build 46 默认档的 reader 输出保留了源声道数，writer 请求最多�
 ## 已测边界
 
 模拟器使用发布线的原生裁剪及导出实现，分别测试整段和二次裁剪，再由正常档产物生成弱网小档并解码检查。22 份有效素材共 44 次正常导出、44 次小档导出通过，含 8–192 kHz PCM、5.1 声道、静音、旋转、HDR、4K60、120 fps、变帧率、不在关键帧处开始和 120 秒上限。这些是媒体管线样本；端到端送达证据见上节。纯音轨负对照被拒绝。另一个 ProRes 422 LT 样本在该模拟器的实际导出与系统独立解码均失败，系统 reader 报 -11833，系统 720p 导出报 -11838；相同文件在 macOS 系统 reader 可读。模拟器现象无法判定真机兼容性。
+
+## 仍需真机复验的系统相册编辑
+
+在同一条剪短的合成片叠加旋转、静音和滤镜后，训练页系统选片器仍显示正确缩略图。选中后未进入 MeetPR 编辑页，页面提示「视频处理失败」，本机后端未收到新上传。系统 assetsd 在生成编辑版时记录 com.apple.photos.error 47007 / NSCocoaErrorDomain 4097，VideoConversionService 在 AVAssetWritingPlanner 与 NUVideoExporter 中崩溃。选片器的 PhotosFileProvider 记录 PHAssetExportRequestErrorDomain 0 / PHPhotosErrorDomain -1。另一个 48 kHz 素材仅加滤镜也记录了系统编辑版生成失败。
+
+在模拟器对同一项分别请求 current、compatible、automatic，在两分钟观察窗内都没有收到对应的可读编辑文件。改传修改前的原片会违反裁剪与静音的预期。下次内部 iOS 27.2.1 真机验收使用合成素材，分别从空训练组导入仅剪短、仅滤镜、剪短叠加旋转和静音的版本，核实首次上传及收件的时长、画面方向、滤镜和静音。该问题独立于本 PR 修复的音频降混；学员现场是否同因尚未证实。
