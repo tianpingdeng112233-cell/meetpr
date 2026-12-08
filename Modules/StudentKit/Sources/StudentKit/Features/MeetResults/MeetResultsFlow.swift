@@ -107,25 +107,26 @@ private struct MeetDetailLoader: View {
   }
 }
 
-private struct MeetResultsPage: View {
+struct MeetResultsPage: View {
   let list: MeetResultList?
   let setNext: () -> Void
   let add: () -> Void
   let open: (UUID) -> Void
 
   var body: some View {
+    let best = list?.best
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
         VStack(alignment: .leading, spacing: 10) {
           HStack {
             Text(meetText(.bestTotal)).font(.caption.bold())
             Spacer()
-            if let points = MeetStyle.gl(list?.best?.glPoints) {
+            if let points = MeetStyle.gl(best?.glPoints) {
               Text(points).font(.subheadline.monospacedDigit())
             }
           }
-          MeetTotalNumber(value: list?.best?.totalKg)
-          if let best = list?.best {
+          MeetTotalNumber(value: best?.totalKg)
+          if let best {
             MeetLiftLine(summary: best)
             Text(best.meetDate + " · " + best.name).font(.caption)
           }
@@ -153,7 +154,7 @@ private struct MeetResultsPage: View {
               VStack(alignment: .leading, spacing: 5) {
                 HStack {
                   Text(result.name).font(.headline)
-                  if result.isTotalPr {
+                  if result.id == best?.id {
                     Text("PR").font(.caption2.bold()).padding(3).foregroundStyle(
                       Color.MeetPR.goldText
                     )

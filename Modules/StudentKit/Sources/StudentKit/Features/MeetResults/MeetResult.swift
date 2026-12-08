@@ -36,7 +36,16 @@ struct MeetResultList: Decodable, Sendable {
   var items: [MeetResultSummary]
   var target: MeetTarget?
 
-  var best: MeetResultSummary? { items.first(where: \.isTotalPr) }
+  var best: MeetResultSummary? {
+    items.lazy.compactMap { meet -> (meet: MeetResultSummary, total: Double)? in
+      guard let total = meet.totalKg.flatMap(Double.init), total.isFinite else { return nil }
+      return (meet, total)
+    }.max { lhs, rhs in
+      if lhs.meet.equipment != rhs.meet.equipment { return rhs.meet.equipment == .raw }
+      if lhs.total != rhs.total { return lhs.total < rhs.total }
+      return lhs.meet.meetDate > rhs.meet.meetDate
+    }?.meet
+  }
 }
 
 struct MeetResultSummary: Decodable, Identifiable, Hashable, Sendable {
