@@ -4,11 +4,7 @@
 
   enum VideoBadgePhotoLibrary {
     static func save(_ url: URL) async throws {
-      let current = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-      let status =
-        current == .notDetermined
-        ? await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        : current
+      let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
       guard status == .authorized || status == .limited else {
         throw VideoBadgePhotoLibraryError.permissionDenied
       }

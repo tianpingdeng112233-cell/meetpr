@@ -73,8 +73,8 @@ final class TrainingReminderSettingsViewModel {
     }
   }
 
-  func setEnabled(_ isEnabled: Bool) async {
-    guard settings.isEnabled != isEnabled else { return }
+  func setEnabled(_ isEnabled: Bool, confirmPermission: @MainActor () async -> Bool) async {
+    guard !isChangingAuthorization, settings.isEnabled != isEnabled else { return }
     guard isEnabled else {
       var newSettings = settings
       newSettings.isEnabled = false
@@ -93,6 +93,7 @@ final class TrainingReminderSettingsViewModel {
     case .denied:
       isAuthorized = false
     case .notDetermined:
+      guard await confirmPermission() else { return }
       isAuthorized = (try? await services.center.requestAuthorization()) == true
     }
 

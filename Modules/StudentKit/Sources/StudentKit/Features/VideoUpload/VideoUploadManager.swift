@@ -60,7 +60,6 @@ public actor VideoUploadManager {
   private var observers: [UUID: AsyncStream<VideoUploadEvent>.Continuation] = [:]
   private var backgroundEventTask: Task<Void, Never>?
   private var networkEventTask: Task<Void, Never>?
-  private var requestedNotificationAuthorization = false
   var lastNetworkAvailable: Bool?
   var lastNetworkChangeAt: Date?
 
@@ -137,7 +136,7 @@ public actor VideoUploadManager {
     let selection = beginSelection(
       studentID: studentID, trainingDate: trainingDate, setLogID: setLogID)
     defer { finishSelection(selection) }
-    await prepareUploadHandling()
+    activateBackgroundHandling()
     var retainedSourceURL: URL?
     var uploadTaskOwnsSource = false
     defer {
@@ -186,14 +185,6 @@ public actor VideoUploadManager {
     startUploadTask(recordID: id, sourceURL: managedSourceURL)
     uploadTaskOwnsSource = true
     return record
-  }
-
-  func prepareUploadHandling() async {
-    activateBackgroundHandling()
-    if !requestedNotificationAuthorization {
-      requestedNotificationAuthorization = true
-      await failureNotifier.requestAuthorization()
-    }
   }
 
   func activateBackgroundHandling() {

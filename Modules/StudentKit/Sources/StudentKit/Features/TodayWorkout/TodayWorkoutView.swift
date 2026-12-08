@@ -54,6 +54,7 @@ public struct TodayWorkoutView: View {
   @State private var quickLogToastTask: Task<Void, Never>?
   @State private var directCameraTarget: DirectCameraTarget?
   @State private var showingDirectCameraConsent = false
+  @State private var permissionPrompt = PermissionNoticePrompt()
   @State private var pendingDirectCameraTarget: DirectCameraTarget?
   @State private var preparingVideoSetID: UUID?
   @State private var retryTargetSetLogID: UUID?
@@ -454,10 +455,11 @@ public struct TodayWorkoutView: View {
           )
         }
       }
+      .permissionNotices(permissionPrompt)
       .alert(VideoPrivacyCopy.consentTitle, isPresented: $showingDirectCameraConsent) {
         Button(VideoPrivacyCopy.consentAgree) {
           videoViewModel.recordConsent()
-          directCameraTarget = pendingDirectCameraTarget
+          if let target = pendingDirectCameraTarget { presentRecorder(target) }
           pendingDirectCameraTarget = nil
         }
         Button(VideoPrivacyCopy.consentDecline, role: .cancel) {
@@ -1021,11 +1023,23 @@ public struct TodayWorkoutView: View {
       id: draft.id, trainingDate: selectedTrainingDate, slot: draft.pendingVideoSlot,
       badge: draft.videoBadge)
     if videoViewModel.hasConsented {
-      directCameraTarget = target
+      presentRecorder(target)
     } else {
       pendingDirectCameraTarget = target
       showingDirectCameraConsent = true
     }
+  }
+
+  private func presentRecorder(_ target: DirectCameraTarget) {
+    #if os(iOS)
+      Task {
+        // A denial opens the recorder's existing settings/recovery screen.
+        guard await PermissionNotice.record.authorize(using: permissionPrompt) != nil else {
+          return
+        }
+        directCameraTarget = target
+      }
+    #endif
   }
 
   private func attachDirectCameraVideo(
@@ -1039,6 +1053,11 @@ public struct TodayWorkoutView: View {
         await viewModel.resolveVideoSetLogID(draftID: target.id, trainingDate: target.trainingDate)
       })
     preparingVideoSetID = nil
+    #if os(iOS)
+      if videoViewModel.processingFailureMessage(forDraftID: target.id) == nil {
+        _ = await PermissionNotice.upload.authorize(using: permissionPrompt)
+      }
+    #endif
   }
 
   private func markReviewCompleted(for date: Date, setCount: Int) {

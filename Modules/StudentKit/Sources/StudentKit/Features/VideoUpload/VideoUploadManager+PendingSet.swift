@@ -104,7 +104,7 @@ extension VideoUploadManager {
       await remove(attachmentID: previous.id, waitsForPendingBinding: false)
     }
     try requirePendingBindingContext(recordID: recordID, generation: generation)
-    await prepareUploadHandling()
+    activateBackgroundHandling()
     try requirePendingBindingContext(recordID: recordID, generation: generation)
     let bounded = await service.isBackgroundWakeActive()
     try requirePendingBindingContext(recordID: recordID, generation: generation)

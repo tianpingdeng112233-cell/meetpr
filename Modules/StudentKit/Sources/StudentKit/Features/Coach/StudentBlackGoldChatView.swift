@@ -180,6 +180,7 @@ struct StudentBlackGoldChatView: View {
       if phase != .active { viewModel.isReadingActive = false }
     }
     .onDisappear { viewModel.isReadingActive = false }
+    .permissionNotices(permissionPrompt)
     .sheet(isPresented: $showsSetRefPicker) {
       if let setRefSharing {
         SetRefSharePicker(
@@ -635,17 +636,16 @@ struct StudentBlackGoldChatView: View {
       && viewModel.pending.isEmpty
   }
 
+  @State private var permissionPrompt = PermissionNoticePrompt()
+
   private func openCamera() async {
     #if os(iOS)
       guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
         photoUnavailable = true
         return
       }
-      let granted: Bool
-      switch AVCaptureDevice.authorizationStatus(for: .video) {
-      case .authorized: granted = true
-      case .notDetermined: granted = await AVCaptureDevice.requestAccess(for: .video)
-      default: granted = false
+      guard let granted = await PermissionNotice.chatPhoto.authorize(using: permissionPrompt) else {
+        return
       }
       if granted { showsCamera = true } else { cameraPermissionDenied = true }
     #else

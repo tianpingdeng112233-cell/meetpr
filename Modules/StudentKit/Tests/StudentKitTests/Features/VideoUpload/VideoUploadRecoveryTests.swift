@@ -103,7 +103,7 @@ import Testing
   try await waitUntil { await notifier.notifiedCounts == [1] }
 
   #expect(await harness.service.partAttempts[1] == 1)
-  #expect(await notifier.authorizationRequestCount == 1)
+  #expect(await notifier.authorizationRequestCount == 0)
   #expect(await notifier.notifiedCounts == [1])
   #expect(
     await notifier.destinations == [

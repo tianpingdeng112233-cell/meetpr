@@ -4,11 +4,10 @@ import Testing
 
 @testable import AppShell
 
-@Test(arguments: [UserRole.coach, .selfTrainStudent])
-func otherRolesStillRequestNotificationPermissionOnActivation(role: UserRole) {
+@Test(arguments: [UserRole.coach, .selfTrainStudent, .coachedStudent])
+func activationNeverRequestsNotificationPermission(role: UserRole) {
   var state = PushRegistrationStateMachine()
   _ = state.beginAuthenticatedSession(role: role)
-  #expect(state.actionsForActivation(authorization: .notDetermined) == [.requestAuthorization])
   #expect(state.actionsForActivation(authorization: .notDetermined).isEmpty)
 }
 
@@ -48,7 +47,7 @@ func otherRolesStillRequestNotificationPermissionOnActivation(role: UserRole) {
   var state = PushRegistrationStateMachine()
   let beganSession = state.beginAuthenticatedSession()
   #expect(beganSession)
-  #expect(state.actionsForActivation(authorization: .notDetermined) == [.requestAuthorization])
+  #expect(state.actionsForReminder(authorization: .notDetermined) == [.requestAuthorization])
   #expect(state.authorizationResolved(granted: false).isEmpty)
   #expect(state.actionsForActivation(authorization: .denied).isEmpty)
 }

@@ -2,21 +2,13 @@
   import Photos
 
   enum VideoLibrarySaver {
-    static func requestAuthorization() async -> Bool {
-      let current = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-      let status =
-        current == .notDetermined
-        ? await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        : current
-      return status == .authorized || status == .limited
-    }
-
     static func save(_ url: URL) async -> Bool {
       await save(.file(url))
     }
 
     static func save(_ source: RecordingAlbumSource) async -> Bool {
-      guard await requestAuthorization() else { return false }
+      let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+      guard status == .authorized || status == .limited else { return false }
       do {
         try await PHPhotoLibrary.shared().performChanges {
           switch source {
