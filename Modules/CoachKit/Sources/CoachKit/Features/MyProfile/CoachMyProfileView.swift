@@ -238,7 +238,7 @@ extension CoachMyProfileView {
             .font(.MeetPR.body(size: MeetPRFontMetrics.size14))
             .foregroundStyle(Color.MeetPR.textPrimary)
           Spacer()
-          Text(CoachMyProfileStrings.appVersionValue(viewModel.appVersion))
+          Text(viewModel.appVersion)
             .font(.MeetPR.mono(size: MeetPRFontMetrics.size13))
             .foregroundStyle(Color.MeetPR.textTertiary)
         }

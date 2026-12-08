@@ -122,6 +122,7 @@ public struct RootView: View {
   }
   public var body: some View {
     routedContent
+      .studentAppFeedback(session: session)
       .buttonStyle(PressScaleButtonStyle())
       .analyticsFrictionFeedbackPrompt()
       .modifier(AnalyticsRootModifier(session: session, mode: analyticsMode))
@@ -314,7 +315,6 @@ extension RootView {
       }
     )
   }
-
   private var evaluationPeriodDependencies: EvaluationPeriodDependencies {
     EvaluationPeriodDependencies(
       evaluations: studentEvaluations,

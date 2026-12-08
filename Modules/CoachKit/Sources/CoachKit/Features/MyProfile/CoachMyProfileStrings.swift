@@ -22,7 +22,6 @@ enum CoachMyProfileStrings {
     "coach.profile.privacyAndTermsSubtitle"
   )
   static let appVersion = CoachLocalization.localized("coach.profile.appVersion")
-  static let internalBeta = CoachLocalization.localized("coach.profile.internalBeta")
   static let logout = CoachLocalization.localized("coach.profile.logout")
   static let loggingOut = CoachLocalization.localized("coach.profile.loggingOut")
   static let contactUs = CoachLocalization.localized("coach.profile.contactUs")
@@ -60,12 +59,5 @@ enum CoachMyProfileStrings {
 
   static func inviteUsage(_ count: Int) -> String {
     CoachLocalization.localized("coach.profile.inviteUsage \(count)")
-  }
-
-  static func appVersionValue(_ version: String) -> String {
-    CoachLocalization.replacing(
-      "coach.profile.appVersionValue",
-      values: ["version": version, "channel": internalBeta]
-    )
   }
 }

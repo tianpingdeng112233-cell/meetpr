@@ -6,20 +6,23 @@ import ViewInspector
 @testable import AppShell
 
 @MainActor
-@Test func analyticsPrivacyBodyScrollsWithoutTruncationAndKeepsActionsOutside() throws {
+@Test(arguments: [MeetPRBuildTrack.china, .global])
+func analyticsPrivacyBodyScrollsWithoutTruncationAndKeepsActionsOutside(track: MeetPRBuildTrack)
+  throws
+{
   var confirmations = 0
-  let inspected = try AnalyticsPrivacyNotice(buildTrack: .global) { confirmations += 1 }.inspect()
+  let inspected = try AnalyticsPrivacyNotice(buildTrack: track) { confirmations += 1 }.inspect()
   let scroll = try inspected.find(ViewType.ScrollView.self)
-  let body = try scroll.find(text: AppShellStrings.analyticsPrivacyBody(for: .global))
+  let body = try scroll.find(text: AppShellStrings.analyticsPrivacyBody(for: track))
   #expect(try body.lineLimit() == nil)
   #expect(try body.fixedSize().vertical)
   #expect(scroll.findAll(ViewType.Button.self).isEmpty)
   #expect(scroll.findAll(ViewType.Link.self).isEmpty)
   let title = try inspected.find(text: AppShellStrings.analyticsPrivacyTitle)
   #expect(!title.pathToRoot.contains("scrollView"))
-  #expect(
-    try inspected.find(link: AnalyticsPrivacyNotice.privacyPolicyURL).url()
-      == AnalyticsPrivacyNotice.privacyPolicyURL)
+  let policy = try #require(
+    URL(string: track == .china ? "https://meetpr.cn/privacy/" : "https://meetpr.app/privacy"))
+  #expect(try inspected.find(link: policy).url() == policy)
   try inspected.find(button: AppShellStrings.acknowledge).tap()
   #expect(confirmations == 1)
 }

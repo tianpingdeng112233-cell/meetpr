@@ -365,6 +365,21 @@ private struct MinimumAppVersion: Decodable, Sendable {
   let minBuild: Int
 }
 
+extension APIClient {
+  public func postMultipart(path: String, body: Data, boundary: String, accessToken: String)
+    async throws -> APIResponse
+  {
+    var request = URLRequest(url: url(path: path))
+    request.httpMethod = "POST"
+    request.httpBody = body
+    request.setValue(
+      "multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    authorize(&request, accessToken: accessToken)
+    return try await performResponse(request, unauthorizedAccessToken: accessToken)
+  }
+}
+
 private final class UnauthorizedRecoveryStore: @unchecked Sendable {
   private let lock = NSLock()
   private var handler: APIClient.UnauthorizedRecovery?

@@ -27,6 +27,8 @@ public struct BindGateView<
   @State private var viewModel: BindGateViewModel
   @Environment(\.scenePhase) private var scenePhase
 
+  @State private var showSettings = false
+
   private let studentId: UUID
   private let bind: any BindRepository
   private let stash: any PendingBindCodeStoring
@@ -86,6 +88,28 @@ public struct BindGateView<
 
   public var body: some View {
     gateBody
+      .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+        if case .bound = viewModel.state {
+          EmptyView()
+        } else {
+          Button {
+            showSettings = true
+          } label: {
+            Label(StudentStrings.localized(.profileSettings), systemImage: "gearshape")
+          }
+          .padding(.horizontal).frame(minHeight: MeetPRSpacing.minimumHitTarget)
+        }
+      }
+      .sheet(isPresented: $showSettings) {
+        NavigationStack {
+          ProfilePage(title: StudentStrings.localized(.profileSettings)) {
+            ComplianceSettingsGroup()
+          }
+          .toolbar {
+            Button(DesignSystemStrings.done) { showSettings = false }
+          }
+        }
+      }
       .task(id: bindingRefreshRevision) {
         if viewModel.state == .loading || bindingRefreshRevision > 0 {
           await viewModel.load()
