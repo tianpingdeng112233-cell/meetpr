@@ -123,6 +123,7 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
         onCycleOutlook: onCycleOutlook
       )
 
+      MeetEntryCard(reminder: true)
       if let handoffSummary {
         PlanHandoffSubtitle(summary: handoffSummary)
       }
