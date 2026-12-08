@@ -6,8 +6,6 @@ import SwiftUI
 
 @available(iOS 17.0, macOS 14.0, *)
 struct GrowthE1RMCard: View {
-  @Environment(MeetResultStore.self) private var meets: MeetResultStore?
-  @State private var selectedMeet: MeetChartMarker?
   let snapshot: GrowthCurveSnapshot
   let range: GrowthTimeRange
   let isGlobalTrainingEmpty: Bool
@@ -99,22 +97,12 @@ struct GrowthE1RMCard: View {
         )
         .frame(height: 126)
       case .chart:
-        GrowthE1RMChart(
-          snapshot: snapshot, selectedPointID: selectedPointID,
-          markers: MeetChartMarker.markers(
-            in: meets?.list?.items ?? [], family: snapshot.family, range: range),
-          selectMeet: { selectedMeet = $0 },
-          onSelectPoint: { pointID in
-            selectedMeet = nil
-            selectedPointID = pointID
-            onSelectPoint(pointID)
-          }
-        )
+        GrowthE1RMChart(snapshot: snapshot, selectedPointID: selectedPointID) { pointID in
+          selectedPointID = pointID
+          onSelectPoint(pointID)
+        }
         .aspectRatio(320 / 118, contentMode: .fit)
         .padding(.top, MeetPRSpacing.space2)
-        if let selectedMeet {
-          Text(selectedMeet.label).font(.caption).foregroundStyle(Color.MeetPR.goldText)
-        }
         Text(StudentStrings.localized(.e1rmSourceHint))
           .font(.MeetPR.body(size: MeetPRFontMetrics.size10))
           .foregroundStyle(Color.MeetPR.textMuted)
@@ -126,10 +114,7 @@ struct GrowthE1RMCard: View {
     .background(Color.MeetPR.surfaceCard)
     .clipShape(.rect(cornerRadius: MeetPRRadius.card))
     .accessibilityElement(children: .contain)
-    .onChange(of: range) { _, _ in
-      selectedPointID = nil
-      selectedMeet = nil
-    }
+    .onChange(of: range) { _, _ in selectedPointID = nil }
     .onChange(of: snapshot) { _, _ in selectedPointID = nil }
   }
 
@@ -152,14 +137,11 @@ struct GrowthE1RMCard: View {
 private struct GrowthE1RMChart: View {
   let snapshot: GrowthCurveSnapshot
   let selectedPointID: UUID?
-  let markers: [MeetChartMarker]
-  let selectMeet: (MeetChartMarker) -> Void
   let onSelectPoint: (UUID) -> Void
 
   var body: some View {
     GeometryReader { proxy in
-      let geometry = GrowthChartGeometry(
-        snapshot: snapshot, size: proxy.size, meetDates: markers.map(\.date))
+      let geometry = GrowthChartGeometry(snapshot: snapshot, size: proxy.size)
       ZStack {
         Canvas { context, _ in
           drawGrid(context: &context, geometry: geometry)
@@ -179,14 +161,6 @@ private struct GrowthE1RMChart: View {
         }
       )
       .accessibilityRepresentation { accessiblePoints(geometry) }
-      .overlay {
-        ZStack {
-          ForEach(markers) { marker in
-            MeetMarkerButton(marker: marker) { selectMeet(marker) }
-              .position(geometry.markerPosition(marker))
-          }
-        }
-      }
     }
   }
 
@@ -416,11 +390,11 @@ private struct GrowthChartGeometry {
   let lowValue: Double
   let highValue: Double
 
-  init(snapshot: GrowthCurveSnapshot, size: CGSize, meetDates: [Date]) {
+  init(snapshot: GrowthCurveSnapshot, size: CGSize) {
     self.samples = snapshot.samples
     self.rawEligiblePoints = snapshot.rawEligiblePoints
     self.chartCurrentPoint = snapshot.chartCurrentPoint
-    self.dateAxis = GrowthChartDateAxis(snapshot: snapshot, meetDates: meetDates)
+    self.dateAxis = GrowthChartDateAxis(snapshot: snapshot)
     self.size = size
     let values = snapshot.samples.map(\.valueKg) + snapshot.rawEligiblePoints.map(\.e1RMKg)
     let minimum = values.min() ?? 0
@@ -428,10 +402,6 @@ private struct GrowthChartGeometry {
     let span = max(maximum - minimum, 1)
     self.lowValue = minimum - span * 0.35 - 1
     self.highValue = maximum + span * 0.12 + 1
-  }
-
-  func markerPosition(_ marker: MeetChartMarker) -> CGPoint {
-    plotPoint(date: marker.date, valueKg: min(max(marker.value, lowValue), highValue))
   }
 
   var plotPoints: [CGPoint] {
@@ -537,10 +507,10 @@ struct GrowthChartDateAxis: Equatable, Sendable {
   let endDate: Date
   let currentPointDate: Date?
 
-  init(snapshot: GrowthCurveSnapshot, meetDates: [Date] = []) {
+  init(snapshot: GrowthCurveSnapshot) {
     self.init(
       plotDates: snapshot.samples.map(\.date)
-        + snapshot.rawEligiblePoints.map(\.computedAt) + meetDates,
+        + snapshot.rawEligiblePoints.map(\.computedAt),
       currentPointDate: snapshot.chartCurrentPoint?.computedAt
     )
   }

@@ -4,8 +4,6 @@ import SwiftUI
 
 struct GrowthTotalCard: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-  @Environment(MeetResultStore.self) private var meets: MeetResultStore?
-  @State private var selectedMeet: MeetChartMarker?
   let presentation: GrowthTotalPresentation
   let range: GrowthTimeRange
   let onCycleRange: () -> Void
@@ -51,16 +49,9 @@ struct GrowthTotalCard: View {
       }
       switch presentation.state {
       case .chart:
-        GrowthTotalChart(
-          samples: presentation.samples,
-          markers: MeetChartMarker.markers(in: meets?.list?.items ?? [], family: nil, range: range),
-          selectMeet: { selectedMeet = $0 }
-        )
-        .aspectRatio(320 / 118, contentMode: .fit)
-        .padding(.top, MeetPRSpacing.space2)
-        if let selectedMeet {
-          Text(selectedMeet.label).font(.caption).foregroundStyle(Color.MeetPR.goldText)
-        }
+        GrowthTotalChart(samples: presentation.samples)
+          .aspectRatio(320 / 118, contentMode: .fit)
+          .padding(.top, MeetPRSpacing.space2)
       case .missing:
         VStack(spacing: MeetPRSpacing.space3) {
           Text(StudentStrings.localized(.progressTotalEmpty))
@@ -82,7 +73,6 @@ struct GrowthTotalCard: View {
         .frame(minHeight: 126)
       }
     }
-    .onChange(of: range) { _, _ in selectedMeet = nil }
     .padding(MeetPRSpacing.space4)
     .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: MeetPRRadius.card))
   }
@@ -120,42 +110,19 @@ private struct GrowthTotalRangeControl: View {
 
 private struct GrowthTotalChart: View {
   let samples: [GrowthTotalPoint]
-  let markers: [MeetChartMarker]
-  let selectMeet: (MeetChartMarker) -> Void
 
   var body: some View {
-    Chart {
-      ForEach(samples, id: \.date) { sample in
-        LineMark(x: .value("Date", sample.date), y: .value("kg", sample.valueKg))
-          .foregroundStyle(Color.MeetPR.gold500)
-          .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+    Chart(samples, id: \.date) { sample in
+      LineMark(x: .value("Date", sample.date), y: .value("kg", sample.valueKg))
+        .foregroundStyle(Color.MeetPR.gold500)
+        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+      PointMark(x: .value("Date", sample.date), y: .value("kg", sample.valueKg))
+        .foregroundStyle(Color.MeetPR.gold500)
+        .symbolSize(sample == samples.last ? 40 : 28)
+      if sample != samples.last {
         PointMark(x: .value("Date", sample.date), y: .value("kg", sample.valueKg))
-          .foregroundStyle(Color.MeetPR.gold500)
-          .symbolSize(sample == samples.last ? 40 : 28)
-        if sample != samples.last {
-          PointMark(x: .value("Date", sample.date), y: .value("kg", sample.valueKg))
-            .foregroundStyle(Color.MeetPR.surfaceCard)
-            .symbolSize(12)
-        }
-      }
-      ForEach(markers) { marker in
-        RuleMark(x: .value("Date", marker.date)).foregroundStyle(.clear)
-      }
-    }
-    .chartOverlay { chart in
-      GeometryReader { layout in
-        if let frame = chart.plotFrame {
-          let plot = layout[frame]
-          ForEach(markers) { marker in
-            if let x = chart.position(forX: marker.date),
-              let y = chart.position(
-                forY: min(max(marker.value, domain.lowerBound), domain.upperBound))
-            {
-              MeetMarkerButton(marker: marker) { selectMeet(marker) }
-                .position(x: plot.minX + x, y: plot.minY + y)
-            }
-          }
-        }
+          .foregroundStyle(Color.MeetPR.surfaceCard)
+          .symbolSize(12)
       }
     }
     .chartYScale(domain: domain)
@@ -166,20 +133,9 @@ private struct GrowthTotalChart: View {
       }
     }
     .chartXAxis {
-      if markers.isEmpty {
-        AxisMarks(values: [samples.first?.date, samples.last?.date].compactMap { $0 }) { _ in
-          AxisValueLabel(format: .dateTime.month(.twoDigits).day(.twoDigits))
-            .foregroundStyle(Color.MeetPR.textMuted)
-        }
-      } else {
-        let dates = samples.map(\.date) + markers.map(\.date)
-        AxisMarks(values: [dates.min(), dates.max()].compactMap { $0 }) { value in
-          if let date = value.as(Date.self) {
-            AxisValueLabel(anchor: date == dates.min() ? .topLeading : .topTrailing) {
-              Text(date.formatted(.dateTime.month(.twoDigits).day(.twoDigits))).fixedSize()
-            }.foregroundStyle(Color.MeetPR.textMuted)
-          }
-        }
+      AxisMarks(values: [samples.first?.date, samples.last?.date].compactMap { $0 }) { _ in
+        AxisValueLabel(format: .dateTime.month(.twoDigits).day(.twoDigits))
+          .foregroundStyle(Color.MeetPR.textMuted)
       }
     }
   }

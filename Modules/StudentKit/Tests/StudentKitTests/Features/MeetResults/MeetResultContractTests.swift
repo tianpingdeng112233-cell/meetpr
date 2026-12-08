@@ -6,6 +6,11 @@ import Testing
 
 @testable import StudentKit
 
+#if os(macOS)
+  import AppKit
+  import SwiftUI
+#endif
+
 @Test func meetDraftEncodesSkippedAttemptsAndNoLiftExplicitly() throws {
   var draft = MeetResultDraft(profileGender: nil)
   draft.name = "Club Open"
@@ -79,19 +84,77 @@ import Testing
   #expect(!MeetResultDraft(profileGender: "female", detail: detail).showsSaveHint)
 }
 
-@Test func meetRecordsUseReturnedFlagsAndActualMarkerValues() throws {
+@Test func meetRecordsUseReturnedFlagsAndPreviousTotalDelta() throws {
   let detail = try MeetPRCodec.decoder.decode(MeetResultDetail.self, from: Data(meetResponse.utf8))
   #expect(detail.records.message == meetText(.recordAll))
   #expect(MeetRecords(total: false, squat: false, bench: false, deadlift: false).message == nil)
   let partial = MeetRecords(total: false, squat: true, bench: false, deadlift: true)
   #expect(partial.lifts == [.squat, .deadlift])
   #expect(detail.previousTotalDeltaKg == "20.00")
-  let marker = try #require(
-    MeetChartMarker.markers(in: [detail.summary], family: .squat, range: .all).first)
-  #expect(marker.value == 192.5)
-  #expect(
-    MeetChartMarker.markers(in: [detail.summary], family: nil, range: .all).first?.value == 512.5)
 }
+
+#if os(macOS)
+  @MainActor @Test func meetResultsAddNoInteractivePointsToTrainingCharts() async throws {
+    let list = Data(#"{"items":[\#(meetResponse)]}"#.utf8)
+    let repo = BackendOnboardingRepository(
+      api: APIClient(transport: { _ in APIResponse(data: list, statusCode: 200) }),
+      session: MeetFixtureSession())
+    let id = StudentDemoSeed.studentID
+    let model = ProgressDataModel(
+      studentID: id,
+      plans: InMemoryStudentPlanRepository(
+        store: TestStudentPlanStore(seed: [id: StudentDemoSeed.makePlanView()])),
+      logs: InMemoryStudentTrainingLogRepository(),
+      e1rm: InMemoryE1RMRepository(seedPoints: StudentDemoSeed.makeE1RMHistory(studentID: id)),
+      onboarding: nil, feedback: nil)
+    await model.load()
+
+    let store = MeetResultStore(studentID: id, onboarding: repo)
+    let emptyStore = MeetResultStore(studentID: id, onboarding: repo)
+    await store.load()
+    try #require(store.list?.items.count == 1)
+
+    func checkChart(_ chart: some View) throws {
+      let training = focusableControls(chart, store: emptyStore)
+      let loaded = focusableControls(chart, store: store)
+      try #require(training > 0)
+      #expect(loaded == training)
+    }
+
+    let total = model.total(range: .all)
+    try #require(total.state == .chart)
+    try checkChart(GrowthTotalCard(presentation: total, range: .all, onCycleRange: {}))
+    for family in LiftFamily.allCases {
+      let snapshot = model.snapshot(family: family, range: .all)
+      try #require(snapshot.cardState == .chart)
+      try checkChart(
+        GrowthE1RMCard(
+          snapshot: snapshot, range: .all, isGlobalTrainingEmpty: false,
+          onOpenTraining: {}, onCycleRange: {}, onSelectPoint: { _ in }))
+    }
+  }
+
+  @MainActor private func focusableControls(_ chart: some View, store: MeetResultStore) -> Int {
+    _ = NSApplication.shared
+    let host = NSHostingView(rootView: chart.environment(store).frame(width: 350))
+    let window = NSWindow(
+      contentRect: CGRect(origin: .zero, size: host.fittingSize),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.orderOut(nil) }
+    window.layoutIfNeeded()
+    window.displayIfNeeded()
+    // A selectable meet point adds a button to the native keyboard navigation loop.
+    window.recalculateKeyViewLoop()
+    var visited = Set<ObjectIdentifier>()
+    var next = host.nextKeyView
+    while let view = next, view !== host, visited.insert(ObjectIdentifier(view)).inserted {
+      next = view.nextKeyView
+    }
+    return visited.count
+  }
+#endif
 
 private let meetResponse = makeMeetResponse(
   squat: "192.50", bench: "100", deadlift: "220", total: "512.50", points: "101.42")
