@@ -36,9 +36,9 @@ struct UnboundTabPreview: View {
             .visibleWeek
           {
             TrainingWeekCalendarRow(
-              cells: week.calendarCells, today: .now, onSelect: { _ in }, onSwipe: { _ in }
+              cells: week.calendarCells, today: .now, isExample: true,
+              onSelect: { _ in }, onSwipe: { _ in }
             )
-            .environment(\.planHandoffPreview, true)
             .opacity(0.5)
           }
           Text(

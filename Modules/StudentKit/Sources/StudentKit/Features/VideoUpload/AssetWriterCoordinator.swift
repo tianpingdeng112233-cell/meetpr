@@ -5,6 +5,7 @@ struct AssetWriterStream: @unchecked Sendable {
   let input: AVAssetWriterInput
   let output: AVAssetReaderOutput
   let label: String
+  var audio: VideoAudioEncoding?
 }
 
 /// Owns AVFoundation's callback-based transfer loop and narrows its unchecked
@@ -56,11 +57,11 @@ final class AssetWriterCoordinator: @unchecked Sendable {
     lock.unlock()
 
     guard writerStarted else {
-      fail("Unable to start the asset writer", underlying: writer.error)
+      fail(.startWriter, "Unable to start the asset writer", underlying: writer.error)
       return
     }
     guard readerStarted else {
-      fail("Unable to start the asset reader", underlying: reader.error)
+      fail(.startReader, "Unable to start the asset reader", underlying: reader.error)
       return
     }
 
@@ -80,7 +81,9 @@ final class AssetWriterCoordinator: @unchecked Sendable {
         return
       }
       guard stream.input.append(sampleBuffer) else {
-        fail("Unable to append a \(stream.label) sample", underlying: writer.error)
+        fail(
+          stream.input.mediaType == .audio ? .appendAudio : .appendVideo,
+          "Unable to append a \(stream.label) sample", underlying: writer.error)
         return
       }
     }
@@ -104,7 +107,7 @@ final class AssetWriterCoordinator: @unchecked Sendable {
     case .cancelled:
       cancel()
     default:
-      fail("Asset reader did not complete", underlying: reader.error)
+      fail(.finishReader, "Asset reader did not complete", underlying: reader.error)
     }
   }
 
@@ -115,7 +118,7 @@ final class AssetWriterCoordinator: @unchecked Sendable {
     case .cancelled:
       complete(with: .failure(CancellationError()))
     default:
-      fail("Asset writer did not complete", underlying: writer.error)
+      fail(.finishWriter, "Asset writer did not complete", underlying: writer.error)
     }
   }
 
@@ -149,17 +152,18 @@ final class AssetWriterCoordinator: @unchecked Sendable {
     }
   }
 
-  private func fail(_ message: String, underlying: (any Error)?) {
-    let reason = underlying.map { "\(message): \($0.localizedDescription)" } ?? message
+  private func fail(_ step: VideoExportStep, _ message: String, underlying: (any Error)?) {
+    let failure = VideoExportFailure.rejected(
+      step, message, underlying: underlying, audio: streams.compactMap(\.audio).first)
     let startedState = lock.withLock { (writerHasStarted, readerHasStarted) }
     guard startedState.0 else {
-      complete(with: .failure(VideoUploadError.exportFailed(reason)))
+      complete(with: .failure(failure))
       return
     }
     transferQueue.async { [self] in
       if startedState.1 { reader.cancelReading() }
       writer.cancelWriting()
-      complete(with: .failure(VideoUploadError.exportFailed(reason)))
+      complete(with: .failure(failure))
     }
   }
 

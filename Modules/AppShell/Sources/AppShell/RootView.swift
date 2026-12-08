@@ -126,12 +126,13 @@ public struct RootView: View {
       .analyticsFrictionFeedbackPrompt()
       .modifier(AnalyticsRootModifier(session: session, mode: analyticsMode))
       .onChange(of: scenePhase) { _, phase in
-        // Intent is recorded synchronously; the controller serializes the
-        // async application so rapid flips cannot land out of order.
         switch phase {
         case .active:
           chatSession.noteScenePhase(isActive: true)
           pushRegistrar?.applicationDidBecomeActive()
+          if case .authenticated(let user) = session.state, user.role == .coachedStudent {
+            Task { await studentVideoUploads?.manager.resumeInForeground(studentID: user.id) }
+          }
         case .background:
           chatSession.noteScenePhase(isActive: false)
         case .inactive:
@@ -145,7 +146,6 @@ public struct RootView: View {
         pushRegistrar?.authenticatedSessionDidEnd()
       }
   }
-
   @ViewBuilder
   private var routedContent: some View {
     switch session.state {

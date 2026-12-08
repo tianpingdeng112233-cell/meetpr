@@ -80,9 +80,15 @@ public struct VideoFileChunker: Sendable {
 extension VideoAttachment {
   /// Count each PUT once, including the shorter final chunk and restored ETags.
   func uploadFraction(partSize: Int, sentBytes: [Int: Int64] = [:]) -> Double {
-    if status == .uploaded { return 1 }
+    guard sizeBytes > 0 else { return status == .uploaded ? 1 : 0 }
+    return Double(self.sentBytes(partSize: partSize, sentBytes: sentBytes)) / Double(sizeBytes)
+  }
+
+  func sentBytes(partSize: Int, sentBytes: [Int: Int64] = [:]) -> Int64 {
+    if status == .uploaded { return sizeBytes }
     guard sizeBytes > 0, partSize > 0 else { return 0 }
-    let chunkSize = Int64(partSize)
+    let chunkSize = Int64(transfer.sessionPartSize ?? partSize)
+    guard chunkSize > 0 else { return 0 }
     var bytesByPart = sentBytes
     for part in uploadedParts { bytesByPart[part.partNumber] = chunkSize }
     var sent: Int64 = 0
@@ -91,6 +97,6 @@ extension VideoAttachment {
       let remaining = sizeBytes - Int64(number - 1) * chunkSize
       sent += min(max(0, bytes), min(chunkSize, remaining))
     }
-    return Double(sent) / Double(sizeBytes)
+    return sent
   }
 }

@@ -69,6 +69,9 @@ public protocol StudentPlanRepository: Sendable {
   @discardableResult
   func completeDay(id: UUID, studentID: UUID, actualCompletionDate: String?) async throws
     -> PlanDayCompletion
+  func completeDay(
+    id: UUID, studentID: UUID, actualCompletionDate: String?, fill: [DayCompletionFill]?
+  ) async throws -> PlanDayCompletion
   func undoDayCompletion(id: UUID, studentID: UUID) async throws
 }
 
@@ -122,6 +125,12 @@ extension StudentPlanRepository {
   {
     guard actualCompletionDate == nil else { throw PlanDayCompletionError.unavailable }
     return try await completeDay(id: id, studentID: studentID)
+  }
+
+  public func completeDay(
+    id: UUID, studentID: UUID, actualCompletionDate: String?, fill: [DayCompletionFill]?
+  ) async throws -> PlanDayCompletion {
+    try await completeDay(id: id, studentID: studentID, actualCompletionDate: actualCompletionDate)
   }
 
   public func undoDayCompletion(id: UUID, studentID: UUID) async throws {

@@ -20,6 +20,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
   public let completed: Bool
   public let failed: Bool
   public let isWarmup: Bool
+  public let filledBy: String?
   public let assumed: Bool
 
   public init(
@@ -38,6 +39,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     completed: Bool,
     failed: Bool = false,
     isWarmup: Bool = false,
+    filledBy: String? = nil,
     assumed: Bool = false
   ) {
     self.id = id
@@ -55,6 +57,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     self.completed = completed
     self.failed = failed
     self.isWarmup = isWarmup
+    self.filledBy = filledBy
     self.assumed = assumed
   }
 
@@ -75,6 +78,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     completed = try container.decode(Bool.self, forKey: .completed)
     failed = try container.decodeIfPresent(Bool.self, forKey: .failed) ?? false
     isWarmup = try container.decodeIfPresent(Bool.self, forKey: .isWarmup) ?? false
+    filledBy = try container.decodeIfPresent(String.self, forKey: .filledBy)
     assumed = try container.decodeIfPresent(Bool.self, forKey: .assumed) ?? false
   }
 
@@ -99,6 +103,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     try container.encode(completed, forKey: .completed)
     try container.encode(failed, forKey: .failed)
     try container.encode(isWarmup, forKey: .isWarmup)
+    try container.encodeIfPresent(filledBy, forKey: .filledBy)
     try container.encode(assumed, forKey: .assumed)
   }
 
@@ -178,7 +183,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     case completed
     case failed
     case isWarmup
-    case assumed
+    case filledBy, assumed
   }
 
   /// Coach calibration is authoritative for strength calculations while the

@@ -2,17 +2,16 @@ import Foundation
 @preconcurrency import UserNotifications
 
 extension UploadFailureNotifier {
-  public func scheduleCompletionTimeout(
-    count: Int, deadline: Date, destination: UploadFailureDestination
-  ) async {
-    guard count > 0 else { return }
-    let content = Self.completionContent(count: count, completed: false, destination: destination)
-    content.userInfo["videoCompletionTimeout"] = true
-    let delay = deadline.timeIntervalSinceNow
-    let trigger =
-      delay > 0
-      ? UNTimeIntervalNotificationTrigger(timeInterval: max(1, delay), repeats: false) : nil
-    await replaceAggregate(content: content, trigger: trigger)
+  public func cancelLegacyTimeouts() async {
+    await UploadNotificationDeliveryQueue.shared.perform { [center] in
+      let obsolete = await center.pendingNotificationRequests().filter {
+        $0.identifier == Self.notificationIdentifier
+          && $0.content.userInfo["videoCompletionTimeout"] as? Bool == true
+      }
+      if !obsolete.isEmpty {
+        center.removePendingNotificationRequests(withIdentifiers: obsolete.map(\.identifier))
+      }
+    }
   }
 
   public func notifyWorkoutCompleted(count: Int, destination: UploadFailureDestination) async {

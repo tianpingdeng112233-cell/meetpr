@@ -17,7 +17,7 @@ import Observation
   private var automatic = false
   private var draining = false
   private var priorityDay: UUID?
-  private var worker: Task<Void, Never>?
+  private(set) var worker: Task<Void, Never>?
   private var retryTimer: Task<Void, Never>?
   private var networkTask: Task<Void, Never>?
   private var retryAttempt = 0
@@ -125,7 +125,13 @@ import Observation
   }
 
   func overlay(dayID: UUID, drafts: [TodayWorkoutSetRowDraft]) -> [TodayWorkoutSetRowDraft] {
-    var next = records
+    // Completion can replace a synced, unfinished log before the next plan read.
+    // Its old receipt must not hide the canonical fill or recreate it after undo.
+    let filledIDs = Set(drafts.filter { $0.filledBy != nil }.map(\.id))
+    var next = records.filter { record in
+      !(record.dayID == dayID && record.synced && !record.deleting
+        && !record.draft.completed && !record.draft.failed && filledIDs.contains(record.draft.id))
+    }
     for index in next.indices where next[index].dayID == dayID && next[index].synced {
       let local = next[index].draft
       let server = drafts.first { $0.loggedSetID != nil && $0.loggedSetID == local.loggedSetID }
@@ -199,6 +205,8 @@ import Observation
     wake()
   }
 
+  @TaskLocal static var drainingQueue: ObjectIdentifier?
+
   func drain() async {
     guard active, !draining else { return }
     draining = true
@@ -254,7 +262,7 @@ import Observation
     retryTimer?.cancel()
     worker = Task { [weak self] in
       guard let self else { return }
-      await self.drain()
+      await Self.$drainingQueue.withValue(ObjectIdentifier(self)) { await self.drain() }
       self.worker = nil
       guard self.active, self.nextRecord() != nil else { return }
       let seconds = min(30, 1 << min(self.retryAttempt, 5))
@@ -265,7 +273,6 @@ import Observation
       }
     }
   }
-
 }
 
 extension SetSyncQueue {

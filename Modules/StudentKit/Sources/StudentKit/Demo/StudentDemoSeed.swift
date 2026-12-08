@@ -28,7 +28,6 @@ public enum StudentDemoSeed {
     todayOffset: Int = 3,
     selectedCalendar: Calendar = .current
   ) -> StudentPlanView {
-    _ = seedResumeVisit
     return previewPlan(
       weekIndex: weekIndex, today: today, todayOffset: todayOffset,
       selectedCalendar: selectedCalendar)
@@ -79,16 +78,6 @@ public enum StudentDemoSeed {
             days: days
           ))))
   }
-
-  /// Reproduce the cross-day entry on the demo account without changing the device clock.
-  private static let seedResumeVisit: Void = {
-    guard ProcessInfo.processInfo.arguments.contains("--spec115-resume") else { return }
-    let today = WorkoutDatePolicy.gymDayToday()
-    guard let lastWeek = WorkoutDatePolicy.deviceCalendar.date(byAdding: .day, value: -7, to: today)
-    else { return }
-    WorkoutResumeVisits().continueDay(
-      student: studentID, plan: uuid(301), day: uuid(1002), today: lastWeek)
-  }()
 
   public static func makeHistoricalLogs(
     studentID: UUID = Self.studentID,

@@ -19,11 +19,14 @@ struct CompletedSetVideoButton: View {
           StudentStrings.localized(.videoNotDelivered), systemImage: "exclamationmark.triangle.fill"
         )
         .font(.footnote)
-        .foregroundStyle(Color.MeetPR.danger)
+        .foregroundStyle(Color.MeetPR.failure)
         .frame(minHeight: MeetPRSpacing.minimumHitTarget)
       }
       .buttonStyle(.plain)
       .accessibilityIdentifier("completedVideo.failed.\(number)")
+    } else if upload != nil && video == nil {
+      Image(systemName: "video.fill").foregroundStyle(Color.MeetPR.textMuted)
+        .accessibilityLabel(StudentStrings.localized(.videoAttachmentV3Controls007))
     } else if reservesSpace || video != nil {
       // Inherit the row's text height/baseline; the overlay owns the larger hit area.
       Text(verbatim: " ")

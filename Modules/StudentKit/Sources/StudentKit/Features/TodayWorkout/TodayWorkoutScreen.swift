@@ -4,11 +4,12 @@ import DesignSystem
 import SwiftUI
 
 enum TodayWorkoutDayState: Equatable {
-  case completed(canUndo: Bool)
+  case completed(canUndo: Bool, editable: Bool = false)
   case current
   case upcoming(previousDay: StudentPlanDay?)
 
   var isEditable: Bool {
+    if case .completed(_, let editable) = self { return editable }
     if case .current = self { return true }
     return false
   }
@@ -65,10 +66,8 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
   var showsCoach = true
   var onEditProfile: () -> Void = {}
   var handoffSummary: StudentPlanHandoff.Entry?
-  var previewDay: StudentPlanDay?
-  var showsHandoffNotice = false
-  var onDismissHandoff: () -> Void = {}
-  var resumeNotice: String?
+  var browsingUpcoming = false
+  var showsReturnToCurrent = false
   var onCycleOutlook: (() -> Void)?
 
   @State private var scrollTarget: UUID?
@@ -120,18 +119,15 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
         onNotifications: onNotifications,
         showsBackToToday: showsBackToToday,
         onBackToToday: onBackToToday,
-        isPlanPreview: previewDay != nil, onCycleOutlook: onCycleOutlook
+        browsingUpcoming: browsingUpcoming, showsReturnToCurrent: showsReturnToCurrent,
+        onCycleOutlook: onCycleOutlook
       )
 
       if let handoffSummary {
-        PlanHandoffSubtitle(summary: handoffSummary, preview: previewDay != nil)
-      }
-      if showsHandoffNotice, previewDay == nil {
-        PlanHandoffNotice(onDismiss: onDismissHandoff)
+        PlanHandoffSubtitle(summary: handoffSummary)
       }
       if let weightEntry, let studentID {
         MeetWeightStrip(studentID: studentID, model: weightEntry, onEditMeet: onEditMeet)
-          .disabled(previewDay != nil)
       }
       if let emptyState {
         TrainingEmptyStateView(
@@ -145,14 +141,6 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
                 key: RestRingHeaderBottomKey.self, value: proxy.frame(in: .global).maxY)
             }
           }
-        if let resumeNotice {
-          Text(resumeNotice)
-            .font(.footnote)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(Color.MeetPR.goldText.opacity(0.08), in: .rect(cornerRadius: 8))
-            .transition(.opacity)
-        }
         screenContent
       }
     }
@@ -185,36 +173,32 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
 
   @ViewBuilder
   private var screenContent: some View {
-    if let previewDay {
-      PlanHandoffPreview(day: previewDay)
-    } else {
-      switch content {
-      case .loading:
-        ProgressView()
-          .frame(maxWidth: .infinity, minHeight: 220)
-      case .workout(let presentation):
-        if videoFailureCount > 0 {
-          VideoFailureBanner(
-            count: videoFailureCount, historical: !dayState.isEditable, retry: onRetryVideos)
-        }
-        AllDaySheetView(
-          presentation: presentation, viewModel: accessoryViewModel,
-          editable: dayState.isEditable, today: gymDayToday,
-          onVideo: onVideoAction, onNote: onExerciseNote)
-        completionContent(presentation)
-      case .noPlan:
-        TodayWorkoutPlanUnavailableCard(
-          coachName: coachName,
-          onMessageCoach: onMessageCoach
-        )
-      case .error(let message):
-        ContentUnavailableView(
-          StudentStrings.localized(.todayWorkoutScreen001),
-          systemImage: "exclamationmark.triangle",
-          description: Text(message)
-        )
+    switch content {
+    case .loading:
+      ProgressView()
         .frame(maxWidth: .infinity, minHeight: 220)
+    case .workout(let presentation):
+      if videoFailureCount > 0 {
+        VideoFailureBanner(
+          count: videoFailureCount, historical: !dayState.isEditable, retry: onRetryVideos)
       }
+      AllDaySheetView(
+        presentation: presentation, viewModel: accessoryViewModel,
+        editable: dayState.isEditable, today: gymDayToday,
+        onVideo: onVideoAction, onNote: onExerciseNote)
+      completionContent(presentation)
+    case .noPlan:
+      TodayWorkoutPlanUnavailableCard(
+        coachName: coachName,
+        onMessageCoach: onMessageCoach
+      )
+    case .error(let message):
+      ContentUnavailableView(
+        StudentStrings.localized(.todayWorkoutScreen001),
+        systemImage: "exclamationmark.triangle",
+        description: Text(message)
+      )
+      .frame(maxWidth: .infinity, minHeight: 220)
     }
   }
 
@@ -416,6 +400,7 @@ private struct TodayWorkoutPlanSkeleton: View {
 
 @available(iOS 17.0, macOS 14.0, *)
 private struct TodayWorkoutHeader: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let weekCode: String
   let unreadCount: Int
   let showsNotifications: Bool
@@ -425,40 +410,57 @@ private struct TodayWorkoutHeader: View {
   let showsBackToToday: Bool
   let onBackToToday: () -> Void
 
-  var isPlanPreview = false
+  var browsingUpcoming = false
+  var showsReturnToCurrent = false
   var onCycleOutlook: (() -> Void)?
 
   var body: some View {
-    HStack {
-      Text(weekCode)
-        .font(.MeetPR.display(size: MeetPRFontMetrics.size30, weight: .extraBold))
-        .foregroundStyle(isPlanPreview ? Color.MeetPR.textSecondary : Color.MeetPR.textPrimary)
-      if let onCycleOutlook {
-        Button(action: onCycleOutlook) {
-          HStack(spacing: MeetPRSpacing.space1) {
-            Text(StudentStrings.localized(.cycleTitle))
-            Image(systemName: "chevron.right")
+    let stacked = showsReturnToCurrent && typeSize.isAccessibilitySize
+    let layout =
+      stacked
+      ? AnyLayout(VStackLayout(alignment: .trailing, spacing: MeetPRSpacing.space1))
+      : AnyLayout(HStackLayout())
+    layout {
+      HStack {
+        Text(weekCode)
+          .font(.MeetPR.display(size: MeetPRFontMetrics.size30, weight: .extraBold))
+          .foregroundStyle(Color.MeetPR.textPrimary)
+        if !showsReturnToCurrent, let onCycleOutlook {
+          Button(action: onCycleOutlook) {
+            HStack(spacing: MeetPRSpacing.space1) {
+              Text(StudentStrings.localized(.cycleTitle))
+              Image(systemName: "chevron.right")
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.MeetPR.goldText)
+            .padding(.horizontal, MeetPRSpacing.space2)
+            .padding(.vertical, MeetPRSpacing.space1)
+            .background(Color.MeetPR.goldRGB.opacity(0.14), in: .capsule)
+            .contentShape(.rect.inset(by: -MeetPRSpacing.space3))
           }
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(Color.MeetPR.goldText)
-          .padding(.horizontal, MeetPRSpacing.space2)
-          .padding(.vertical, MeetPRSpacing.space1)
-          .background(Color.MeetPR.goldRGB.opacity(0.14), in: .capsule)
-          .contentShape(.rect.inset(by: -MeetPRSpacing.space3))
+          .buttonStyle(.plain)
+          .accessibilityIdentifier("cycle-outlook")
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("cycle-outlook")
+        if browsingUpcoming {
+          Text(StudentStrings.localized(.handoffNewCycle))
+            .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
+            .foregroundStyle(Color.MeetPR.textSecondary)
+            .padding(.horizontal, MeetPRSpacing.space2)
+            .padding(.vertical, MeetPRSpacing.space1)
+            .background(Color.MeetPR.bgStack, in: .capsule)
+        }
+        Spacer()
       }
-      if isPlanPreview {
-        Text(StudentStrings.localized(.handoffNewCycle))
-          .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
-          .foregroundStyle(Color.MeetPR.textSecondary)
-          .padding(.horizontal, MeetPRSpacing.space2)
+      if showsReturnToCurrent {
+        Button(StudentStrings.localized(.handoffReturn), action: onBackToToday)
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(Color.MeetPR.textPrimary)
+          .padding(.horizontal, MeetPRSpacing.space3)
           .padding(.vertical, MeetPRSpacing.space1)
-          .background(Color.MeetPR.bgStack, in: .capsule)
+          .overlay { Capsule().stroke(Color.MeetPR.textMuted) }
+          .buttonStyle(PressScaleButtonStyle())
+          .frame(minHeight: MeetPRSpacing.minimumHitTarget)
       }
-      Spacer()
-
     }
   }
 }
@@ -1059,9 +1061,29 @@ struct HoldToCompleteButton: View {
   }
 
   var body: some View {
-    ZStack {
-      Color.MeetPR.holdTrack
-
+    HStack(spacing: MeetPRSpacing.point9) {
+      if isLoading {
+        ProgressView()
+          .tint(.white)
+      } else {
+        ClockOutlineIcon()
+          .stroke(
+            Color.white,
+            style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round)
+          )
+          .frame(width: 17, height: 17)
+        Text(title)
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+          .font(.MeetPR.body(size: MeetPRFontMetrics.size16, weight: .bold))
+      }
+    }
+    .foregroundStyle(Color.white)
+    .shadow(color: Color.black.opacity(0.45), radius: 1, y: 1)
+    .padding(.horizontal, MeetPRSpacing.space4)
+    .padding(.vertical, MeetPRSpacing.space2)
+    .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
+    .background {
       GeometryReader { proxy in
         LinearGradient(
           colors: [Color.MeetPR.goldGradientStart, Color.MeetPR.gold400],
@@ -1071,26 +1093,8 @@ struct HoldToCompleteButton: View {
         .frame(width: proxy.size.width * progress)
         .shadow(color: Color.MeetPR.goldRGB.opacity(0.55), radius: 11)
       }
-
-      HStack(spacing: MeetPRSpacing.point9) {
-        if isLoading {
-          ProgressView()
-            .tint(.white)
-        } else {
-          ClockOutlineIcon()
-            .stroke(
-              Color.white,
-              style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round)
-            )
-            .frame(width: 17, height: 17)
-          Text(title)
-            .font(.MeetPR.body(size: MeetPRFontMetrics.size16, weight: .bold))
-        }
-      }
-      .foregroundStyle(Color.white)
-      .shadow(color: Color.black.opacity(0.45), radius: 1, y: 1)
     }
-    .frame(height: MeetPRSpacing.completionControlHeight)
+    .background(Color.MeetPR.holdTrack)
     .clipShape(.capsule)
     .overlay {
       Capsule().stroke(Color.MeetPR.goldRGB.opacity(0.5), lineWidth: 1)

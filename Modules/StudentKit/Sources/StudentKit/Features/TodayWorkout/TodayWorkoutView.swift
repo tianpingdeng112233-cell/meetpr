@@ -44,15 +44,8 @@ public struct TodayWorkoutView: View {
   @State private var handledUploadFailureToken = 0
   @State private var pendingUploadRetryDate: Date?
   @State private var showingCycleOutlook = false
-  @State private var resumePrompt: WorkoutResumePrompt?
-  @State private var resumeNotice: String?
-  @State private var resumeNoticeTask: Task<Void, Never>?
-  @State private var entryReady = true
-  @State private var defaultEntry = true
-  @State private var waitingResume: (prompt: WorkoutResumePrompt, date: Date)?
-  private let resumeVisits = WorkoutResumeVisits()
   @State private var selectedDayID: UUID?
-  @State private var previewDayID: UUID?
+
   @Environment(WorkoutKeypadSession.self) private var keypad: WorkoutKeypadSession?
   @State private var editing: EditingTarget?
   @State private var quickLogRoute: QuickLogRoute?
@@ -141,7 +134,7 @@ public struct TodayWorkoutView: View {
     self.onOpenPlanNotification = onOpenPlanNotification
     self.onPlanChanged = onPlanChanged
     self.onOpenCoach = onOpenCoach
-    self._defaultEntry = State(initialValue: planHandoff?.dayID == nil && date == nil)
+
     self._selectedDayID = State(initialValue: planHandoff?.dayID)
     self._viewModel = State(
       initialValue: TodayWorkoutViewModel(
@@ -188,28 +181,6 @@ public struct TodayWorkoutView: View {
     workoutContent
       .alert(StudentStrings.localized(.cameraRecorderView013), isPresented: $albumSaveFailed) {
         Button(DesignSystemStrings.done) {}
-      }
-      .onChange(of: visitContext, initial: true) { _, context in
-        checkResume(context)
-      }
-      .onChange(of: viewModel.planDays) { _, days in
-        guard let prompt = resumePrompt, !viewModel.isCompletionMutationInFlight,
-          !viewModel.allDayWriting, days.first(where: { $0.id == prompt.id })?.completedAt != nil
-        else { return }
-        resumePrompt = nil
-        returnToCurrentDay()
-      }
-      .sheet(item: $resumePrompt, onDismiss: workoutModalDidDismiss) { prompt in
-        let current = prompt.asOf(gymDayToday)
-        WorkoutResumeSheet(
-          prompt: current, lockedDate: viewModel.lockedResumeDate(dayID: prompt.id)
-        ) { date in
-          await finishResume(current, date: date)
-        } onContinue: {
-          resumeVisits.continueDay(
-            student: studentID, plan: prompt.planID, day: prompt.id, today: gymDayToday)
-          resumePrompt = nil
-        }
       }
       .onPreferenceChange(TrainingPresentationBlockedKey.self) { childPresentationBlocked = $0 }
       .onChange(of: hasRequestedWorkoutModal, initial: true) { _, requested in
@@ -266,7 +237,7 @@ public struct TodayWorkoutView: View {
               setRefEntryErrorMessage = StudentStrings.localized(.allDayUnavailable)
               return
             }
-            defaultEntry = false
+
             selectedDayID = day.id
             await loadWorkout(for: day.id, preloadedPlan: plan)
           } catch {
@@ -292,12 +263,11 @@ public struct TodayWorkoutView: View {
       isPreparingAskCoach: isPreparingSetRefPicker,
       collapsedExercises: $collapsedExercises,
       sequenceContent: TrainingWeekStrip(
-        days: viewModel.displayedPlan?.days ?? [], selectedDayID: displayedDayBinding,
+        days: viewModel.displayedPlan?.days ?? [], selectedDayID: $selectedDayID,
         today: gymDayToday,
         previousPlan: viewModel.adjacentPlan(forward: false) == nil
           ? nil : { turnPlan(forward: false) },
-        nextPlan: viewModel.adjacentPlan(forward: true) == nil ? nil : { turnPlan(forward: true) },
-        isPlanPreview: viewModel.isPreviewingPlan),
+        nextPlan: viewModel.adjacentPlan(forward: true) == nil ? nil : { turnPlan(forward: true) }),
       showsBackToToday: sequencePage.showsBackToToday,
       onBackToToday: returnToCurrentDay,
       onRefresh: {
@@ -338,10 +308,8 @@ public struct TodayWorkoutView: View {
       showsCoach: notifications != nil,
       onEditProfile: { profileNavigation?.destination = .about },
       handoffSummary: viewModel.handoff?.plans.first { $0.id == viewModel.displayedPlan?.cycleID },
-      previewDay: previewDay,
-      showsHandoffNotice: viewModel.showsHandoffNotice && !viewModel.browsingPastPlan,
-      onDismissHandoff: { viewModel.dismissHandoffNotice() },
-      resumeNotice: resumeNotice,
+      browsingUpcoming: viewModel.isPreviewingPlan,
+      showsReturnToCurrent: viewModel.isPreviewingPlan || viewModel.browsingPastPlan,
       onCycleOutlook: viewModel.showsCycleOutlook ? { showingCycleOutlook = true } : nil
 
     )
@@ -379,14 +347,7 @@ public struct TodayWorkoutView: View {
     .task { await replay.load(studentID: studentID) }
     .safeAreaInset(edge: .bottom) {
       VStack(spacing: 0) {
-        if viewModel.isPreviewingPlan {
-          PlanHandoffReturnDock(remaining: viewModel.remainingCurrentTrainingDays) {
-            Task {
-              await viewModel.returnToCurrentPlan(isSafe: { safeHandoffBoundary })
-              selectedDayID = viewModel.currentDay?.id
-            }
-          }
-        } else if case .workout(let presentation) = screenContent {
+        if case .workout(let presentation) = screenContent {
           let dockContent = presentation.completionDock(
             dayState: selectedDayState, showingHistory: showingHistory,
             waitingForVideos: videoCompletionPresentation?.waiting == true)
@@ -399,7 +360,9 @@ public struct TodayWorkoutView: View {
                 Task { _ = await viewModel.undoCurrentDayCompletion() }
               },
               onShowReview: { viewModel.completionPhase = .review },
-              isUndoDisabled: viewModel.isCompletionMutationInFlight,
+              isUndoDisabled: viewModel.isCompletionMutationInFlight
+                || viewModel.setSyncQueue?.completionGate.pendingDays.contains(presentation.day.id)
+                  == true,
               coordinator: viewModel.setSyncCompletion,
               videoCompletion: videoCompletionPresentation, onRetryVideos: retryDayVideos
             )
@@ -449,10 +412,9 @@ public struct TodayWorkoutView: View {
       .sheet(isPresented: $showingCycleOutlook, onDismiss: workoutModalDidDismiss) {
         CycleOutlookSheet(model: viewModel) { dayID in
           showingCycleOutlook = false
-          defaultEntry = false
+
           TodayWorkoutSelectionResolver.selectCycleDay(
-            dayID, plan: viewModel.displayedPlan, isPreview: viewModel.isPreviewingPlan,
-            selectedDayID: &selectedDayID, previewDayID: &previewDayID)
+            dayID, plan: viewModel.displayedPlan, selectedDayID: &selectedDayID)
         }
       }
       .sheet(isPresented: $showingReadinessSheet, onDismiss: workoutModalDidDismiss) {
@@ -543,8 +505,8 @@ public struct TodayWorkoutView: View {
       }
       let today = WorkoutDatePolicy.gymDayToday()
       if today != gymDayToday, isVisible, safeHandoffBoundary {
-        defaultEntry = true
-        selectedDayID = StudentPlanSequence(days: viewModel.planDays).cursorDay?.id
+
+        Task { await enterTrainingIfSafe() }
       }
       gymDayToday = today
     }
@@ -575,22 +537,17 @@ public struct TodayWorkoutView: View {
     }
     .onChange(of: isVisible) { _, visible in
       if !visible {
-        entryReady = false
-        resumePrompt = nil
+
         viewModel.setSyncCompletion?.reset()
       } else {
         Task {
           await enterTrainingIfSafe()
-          defaultEntry = true
-          entryReady = true
+
         }
       }
     }
-    .onChange(of: viewModel.previewPlan?.cycleID) { _, _ in
-      previewDayID = viewModel.previewPlan?.days.first?.id
-    }
     .onChange(of: selectedDayID) { _, newDayID in
-      guard !viewModel.isPreviewingPlan else { return }
+      guard newDayID != viewModel.currentDay?.id else { return }
       viewModel.setSyncCompletion?.reset()
       editing = nil
       started = false
@@ -610,7 +567,7 @@ public struct TodayWorkoutView: View {
     }
     .onChange(of: planHandoff?.id) { _, _ in
       guard let planHandoff else { return }
-      defaultEntry = false
+
       started = false
       let previousSelection = selectedDayID
       TodayWorkoutSelectionResolver.receive(
@@ -626,9 +583,8 @@ public struct TodayWorkoutView: View {
       // presentation still resumes recording when real logs already exist;
       // zero-log days alone return to the explicit pre-start state.
       started = false
-      defaultEntry = true
-      TodayWorkoutSelectionResolver.receive(
-        nil, selectedDayID: &selectedDayID, days: viewModel.planDays)
+
+      Task { await enterTrainingIfSafe() }
     }
     .onChange(of: uploadFailureNavigationToken) { _, token in
       guard token > 0 else { return }
@@ -647,12 +603,6 @@ public struct TodayWorkoutView: View {
       Task { await refreshWorkoutPlan() }
     }
     .onChange(of: viewModel.completionRevision) { _, _ in
-      if let waiting = waitingResume,
-        viewModel.planDays.first(where: { $0.id == waiting.prompt.id })?.completedAt != nil
-      {
-        waitingResume = nil
-        showCompletedResume(waiting.prompt, date: waiting.date)
-      }
       if let plan = viewModel.planProjection {
         onPlanChanged(plan)
       }
@@ -685,7 +635,7 @@ public struct TodayWorkoutView: View {
       )
     }?.id
     pendingUploadRetryDate = targetDayID == selectedDayID ? nil : destination.trainingDate
-    defaultEntry = false
+
     selectedDayID = targetDayID
     Task {
       await videoViewModel.retryFailures(studentID: studentID, workout: viewModel)
@@ -719,8 +669,6 @@ public struct TodayWorkoutView: View {
             for: workout.day.scheduledDate,
             setCount: workout.drafts.count
           )
-          Task { await enterTrainingIfSafe() }
-
         }
       )
     } else {
@@ -805,21 +753,25 @@ public struct TodayWorkoutView: View {
   }
 
   private var isEditable: Bool {
-    guard !viewModel.browsingPastPlan, !viewModel.isPreviewingPlan, let currentDay else {
+    guard !viewModel.pastDayIsReadOnly, let currentDay else {
       return false
     }
-    return FlexibleTrainingDay.canWrite(currentDay, in: viewModel.planDays)
+    return viewModel.canWrite(currentDay)
   }
 
   private var selectedDayState: TodayWorkoutDayState {
     guard let currentDay else { return .current }
-    if currentDay.completedAt != nil { return .completed(canUndo: canUndoCurrentDay) }
+    if currentDay.completedAt != nil {
+      return .completed(canUndo: canUndoCurrentDay, editable: isEditable)
+    }
     return isEditable
       ? .current : .upcoming(previousDay: StudentPlanSequence(days: viewModel.planDays).cursorDay)
   }
 
   private var canUndoCurrentDay: Bool {
-    guard let currentDay else { return false }
+    guard let currentDay,
+      viewModel.setSyncQueue?.completionGate.pendingDays.contains(currentDay.id) != true
+    else { return false }
     return FlexibleTrainingDay.canUndo(currentDay.id, days: viewModel.planDays, now: Date())
   }
 
@@ -828,13 +780,9 @@ public struct TodayWorkoutView: View {
   }
 
   private func returnToCurrentDay() {
-    if viewModel.browsingPastPlan || viewModel.isPreviewingPlan {
-      Task {
-        await viewModel.returnToCurrentPlan(isSafe: { safeHandoffBoundary })
-        selectedDayID = viewModel.currentDay?.id
-      }
-    } else {
-      selectedDayID = sequencePage.currentSelection
+    Task {
+      await viewModel.returnToCurrentPlan(isSafe: { safeHandoffBoundary })
+      selectedDayID = viewModel.currentDay?.id
     }
   }
 
@@ -848,7 +796,7 @@ public struct TodayWorkoutView: View {
   }
 
   private var weekCode: String {
-    if let previewDay { return "W\(previewDay.weekNumber)" }
+
     if viewModel.handoff != nil, let currentDay { return "W\(currentDay.weekNumber)" }
     if viewModel.state == .noPlan {
       return "W—"
@@ -912,11 +860,7 @@ public struct TodayWorkoutView: View {
 
   private func completeTraining() {
     Task {
-      if await viewModel.completeCurrentDay(), viewModel.completionPhase == nil {
-        // The student may have closed the reward while it was sending.
-        returnToCurrentDay()
-
-      }
+      _ = await viewModel.completeCurrentDay()
     }
   }
 
@@ -1183,21 +1127,8 @@ public struct TodayWorkoutView: View {
     }
   }
 
-  private var previewDay: StudentPlanDay? {
-    viewModel.previewPlan?.days.first { $0.id == previewDayID } ?? viewModel.previewPlan?.days.first
-  }
-
-  private var displayedDayBinding: Binding<UUID?> {
-    Binding(
-      get: { viewModel.isPreviewingPlan ? previewDay?.id : selectedDayID },
-      set: {
-        defaultEntry = false
-        if viewModel.isPreviewingPlan { previewDayID = $0 } else { selectedDayID = $0 }
-      })
-  }
-
   private var safeHandoffBoundary: Bool {
-    resumePrompt == nil && !showingCycleOutlook && editing == nil && quickLogRoute == nil
+    !showingCycleOutlook && editing == nil && quickLogRoute == nil
       && directCameraTarget == nil
       && pendingDirectCameraTarget == nil && preparingVideoSetID == nil
       && weightEntry?.isPresented != true
@@ -1208,7 +1139,7 @@ public struct TodayWorkoutView: View {
   private func workoutModalDidDismiss() { workoutModalIsPresented = false }
 
   private var hasRequestedWorkoutModal: Bool {
-    resumePrompt != nil || editing != nil || quickLogRoute != nil
+    editing != nil || quickLogRoute != nil
       || viewModel.completionPhase != nil
       || showingCycleOutlook || showingReadinessSheet || setRefPickerRoute != nil
       || directCameraTarget != nil
@@ -1217,7 +1148,7 @@ public struct TodayWorkoutView: View {
 
   private var restRingPresentationBlocked: Bool {
     if ancestorPresentationBlocked || bindFirstRun?.showsWelcome == true
-      || (viewModel.showsHandoffNotice && !viewModel.browsingPastPlan)
+
     {
       return true
     }
@@ -1239,102 +1170,7 @@ public struct TodayWorkoutView: View {
     guard safeHandoffBoundary else { return }
     Task {
       await viewModel.browseAdjacentPlan(forward: forward, isSafe: { safeHandoffBoundary })
-      if viewModel.isPreviewingPlan {
-        previewDayID = viewModel.previewPlan?.days.first?.id
-      } else {
-        selectedDayID = viewModel.currentDay?.id
-      }
-    }
-  }
-
-  private struct VisitContext: Equatable {
-    let plan: UUID
-    let day: UUID
-    let today: Date
-    let canPrompt: Bool
-  }
-
-  private var visitContext: VisitContext? {
-    guard isVisible, entryReady, scenePhase == .active, !showingHistory,
-      !ancestorPresentationBlocked, !childPresentationBlocked, bindFirstRun?.showsWelcome != true,
-      !hasRequestedWorkoutModal, !viewModel.isCompletionMutationInFlight,
-      !viewModel.isPreviewingPlan,
-      !viewModel.browsingPastPlan, let plan = viewModel.planProjection,
-      plan.actualCompletionDateEnabled, case .loaded(let day, _) = viewModel.state,
-      day.id == selectedDayID, day.completedAt == nil,
-      viewModel.setSyncQueue?.completionGate.videoWait(dayID: day.id) == nil
-    else { return nil }
-    let cursor = StudentPlanSequence(days: plan.days).cursorDay?.id
-    return VisitContext(
-      plan: plan.cycleID, day: day.id, today: gymDayToday,
-      canPrompt: defaultEntry && cursor == day.id)
-  }
-
-  private func checkResume(_ context: VisitContext?) {
-    // A hidden tab or interrupted loading state cannot establish a visit.
-    guard let context else { return }
-    guard resumePrompt == nil, let day = viewModel.currentDay else { return }
-    guard
-      let last = resumeVisits.open(
-        student: studentID, plan: context.plan,
-        day: context.day, today: context.today, prompt: context.canPrompt)
-    else { return }
-    let rows = (viewModel.currentDrafts ?? []).filter { !$0.isWarmup && !$0.isBlankAddedRow }
-    resumePrompt = WorkoutResumePrompt(
-      id: day.id, planID: context.plan,
-      code: TrainingSequenceText.code(for: day, in: viewModel.planDays),
-      lastOpened: last, today: context.today, recorded: rows.filter(\.hasSavedRecord).count,
-      total: rows.count)
-  }
-
-  private func finishResume(_ prompt: WorkoutResumePrompt, date: Date) async -> Bool {
-    guard isVisible, prompt.planID == viewModel.planProjection?.cycleID,
-      (prompt.lastOpened...prompt.today).contains(date)
-        || viewModel.lockedResumeDate(dayID: prompt.id) == date,
-      await viewModel.completeResumedDay(id: prompt.id, actualDate: date)
-    else { return false }
-    resumeVisits.continueDay(
-      student: studentID, plan: prompt.planID, day: prompt.id, today: gymDayToday)
-    resumePrompt = nil
-    if viewModel.planDays.first(where: { $0.id == prompt.id })?.completedAt != nil {
-      showCompletedResume(prompt, date: date)
-    } else {
-      waitingResume = (prompt, date)
-      showResumeNotice(StudentStrings.localized(.resumeWaiting))
-    }
-    return true
-  }
-
-  private func showCompletedResume(_ prompt: WorkoutResumePrompt, date: Date) {
-    let next = StudentPlanSequence(days: viewModel.planDays).cursorDay
-    let actual = viewModel.planDays.first { $0.id == prompt.id }?.actualCompletionDate
-    let selected = TodayWorkoutViewModel.gymDate(
-      WorkoutDatePolicy.deviceCalendar.date(bySettingHour: 12, minute: 0, second: 0, of: date)
-        ?? date,
-      calendar: WorkoutDatePolicy.deviceCalendar)
-    let completed = [prompt.code, StudentFormatting.monthDay(date)]
-    if actual != selected {
-      selectedDayID = next?.id ?? prompt.id
-      defaultEntry = false
-      showResumeNotice(StudentStrings.replacing(.resumeAlreadyFinished, values: [prompt.code]))
-      return
-    }
-    defaultEntry = false
-    if let next {
-      selectedDayID = next.id
-      let code = TrainingSequenceText.code(for: next, in: viewModel.planDays)
-      showResumeNotice(StudentStrings.replacing(.resumeAdvanced, values: completed + [code]))
-    } else {
-      showResumeNotice(StudentStrings.replacing(.resumeFinished, values: completed))
-    }
-  }
-
-  private func showResumeNotice(_ message: String) {
-    resumeNoticeTask?.cancel()
-    resumeNotice = message
-    resumeNoticeTask = Task {
-      do { try await Task.sleep(for: .seconds(5)) } catch { return }
-      withAnimation(.easeOut(duration: 0.2)) { resumeNotice = nil }
+      selectedDayID = viewModel.currentDay?.id
     }
   }
 
@@ -1348,8 +1184,7 @@ public struct TodayWorkoutView: View {
     for dayID: UUID?,
     preloadedPlan: StudentPlanView? = nil
   ) async {
-    if viewModel.isPreviewingPlan { return }
-    if viewModel.browsingPastPlan {
+    if viewModel.isPreviewingPlan || viewModel.browsingPastPlan {
       await viewModel.loadBrowsingDay(dayID)
       return
     }
@@ -1359,12 +1194,7 @@ public struct TodayWorkoutView: View {
     } else {
       plan = preloadedPlan
     }
-    let target =
-      dayID
-      ?? plan.flatMap {
-        StudentTabShellPresentation.initialTrainingDay(in: $0.days)
-      }
-    await viewModel.load(dayID: target, studentID: studentID, preloadedPlan: plan)
+    await viewModel.load(dayID: dayID, studentID: studentID, preloadedPlan: plan)
     if selectedDayID == nil || !viewModel.planDays.contains(where: { $0.id == selectedDayID }) {
       selectedDayID = currentDay?.id
     }
@@ -1383,7 +1213,7 @@ public struct TodayWorkoutView: View {
       reconciliation.didReconcile,
       currentDay?.id == selectedDayID
     else { return }
-    await viewModel.load(dayID: selectedDayID ?? target, studentID: studentID)
+    await viewModel.load(dayID: selectedDayID, studentID: studentID)
   }
 
   private func refreshWorkoutPlan() async {

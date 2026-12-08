@@ -71,22 +71,14 @@ import Testing
   #expect(initiateCalls.count == 1)
 }
 
-@Test func uploadManagerMarksFailedAndAbortsAfterRetryExhaustion() async throws {
+@Test func sixPartFailuresStillDeliverWithoutAbandoningTheSession() async throws {
   let harness = VideoUploadHarness()
-  // Part 1 fails more times than 1 initial attempt + 2 retries can absorb.
   await harness.service.setPartFailures([1: 6])
-
   let record = try await harness.manager.enqueue(
-    sourceURL: harness.sourceURL,
-    setLogID: UUID(),
-    studentID: UUID()
-  )
-  let failed = try await waitForStatus(harness.repository, id: record.id, oneOf: [.failed])
-
-  #expect(await harness.service.partAttempts[1] == 6)
-  #expect(await harness.service.abortCount == 1)
-  // The stale backend row is dead; a retry must re-initiate from scratch.
-  #expect(failed.remoteAttachmentID == nil)
+    sourceURL: harness.sourceURL, setLogID: UUID(), studentID: UUID())
+  _ = try await waitForStatus(harness.repository, id: record.id, oneOf: [.uploaded])
+  #expect(await harness.service.partAttempts[1] == 7)
+  #expect(await harness.service.abortCount == 0)
 }
 
 @Test func uploadManagerRejectsVideosOverTheDurationLimit() async throws {
@@ -212,12 +204,13 @@ import Testing
 }
 
 @Test func cleanupTreatsReadyAttachmentConflictAsTerminal() {
-  #expect(VideoUploadManager.isRemoteCleanupTerminal(.httpStatus(409, Data())))
+  #expect(
+    VideoUploadManager.isRemoteCleanupTerminal(.httpStatus(409, Data(#"{"status":"ready"}"#.utf8))))
 }
 
-@Test func retryAfterFailureReinitiatesFromScratch() async throws {
+@Test func retryAfterActionableFailureResumesTheSession() async throws {
   let harness = VideoUploadHarness()
-  await harness.service.setPartFailures([1: 6])
+  await harness.service.setDeterministicFailures([2: 1])
 
   let record = try await harness.manager.enqueue(
     sourceURL: harness.sourceURL,
@@ -231,7 +224,8 @@ import Testing
   _ = try await waitForStatus(harness.repository, id: record.id, oneOf: [.uploaded])
 
   let initiateCalls = await harness.service.calls.filter { $0.hasPrefix("initiate:") }
-  #expect(initiateCalls.count == 2)
+  #expect(initiateCalls.count == 1)
+  #expect(await harness.service.partAttempts[1] == 1)
 }
 
 @Test func recoverInterruptedUploadsMarksStaleRecordsFailed() async throws {

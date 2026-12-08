@@ -14,7 +14,12 @@ extension VideoUploadManager {
       if let sourceURL {
         record = try await export(record, from: sourceURL)
       }
-      if let completedGeneration = try await upload(record, generation: generation) {
+      record = try await prepareRendition(record, generation: generation)
+      if VideoUploadWakeContext.schedulesBackgroundParts {
+        await continueDuringBackgroundWake(record)
+        return
+      }
+      if let completedGeneration = try await uploadChoosingTier(record, generation: generation) {
         await reclaimUploadGeneration(completedGeneration, recordID: recordID)
       }
     } catch is CancellationError {
@@ -31,21 +36,29 @@ extension VideoUploadManager {
     _ record: VideoAttachment,
     from sourceURL: URL
   ) async throws -> VideoAttachment {
-    try FileManager.default.createDirectory(at: filesDirectory, withIntermediateDirectories: true)
+    do {
+      try FileManager.default.createDirectory(at: filesDirectory, withIntermediateDirectories: true)
+    } catch {
+      exportDiagnostics.report(
+        .export, error: VideoExportFailure(step: .directory, cause: error))
+      throw VideoExportFailure(step: .directory, cause: error).uploadError
+    }
     let destination = fileURL(for: record)
     let duration: Double
     do {
       duration = try await exporter.durationSeconds(of: sourceURL)
     } catch {
-      VideoProcessingDiagnostics().report(.export, error: error)
-      throw error
+      exportDiagnostics.report(
+        .export, error: VideoExportFailure(step: .duration, cause: error))
+      throw VideoExportFailure(step: .duration, cause: error).uploadError
     }
     do {
-      try await exporter.export(from: sourceURL, to: destination)
+      try await exporter.exportForUpload(from: sourceURL, to: destination)
     } catch {
-      VideoProcessingDiagnostics().report(.export, error: error)
+      exportDiagnostics.report(.export, error: error)
       try? FileManager.default.removeItem(at: destination)
-      throw error
+      throw (error as? VideoExportFailure)?.uploadError ?? (error as? VideoUploadError)
+        ?? VideoUploadError.exportFailed("Video export failed")
     }
 
     try Task.checkCancellation()
@@ -55,19 +68,27 @@ extension VideoUploadManager {
     }
     var exported = record
     exported.durationSeconds = duration
-    exported.sizeBytes = try Self.fileSize(at: destination)
+    do {
+      exported.sizeBytes = try Self.fileSize(at: destination)
+    } catch {
+      exportDiagnostics.report(
+        .export, error: VideoExportFailure(step: .outputSize, cause: error))
+      throw VideoExportFailure(step: .outputSize, cause: error).uploadError
+    }
     try await repository.save(exported)
     broadcast(.updated(exported, progress: nil))
     return exported
   }
 
-  private func upload(_ record: VideoAttachment, generation: Int) async throws -> Int? {
-    let fileLocation = fileURL(for: record)
+  func upload(_ record: VideoAttachment, generation: Int) async throws -> Int? {
+    let fileLocation = transferURL(for: record)
     guard FileManager.default.fileExists(atPath: fileLocation.path) else {
       throw VideoUploadError.localFileMissing
     }
 
     var uploading = record
+    uploading.transfer.retryRequestAfter = nil
+    uploading.transfer.retryPartAfter = nil
     uploading.status = .uploading
     try await repository.save(uploading)
     broadcast(.updated(uploading, progress: nil))
@@ -77,30 +98,43 @@ extension VideoUploadManager {
       bytes: Int(clamping: uploading.sizeBytes)
     )
 
-    let chunker = VideoFileChunker(partSizeBytes: configuration.partSizeBytes)
+    if let remoteID = uploading.remoteAttachmentID, uploading.uploadPartCount > 0,
+      uploading.uploadedParts.count == uploading.uploadPartCount
+    {
+      let parts = uploading.uploadedParts.sorted { $0.partNumber < $1.partNumber }
+        .map { UploadPartETagDTO(partNumber: $0.partNumber, etag: $0.etag) }
+      return try await complete(
+        uploading, remoteID: remoteID, etags: parts, wakeGeneration: generation)
+    }
+    let chunker = VideoFileChunker(partSizeBytes: partSize(for: uploading))
     let partCount = try chunker.partCount(totalBytes: uploading.sizeBytes)
-    let chunkDirectory = chunkDirectory(recordID: uploading.id)
     try requireCurrentUploadGeneration(generation, recordID: uploading.id)
-    _ = try chunker.writeParts(from: fileLocation, to: chunkDirectory)
+    _ = try chunker.writeParts(from: fileLocation, to: chunkDirectory(recordID: uploading.id))
 
     if uploading.remoteAttachmentID == nil
       || uploading.uploadPartTargets.count != partCount
       || uploading.uploadPartCount != partCount
     {
+      if uploading.remoteAttachmentID != nil {
+        throw UploadStageFailure(stage: .part, cause: VideoUploadError.remoteTerminalState)
+      }
       await flushPendingRemoteCleanups()
-      uploading = try await initiate(uploading, partCount: partCount)
+      uploading = try await initiate(uploading, partCount: partCount, wakeGeneration: generation)
     }
 
     guard let remoteID = uploading.remoteAttachmentID else {
       throw VideoUploadError.fileUnreadable
     }
+    #if DEBUG
+      logSession(remoteID, record: uploading)
+    #endif
     let etags = try await uploadParts(
       record: uploading,
       chunker: chunker,
-      chunkDirectory: chunkDirectory,
       generation: generation
     )
-    return try await complete(uploading, remoteID: remoteID, etags: etags)
+    return try await complete(
+      uploading, remoteID: remoteID, etags: etags, wakeGeneration: generation)
   }
 
   func initiate(
@@ -112,6 +146,10 @@ extension VideoUploadManager {
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
     let response: InitiateUploadResponseDTO
     do {
+      #if DEBUG
+        try faults.check(.initiate, id: record.id)
+        print("[122] initiate \(record.id) parts=\(partCount) partSize=\(partSize(for: record))")
+      #endif
       response = try await service.initiate(
         InitiateUploadRequestDTO(
           kind: .setVideo,
@@ -124,19 +162,29 @@ extension VideoUploadManager {
       )
     } catch {
       try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
+      throw UploadStageFailure(stage: .initiate, cause: error)
+    }
+    var initiated = record
+    initiated.transfer.retryRequestAfter = nil
+    let sessionSize = partSize(for: record)
+    initiated.remoteAttachmentID = response.attachmentID
+    do {
+      try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
+      let partURLs = try Self.partURLMap(from: response.partURLs, expectedCount: partCount)
+      initiated.transfer.sampleStartedAt = now()
+      initiated.transfer.sampleBytes = 0
+      initiated.transfer.sessionPartSize = sessionSize
+      initiated.uploadPartCount = partCount
+      initiated.uploadPartTargets = partURLs.map { partNumber, url in
+        VideoUploadPartTarget(partNumber: partNumber, url: url)
+      }.sorted { $0.partNumber < $1.partNumber }
+      initiated.uploadedParts = []
+      try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
+      try await repository.save(initiated)
+    } catch {
+      _ = await abandonRemoteSession(record: &initiated)
       throw error
     }
-    try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
-    let partURLs = try Self.partURLMap(from: response.partURLs, expectedCount: partCount)
-    var initiated = record
-    initiated.remoteAttachmentID = response.attachmentID
-    initiated.uploadPartCount = partCount
-    initiated.uploadPartTargets = partURLs.map { partNumber, url in
-      VideoUploadPartTarget(partNumber: partNumber, url: url)
-    }.sorted { $0.partNumber < $1.partNumber }
-    initiated.uploadedParts = []
-    try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
-    try await repository.save(initiated)
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
     broadcast(.updated(initiated, progress: nil))
     return initiated
@@ -149,41 +197,35 @@ extension VideoUploadManager {
     wakeGeneration: Int? = nil
   ) async throws -> Int? {
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
-    do {
-      _ = try await service.complete(attachmentID: remoteID, parts: etags)
-    } catch let conflict as VideoUploadCompleteConflict {
-      try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
-      switch conflict.status {
-      case .ready:
-        break
-      case .aborted, .failed:
-        throw VideoUploadError.remoteTerminalState
-      case .uploading, .completing, nil:
-        throw conflict
-      }
-    } catch APIError.httpStatus(let statusCode, let data) where statusCode == 409 {
-      try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
-      throw VideoUploadCompleteConflict(apiError: .httpStatus(statusCode, data))
-    } catch {
-      try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
-      throw error
+    if let deadline = record.transfer.retryCompleteAfter,
+      let generation = wakeGeneration, deadline > now()
+    {
+      let remaining = deadline.timeIntervalSince(now())
+      await requestNetworkWake(for: record.studentID, after: remaining)
+      scheduleRetry(
+        record: record, firstFailureAt: record.firstUploadFailureAt ?? now(),
+        networkState: .available, generation: generation, minimumDelay: remaining)
+      return nil
     }
+    try await sendComplete(recordID: record.id, remoteID: remoteID, etags: etags)
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
-
-    guard try await repository.fetch(id: record.id) != nil else { return nil }
+    guard var uploaded = try await repository.fetch(id: record.id) else { return nil }
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
-    var uploaded = record
     uploaded.status = .uploaded
     uploaded.uploadedAt = now()
     uploaded.uploadPartTargets = []
     uploaded.uploadedParts = []
     uploaded.uploadPartCount = 0
     uploaded.uploadRetryCount = 0
+    uploaded.transfer.retryRequestAfter = nil
+    uploaded.transfer.retryPartAfter = nil
+    uploaded.transfer.retryCompleteAfter = nil
     uploaded.firstUploadFailureAt = nil
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
     try await repository.save(uploaded)
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
     broadcast(.updated(uploaded, progress: nil))
+    _ = await removeLocalFileOrPersistCleanupIntent(at: lowURL(for: record))
     _ = await removeRetainedSourceFilesOrPersistCleanupIntent(recordID: record.id)
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
     Analytics.shared.mediaUpload(
@@ -200,81 +242,31 @@ extension VideoUploadManager {
     return cleanup.generation
   }
 
-  private func uploadParts(
-    record: VideoAttachment,
-    chunker: VideoFileChunker,
-    chunkDirectory: URL,
-    generation: Int
-  ) async throws -> [UploadPartETagDTO] {
-    let completedNumbers = Set(record.uploadedParts.map(\.partNumber))
-    let pendingTargets = record.uploadPartTargets.filter {
-      !completedNumbers.contains($0.partNumber)
+  private func sendComplete(recordID: UUID, remoteID: UUID, etags: [UploadPartETagDTO]) async throws
+  {
+    do {
+      #if DEBUG
+        print("[122] complete \(remoteID) parts=\(etags.map(\.partNumber))")
+        try faults.check(.complete, id: recordID)
+      #endif
+      _ = try await service.complete(attachmentID: remoteID, parts: etags)
+    } catch let conflict as VideoUploadCompleteConflict {
+      try acceptCompleteConflict(conflict)
+    } catch APIError.httpStatus(let statusCode, let data) where statusCode == 409 {
+      try acceptCompleteConflict(
+        VideoUploadCompleteConflict(apiError: .httpStatus(statusCode, data)))
+    } catch {
+      throw UploadStageFailure(stage: .complete, cause: error)
     }
 
-    try await withThrowingTaskGroup(of: VideoUploadedPart.self) { group in
-      var iterator = pendingTargets.makeIterator()
-
-      func submitNext() {
-        guard let target = iterator.next() else { return }
-        group.addTask {
-          try await self.uploadPart(
-            target,
-            recordID: record.id,
-            chunker: chunker,
-            chunkDirectory: chunkDirectory,
-            generation: generation
-          )
-        }
-      }
-
-      for _ in 0..<min(configuration.maxConcurrentParts, pendingTargets.count) {
-        submitNext()
-      }
-      do {
-        for try await part in group {
-          try requireCurrentUploadGeneration(generation, recordID: record.id)
-          try await persist(part: part, recordID: record.id, generation: generation)
-          submitNext()
-        }
-      } catch is BackgroundUploadPipelineDeferred {
-        group.cancelAll()
-        throw BackgroundUploadPipelineDeferred()
-      } catch {
-        group.cancelAll()
-        await service.cancelParts(recordID: record.id)
-        throw error
-      }
-    }
-
-    guard let latest = try await repository.fetch(id: record.id),
-      latest.uploadedParts.count == latest.uploadPartCount
-    else {
-      throw VideoUploadError.fileUnreadable
-    }
-    return latest.uploadedParts
-      .sorted { $0.partNumber < $1.partNumber }
-      .map { UploadPartETagDTO(partNumber: $0.partNumber, etag: $0.etag) }
   }
 
-  private func uploadPart(
-    _ target: VideoUploadPartTarget,
-    recordID: UUID,
-    chunker: VideoFileChunker,
-    chunkDirectory: URL,
-    generation: Int
-  ) async throws -> VideoUploadedPart {
-    let partFile = chunker.partFileURL(partNumber: target.partNumber, in: chunkDirectory)
-    let etag = try await service.uploadPart(
-      to: target.url,
-      from: partFile,
-      identifier: VideoUploadPartIdentifier(
-        recordID: recordID,
-        partNumber: target.partNumber,
-        generation: generation
-      )
-    )
-    try requireCurrentUploadGeneration(generation, recordID: recordID)
-    return VideoUploadedPart(partNumber: target.partNumber, etag: etag)
+  private func acceptCompleteConflict(_ conflict: VideoUploadCompleteConflict) throws {
+    switch conflict.status {
+    case .ready: return
+    case .aborted, .failed, .uploading, .completing, nil:
+      throw UploadStageFailure(stage: .complete, cause: conflict)
+    }
   }
 
   func persist(part: VideoUploadedPart, recordID: UUID, generation: Int) async throws {
@@ -290,7 +282,7 @@ extension VideoUploadManager {
       )
     else { throw CancellationError() }
     try requireLiveWakeContext(recordID: recordID, generation: generation)
-    let progress = latest.uploadFraction(partSize: configuration.partSizeBytes)
+    let progress = latest.uploadFraction(partSize: partSize(for: latest))
     broadcast(.updated(latest, progress: progress))
   }
 

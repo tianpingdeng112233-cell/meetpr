@@ -24,7 +24,7 @@ struct CycleOutlookIntegrationTests {
     #expect(!CycleOutlook.isAvailable(plan: empty, profile: nil))
   }
 
-  @Test func previewOutlookUsesNextPlanWithoutChangingCurrentWorkout() async throws {
+  @Test func upcomingOutlookUsesDisplayedPlan() async throws {
     let fixture = HandoffWorkoutFixture()
     let model = TodayWorkoutViewModel(
       plans: fixture.repository,
@@ -40,19 +40,17 @@ struct CycleOutlookIntegrationTests {
     let cell = try #require(outlook.rows.first?.cells.first { $0.dayID != nil })
     #expect(fixture.upcoming.days.contains { $0.id == cell.dayID })
     var selected = original
-    var preview: UUID?
     let target = try #require(cell.dayID)
     TodayWorkoutSelectionResolver.selectCycleDay(
       target, plan: model.displayedPlan,
-      isPreview: model.isPreviewingPlan, selectedDayID: &selected, previewDayID: &preview)
-    #expect(preview == target)
-    #expect(selected == original)
+      selectedDayID: &selected)
+    #expect(selected == target)
     #expect(
-      TrainingSequenceLayout.page(days: fixture.upcoming.days, selectedDayID: preview)
+      TrainingSequenceLayout.page(days: fixture.upcoming.days, selectedDayID: selected)
         .visibleWeek?.days.contains { $0.day.id == target && $0.isSelected } == true)
-    #expect(model.currentDay?.id == original)
+    #expect(model.currentDay?.id == fixture.upcoming.days.first?.id)
     #expect(model.isPreviewingPlan)
-    #expect(!(await model.commitSet(rowIndex: 0)))
+    #expect(await model.commitSet(rowIndex: 0))
   }
 
   @Test func rpeTableUsesSharedExtendedTableAndUnitRounding() {
@@ -78,20 +76,18 @@ extension CycleOutlookIntegrationTests {
     let targets = Set(outlook.rows.flatMap(\.cells).compactMap(\.dayID))
     #expect(!targets.isEmpty)
     var selected = model.currentDay?.id
-    var preview: UUID?
     for target in targets {
       TodayWorkoutSelectionResolver.selectCycleDay(
         target, plan: model.displayedPlan,
-        isPreview: false, selectedDayID: &selected, previewDayID: &preview)
+        selectedDayID: &selected)
       await model.load(dayID: selected, studentID: StudentDemoSeed.studentID)
       #expect(model.currentDay?.id == target)
-      #expect(preview == nil)
       #expect(!model.isPreviewingPlan)
     }
     let last = selected
     TodayWorkoutSelectionResolver.selectCycleDay(
       UUID(), plan: model.displayedPlan,
-      isPreview: false, selectedDayID: &selected, previewDayID: &preview)
+      selectedDayID: &selected)
     #expect(selected == last)
     await fixture.repository.removeCurrentPlan()
     await model.load(dayID: nil, studentID: StudentDemoSeed.studentID)

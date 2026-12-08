@@ -1,9 +1,27 @@
 import CoreModels
+import DesignSystem
 import SwiftUI
 import Testing
 import ViewInspector
 
 @testable import StudentKit
+
+@MainActor
+@Test(arguments: [false, true])
+func selectedCompletedWeekDayUsesExampleAppearance(isExample: Bool) throws {
+  let day = try #require(StudentDemoSeed.previewPlan().days.first)
+  let selected = TrainingSequenceDay(day: day, dayNumber: 1, state: .completed, isSelected: true)
+  var row = TrainingWeekCalendarRow(
+    cells: [.training(selected)], today: day.date, onSelect: { _ in }, onSwipe: { _ in })
+  if isExample { row.isExample = true }
+
+  let label = try row.inspect().find(ViewType.Button.self).labelView()
+  let date = try label.find(text: String(Calendar.current.component(.day, from: day.date)))
+  let ring = try date.overlay().shape().fillShapeStyle(Color.self)
+  #expect(ring == (isExample ? Color.MeetPR.textMuted : Color.MeetPR.gold500))
+  let checks = label.findAll(ViewType.Image.self) { try $0.actualImage().name() == "checkmark" }
+  #expect(checks.count == (isExample ? 0 : 1))
+}
 
 @MainActor
 @Test(arguments: [BindRequestStatus.pending, .rejected, .expired, .cancelled, .accepted, nil])

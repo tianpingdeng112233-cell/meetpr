@@ -14,6 +14,8 @@ struct RestRingFloatingButton: View {
   let running: Bool
   let done: Bool
   let showsHint: Bool
+  let onHintAppear: () -> Void
+  let onHintDisappear: () -> Void
   let headerBottom: CGFloat
   let dockTop: CGFloat?
   let onTap: () -> Void
@@ -75,6 +77,8 @@ struct RestRingFloatingButton: View {
           .offset(x: (RestRingMetrics.diameter + 8) * (hintOnRight ? 1 : -1))
           .position(x: centerX + translation.width, y: centerY + translation.height)
           .allowsHitTesting(false)
+          .onAppear(perform: onHintAppear)
+          .onDisappear(perform: onHintDisappear)
         }
         Button(action: onTap) {
           RestRingButtonFace(remaining: remaining, total: total, running: running, done: done)

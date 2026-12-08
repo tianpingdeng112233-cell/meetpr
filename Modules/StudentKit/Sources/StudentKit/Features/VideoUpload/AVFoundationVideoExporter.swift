@@ -11,9 +11,11 @@ public struct AVFoundationVideoExporter: VideoExporting {
   /// target the encoder overshoots ~3x on noise-like content (dim-gym sensor
   /// grain), which would defeat the upload-size goal of spec 065.
   private static let peakVideoBitRate = 3_500_000
-  private static let targetAudioBitRate = 96_000
 
-  public init() {}
+  let low: LowVideoRendition?
+
+  public init() { low = nil }
+  init(low: LowVideoRendition) { self.low = low }
 
   public func durationSeconds(of sourceURL: URL) async throws -> Double {
     let asset = AVURLAsset(url: sourceURL)
@@ -22,26 +24,45 @@ public struct AVFoundationVideoExporter: VideoExporting {
   }
 
   public func export(from sourceURL: URL, to destinationURL: URL) async throws {
+    do {
+      try await exportForUpload(from: sourceURL, to: destinationURL)
+    } catch let failure as VideoExportFailure {
+      throw failure.uploadError
+    }
+  }
+
+  public func exportForUpload(from sourceURL: URL, to destinationURL: URL) async throws {
     try? FileManager.default.removeItem(at: destinationURL)
     var succeeded = false
     defer {
       if !succeeded { try? FileManager.default.removeItem(at: destinationURL) }
     }
 
+    var reducingFrameRate = false
+    var step = VideoExportStep.videoTracks
     do {
       try Task.checkCancellation()
       let asset = AVURLAsset(url: sourceURL)
       let videoTracks = try await asset.loadTracks(withMediaType: .video)
+      step = .selectTrack
       guard let videoTrack = try await AVAssetMainVideoTrack.select(from: videoTracks) else {
         throw VideoUploadError.exportFailed("No enabled video track")
       }
+      if let low {
+        reducingFrameRate = try await low.requiresFrameConversion(
+          source: videoTrack.load(.nominalFrameRate))
+      }
+      step = .audioTracks
       let audioTrack = try await asset.loadTracks(withMediaType: .audio).first
-      let decision = try await Self.exportDecision(videoTrack: videoTrack, audioTrack: audioTrack)
+      step = .strategy
+      let decision = try await exportDecision(videoTrack: videoTrack, audioTrack: audioTrack)
 
       try await VideoExportStrategy.run(initialDecision: decision) { attempt in
         try Task.checkCancellation()
         try? FileManager.default.removeItem(at: destinationURL)
+        step = .createReader
         let reader = try AVAssetReader(asset: asset)
+        step = .createWriter
         let writer = try AVAssetWriter(outputURL: destinationURL, fileType: .mp4)
         writer.shouldOptimizeForNetworkUse = true
         let streams = try await makeStreams(
@@ -55,15 +76,24 @@ public struct AVFoundationVideoExporter: VideoExporting {
         let coordinator = AssetWriterCoordinator(reader: reader, writer: writer, streams: streams)
         try await coordinator.run()
       }
+      try await validateLowCadence(at: destinationURL, source: videoTrack)
       succeeded = true
-    } catch is CancellationError {
-      throw CancellationError()
-    } catch let error as VideoUploadError {
-      throw error
     } catch {
-      if Task.isCancelled { throw CancellationError() }
-      throw VideoUploadError.exportFailed(error.localizedDescription)
+      throw exportError(error, reducingFrameRate: reducingFrameRate, step: step)
     }
+  }
+
+  private func exportError(_ error: any Error, reducingFrameRate: Bool, step: VideoExportStep)
+    -> any Error
+  {
+    if Task.isCancelled || error is CancellationError { return CancellationError() }
+    if error is LowVideoExportError { return error }
+    if reducingFrameRate, let failure = error as? VideoExportFailure,
+      [.videoReader, .startReader, .finishReader].contains(failure.step)
+    {
+      return LowVideoExportError.frameRateUnavailable
+    }
+    return error as? VideoExportFailure ?? VideoExportFailure(step: step, cause: error)
   }
 
   func makeVideoStream(
@@ -78,17 +108,21 @@ public struct AVFoundationVideoExporter: VideoExporting {
       naturalSize: naturalSize,
       preferredTransform: preferredTransform
     )
-    let bitRate = Self.outputVideoBitRate(sourceBitRate: estimatedDataRate)
+    let bitRate =
+      low?.videoRate(source: estimatedDataRate)
+      ?? Self.outputVideoBitRate(sourceBitRate: estimatedDataRate)
 
     let convertsToSDR = try await Self.requiresSDRConversion(track)
     var readerSettings: [String: Any] = [
       kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     ]
     if convertsToSDR { readerSettings[AVVideoColorPropertiesKey] = Self.sdrColorProperties }
-    let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: readerSettings)
+    let readerOutput = try await videoReader(
+      track: track, settings: readerSettings, size: naturalSize)
     readerOutput.alwaysCopiesSampleData = false
     guard reader.canAdd(readerOutput) else {
-      throw VideoUploadError.exportFailed("Unable to add the video reader output")
+      throw VideoExportFailure.rejected(
+        .videoReader, "Unable to add the video reader output", underlying: reader.error)
     }
     reader.add(readerOutput)
 
@@ -100,7 +134,7 @@ public struct AVFoundationVideoExporter: VideoExporting {
         AVVideoAverageBitRateKey: bitRate,
         AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
         kVTCompressionPropertyKey_DataRateLimits as String: [
-          Self.peakVideoBitRate / 8, 1,
+          (low == nil ? Self.peakVideoBitRate : 1_500_000) / 8, 1,
         ],
       ],
     ]
@@ -109,7 +143,8 @@ public struct AVFoundationVideoExporter: VideoExporting {
     writerInput.expectsMediaDataInRealTime = false
     writerInput.transform = geometry.transform
     guard writer.canAdd(writerInput) else {
-      throw VideoUploadError.exportFailed("Unable to add the H.264 writer input")
+      throw VideoExportFailure.rejected(
+        .videoWriter, "Unable to add the H.264 writer input", underlying: writer.error)
     }
     writer.add(writerInput)
 
@@ -121,33 +156,34 @@ public struct AVFoundationVideoExporter: VideoExporting {
     reader: AVAssetReader,
     writer: AVAssetWriter
   ) async throws -> AssetWriterStream {
-    let audioDescription = try await Self.audioDescription(for: track)
-    let readerOutput = AVAssetReaderTrackOutput(
-      track: track,
-      outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM]
-    )
+    let audio = try await Self.audioEncoding(for: track)
+    var pcm: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM]
+    if let low { pcm[AVNumberOfChannelsKey] = low.audioChannels }
+    let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: pcm)
     readerOutput.alwaysCopiesSampleData = false
     guard reader.canAdd(readerOutput) else {
-      throw VideoUploadError.exportFailed("Unable to add the audio reader output")
+      throw VideoExportFailure.rejected(
+        .audioReader, "Unable to add the audio reader output", underlying: reader.error,
+        audio: audio)
     }
     reader.add(readerOutput)
 
-    let writerInput = AVAssetWriterInput(
-      mediaType: .audio,
-      outputSettings: [
-        AVFormatIDKey: kAudioFormatMPEG4AAC,
-        AVEncoderBitRateKey: Self.targetAudioBitRate,
-        AVSampleRateKey: audioDescription.sampleRate,
-        AVNumberOfChannelsKey: audioDescription.channelCount,
-      ]
-    )
+    var settings: [String: Any] = [
+      AVFormatIDKey: kAudioFormatMPEG4AAC,
+      AVEncoderBitRateKey: low?.audioRate ?? VideoAudioEncoding.bitRate,
+      AVSampleRateKey: VideoAudioEncoding.outputRateHz,
+      AVNumberOfChannelsKey: low?.audioChannels ?? audio.channels,
+    ]
+    if low != nil { settings[AVEncoderBitRateStrategyKey] = AVAudioBitRateStrategy_Constant }
+    let writerInput = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
     writerInput.expectsMediaDataInRealTime = false
     guard writer.canAdd(writerInput) else {
-      throw VideoUploadError.exportFailed("Unable to add the AAC writer input")
+      throw VideoExportFailure.rejected(
+        .audioWriter, "Unable to add the AAC writer input", underlying: writer.error, audio: audio)
     }
     writer.add(writerInput)
 
-    return AssetWriterStream(input: writerInput, output: readerOutput, label: "audio")
+    return AssetWriterStream(input: writerInput, output: readerOutput, label: "audio", audio: audio)
   }
 
   private static func outputGeometry(
@@ -162,7 +198,7 @@ public struct AVFoundationVideoExporter: VideoExporting {
       sourceWidth >= 2,
       sourceHeight >= 2
     else {
-      throw VideoUploadError.exportFailed("Invalid source video dimensions")
+      throw VideoExportFailure.rejected(.dimensions, "Invalid source video dimensions")
     }
 
     let renderedWidth =
@@ -171,7 +207,7 @@ public struct AVFoundationVideoExporter: VideoExporting {
       abs(preferredTransform.b * sourceWidth) + abs(preferredTransform.d * sourceHeight)
     let renderedLongEdge = max(renderedWidth, renderedHeight)
     guard renderedLongEdge.isFinite, renderedLongEdge > 0 else {
-      throw VideoUploadError.exportFailed("Invalid source video transform")
+      throw VideoExportFailure.rejected(.transform, "Invalid source video transform")
     }
 
     let scale = min(1, maximumRenderedEdge / renderedLongEdge)
@@ -197,25 +233,25 @@ public struct AVFoundationVideoExporter: VideoExporting {
     return min(targetVideoBitRate, max(1, Int(sourceBitRate.rounded(.down))))
   }
 
-  private static func audioDescription(for track: AVAssetTrack) async throws
-    -> AudioOutputDescription
+  private static func audioEncoding(for track: AVAssetTrack) async throws
+    -> VideoAudioEncoding
   {
     let descriptions = try await track.load(.formatDescriptions)
     guard
       let formatDescription = descriptions.first,
       let basicDescription = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)
     else {
-      throw VideoUploadError.exportFailed("Unable to read the source audio format")
+      throw VideoExportFailure.rejected(.audioFormat, "Unable to read the source audio format")
     }
 
     let sampleRate = basicDescription.pointee.mSampleRate
     let sourceChannelCount = Int(basicDescription.pointee.mChannelsPerFrame)
     guard sampleRate.isFinite, sampleRate > 0, sourceChannelCount > 0 else {
-      throw VideoUploadError.exportFailed("Invalid source audio format")
+      throw VideoExportFailure.rejected(.audioLayout, "Invalid source audio format")
     }
-    return AudioOutputDescription(
-      sampleRate: sampleRate,
-      channelCount: min(sourceChannelCount, 2)
+    return VideoAudioEncoding(
+      inputRateHz: sampleRate,
+      channels: min(sourceChannelCount, 2)
     )
   }
 }
@@ -224,9 +260,4 @@ private struct VideoOutputGeometry {
   let width: Int
   let height: Int
   let transform: CGAffineTransform
-}
-
-private struct AudioOutputDescription {
-  let sampleRate: Double
-  let channelCount: Int
 }

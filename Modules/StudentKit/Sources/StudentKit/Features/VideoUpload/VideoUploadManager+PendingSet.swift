@@ -36,13 +36,23 @@ extension VideoUploadManager {
     // Existing JSON dates have second precision. Preserve replacement order
     // even when two selections arrive within that same second.
     let recordedAt = max(now(), previous?.addingTimeInterval(1) ?? .distantPast)
-    let record = VideoAttachment(
-      id: id, setLogID: id, studentID: studentID, status: .failed,
+    let pending = VideoAttachment(
+      id: id, setLogID: id, studentID: studentID, status: .pending,
       contentType: "video/mp4", durationSeconds: 0, sizeBytes: 0,
       localFileName: "\(id.uuidString).mp4", recordedAt: recordedAt,
       trainingDate: trainingDate, pendingDraftID: draftID, pendingSetSlot: slot)
+    #if DEBUG
+      var record = pending
+      if faults.aged {
+        record.firstUploadFailureAt = now()
+        ageFailureIfRequested(&record)
+      }
+    #else
+      let record = pending
+    #endif
     try await repository.save(record)
     broadcast(.updated(record, progress: 0))
+    await requestNetworkWake(for: studentID, after: 5)
     return record
   }
 
@@ -62,16 +72,7 @@ extension VideoUploadManager {
     guard let draftID = record.pendingDraftID else {
       return record.setLogID == setLogID ? record : nil
     }
-    guard let source = retainedSourceURL(recordID: recordID) else {
-      throw VideoUploadError.localFileMissing
-    }
-    let duration = try await diagnosedDuration(of: source)
-    try requirePendingBindingContext(recordID: recordID, generation: generation)
-    guard duration <= configuration.maxDurationSeconds + Self.durationGraceSeconds else {
-      VideoProcessingDiagnostics().report(.duration, code: .tooLong)
-      throw VideoUploadError.durationExceedsLimit(
-        seconds: duration, maxSeconds: configuration.maxDurationSeconds)
-    }
+    let (source, duration) = try await pendingSource(record, generation: generation)
     let peers = try await repository.fetchAll(studentID: record.studentID)
     try requirePendingBindingContext(recordID: recordID, generation: generation)
     // A newer selection for this slot owns attachment; keep the older source
@@ -105,8 +106,42 @@ extension VideoUploadManager {
     try requirePendingBindingContext(recordID: recordID, generation: generation)
     await prepareUploadHandling()
     try requirePendingBindingContext(recordID: recordID, generation: generation)
-    startUploadTask(recordID: recordID, sourceURL: source)
+    let bounded = await service.isBackgroundWakeActive()
+    try requirePendingBindingContext(recordID: recordID, generation: generation)
+    VideoUploadWakeContext.$schedulesBackgroundParts.withValue(bounded) {
+      _ = startUploadTask(recordID: recordID, sourceURL: source)
+    }
     return record
+  }
+
+  private func pendingSource(_ record: VideoAttachment, generation: Int?) async throws -> (
+    URL, Double
+  ) {
+    let recordID = record.id
+    guard let source = retainedSourceURL(recordID: recordID) else {
+      await markPendingFailure(record)
+      throw VideoUploadError.localFileMissing
+    }
+    let duration: Double
+    do { duration = try await diagnosedDuration(of: source) } catch {
+      await markPendingFailure(record)
+      throw error
+    }
+    try requirePendingBindingContext(recordID: recordID, generation: generation)
+    guard duration <= configuration.maxDurationSeconds + Self.durationGraceSeconds else {
+      await markPendingFailure(record)
+      VideoProcessingDiagnostics().report(.duration, code: .tooLong)
+      throw VideoUploadError.durationExceedsLimit(
+        seconds: duration, maxSeconds: configuration.maxDurationSeconds)
+    }
+    return (source, duration)
+  }
+
+  private func markPendingFailure(_ record: VideoAttachment) async {
+    guard record.status != .failed,
+      let generation = try? requireLiveSnapshotGeneration(from: record)
+    else { return }
+    await transitionToTerminalFailure(record, abandonsRemoteSession: false, generation: generation)
   }
 
   private func requirePendingBindingContext(recordID: UUID, generation: Int?) throws {
@@ -116,7 +151,7 @@ extension VideoUploadManager {
 
   // Repository calls suspend the actor. Serialize selection/binding so an
   // older camera callback cannot delete a newer retained take during an await.
-  private func serializePendingSetMutation<Value: Sendable>(
+  func serializePendingSetMutation<Value: Sendable>(
     _ operation: @escaping @Sendable () async throws -> Value
   ) async throws -> Value {
     let previous = pendingSetMutation

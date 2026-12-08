@@ -76,7 +76,11 @@ public struct VideoUploadServices: Sendable {
       await manager.installCompletionRecovery { [weak runtime] manager in
         await runtime?.recover(videos: manager)
       }
+      await manager.failureNotifier.cancelLegacyTimeouts()
       await runtime.recover(videos: manager)
+      if let user = try? await session.currentUser(), user.role == .coachedStudent {
+        await manager.recoverInterruptedUploads(studentID: user.id)
+      }
       await manager.activateBackgroundHandling()
     }
     return services
