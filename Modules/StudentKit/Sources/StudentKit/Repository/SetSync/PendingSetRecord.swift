@@ -85,6 +85,7 @@ func overlayPendingSets(
       result[index].completed = record.draft.completed
       result[index].failed = record.draft.failed
       result[index].assumed = record.draft.assumed
+      result[index].filledBy = record.draft.filledBy
       result[index].recordedAt = record.draft.recordedAt
       result[index].loggedSetID = record.draft.loggedSetID ?? result[index].loggedSetID
       if let slot = record.fallbackSetIndex { result[index].useAddedSlot(slot, dayID: dayID) }

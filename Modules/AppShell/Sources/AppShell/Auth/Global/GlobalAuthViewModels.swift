@@ -92,6 +92,11 @@ final class GlobalLoginViewModel {
       && !isSubmitting
   }
 
+  func blockedAccountMessage(for reason: Session.LoginBlockReason?) -> String? {
+    guard reason == .studentAccountRequired else { return nil }
+    return EmailAuthStrings.text("auth.coachAppBlocked", track: buildTrack)
+  }
+
   var appleNonceHash: String? {
     guard let appleChallenge, appleChallenge.expiresAt > Date() else { return nil }
     return GlobalAuthCrypto.sha256Hex(appleChallenge.nonce)
@@ -108,14 +113,14 @@ final class GlobalLoginViewModel {
 
   func signInWithEmail(using session: Session) async {
     guard canSubmitEmail else { return }
-    await submit {
+    await submit(using: session) {
       try await session.loginWithEmail(email: email, password: password)
     }
   }
 
   func signInWithGoogle(using session: Session) async {
     guard !isSubmitting else { return }
-    await submit {
+    await submit(using: session) {
       let idToken = try await googleOAuth.authorize()
       try await session.signInWithGoogle(idToken: idToken)
     }
@@ -131,7 +136,7 @@ final class GlobalLoginViewModel {
       await prepareApple(using: session)
       return
     }
-    await submit {
+    await submit(using: session) {
       try await session.signInWithApple(
         identityToken: identityToken,
         nonce: challenge.nonce,
@@ -144,7 +149,8 @@ final class GlobalLoginViewModel {
     }
   }
 
-  private func submit(_ operation: () async throws -> Void) async {
+  private func submit(using session: Session, _ operation: () async throws -> Void) async {
+    session.clearLoginBlockReason()
     isSubmitting = true
     toastMessage = nil
     do {

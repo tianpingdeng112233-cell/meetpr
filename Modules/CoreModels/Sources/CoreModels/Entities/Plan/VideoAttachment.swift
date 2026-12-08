@@ -69,6 +69,7 @@ public struct VideoAttachment: Codable, Hashable, Sendable, Identifiable {
   public var firstUploadFailureAt: Date?
   /// Current multipart attempt identity persisted for cold-start recovery.
   /// Once the manager is running, its newer in-memory generation is authoritative.
+  public var transfer = VideoTransferState()
   public var uploadGeneration: Int?
 
   public init(
@@ -115,6 +116,13 @@ public struct VideoAttachment: Codable, Hashable, Sendable, Identifiable {
     self.uploadGeneration = uploadGeneration
   }
 
+  public mutating func confirmUploadedPart(_ part: VideoUploadedPart) {
+    uploadedParts.removeAll { $0.partNumber == part.partNumber }
+    uploadedParts.append(part)
+    uploadedParts.sort { $0.partNumber < $1.partNumber }
+    transfer.sessionRestarts = 0
+  }
+
   public func awaitsSet(draftID: UUID, trainingDate: Date, slot: SetSlot? = nil) -> Bool {
     pendingDraftID != nil && self.trainingDate == trainingDate
       && (pendingDraftID == draftID || (slot != nil && pendingSetSlot == slot))
@@ -141,6 +149,7 @@ public struct VideoAttachment: Codable, Hashable, Sendable, Identifiable {
     case awaitsStudentLogin
     case uploadRetryCount
     case firstUploadFailureAt
+    case transfer
     case uploadGeneration
   }
 
@@ -169,6 +178,9 @@ public struct VideoAttachment: Codable, Hashable, Sendable, Identifiable {
       try container.decodeIfPresent(Bool.self, forKey: .awaitsStudentLogin) ?? false
     uploadRetryCount = try container.decodeIfPresent(Int.self, forKey: .uploadRetryCount) ?? 0
     firstUploadFailureAt = try container.decodeIfPresent(Date.self, forKey: .firstUploadFailureAt)
+    transfer =
+      try container.decodeIfPresent(VideoTransferState.self, forKey: .transfer)
+      ?? VideoTransferState(version: 0)
     uploadGeneration = try container.decodeIfPresent(Int.self, forKey: .uploadGeneration)
   }
 }

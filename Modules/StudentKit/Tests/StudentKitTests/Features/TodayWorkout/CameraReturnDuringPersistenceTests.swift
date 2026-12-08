@@ -105,7 +105,8 @@ struct CameraReturnDuringPersistenceTests {
     #expect(await save.value)
     try await camera.value
     #expect(fixture.workout.currentDrafts?[targetRow].completed == true)
-    #expect(await fixture.workout.completeCurrentDay())
+    #expect(fixture.workout.currentDay?.completedAt != nil)
+    #expect(fixture.workout.completionPhase == .celebration)
     await fixture.load()
     let rows = try fixture.rows(
       local: await upload.manager.attachments(studentID: fixture.studentID))
@@ -133,7 +134,7 @@ extension CameraReturnDuringPersistenceTests {
     #expect(await upload.manager.attachments(studentID: fixture.studentID).count == 1)
     let pending = try #require(await upload.manager.attachments(studentID: fixture.studentID).first)
     #expect(pending.pendingDraftID == draftID)
-    #expect(pending.status == .failed)
+    #expect(pending.status == .pending)
     #expect(videos.pendingRowState(draftID: draftID, trainingDate: fixture.day.date) != nil)
     await fixture.logs.setOffline(false)
     #expect(await fixture.workout.commitSet(rowIndex: 0))

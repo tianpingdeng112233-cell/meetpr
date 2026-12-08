@@ -159,3 +159,31 @@ private func readyRecorderStateMachine() -> RecorderStateMachine {
   _ = machine.completePreparation()
   return machine
 }
+
+@Test("Switching cameras and recording are mutually exclusive")
+func cameraSwitchLocksRecordingUntilReady() throws {
+  var machine = readyRecorderStateMachine()
+  let switching = machine.beginCameraSwitch()
+  #expect(switching)
+  let duplicate = machine.beginCameraSwitch()
+  #expect(!duplicate)
+  let premature = machine.beginRecording()
+  #expect(premature == nil)
+  let finished = machine.completeCameraSwitch()
+  #expect(finished)
+  let started = machine.beginRecording()
+  let generation = try #require(started)
+  _ = machine.completeRecordingStart(generation: generation)
+  let midRecording = machine.beginCameraSwitch()
+  #expect(!midRecording)
+}
+
+@Test("Closing during a camera switch does not reopen the recorder")
+func closeDuringCameraSwitchStaysClosed() {
+  var machine = readyRecorderStateMachine()
+  _ = machine.beginCameraSwitch()
+  machine.close()
+  let accepted = machine.completeCameraSwitch()
+  #expect(!accepted)
+  #expect(machine.state == .closed)
+}

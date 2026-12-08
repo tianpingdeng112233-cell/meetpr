@@ -58,7 +58,7 @@ import Testing
     tokenUploader: { _, _ in }
   )
   let conversationID = UUID()
-  let requestID = UUID()
+  let nextConversationID = UUID()
 
   registrar.receiveNotificationPayload(
     PushPayloadValues(kind: "chat_message", conversationID: conversationID.uuidString)
@@ -67,9 +67,9 @@ import Testing
   #expect(registrar.pendingRoute == staleRoute)
 
   registrar.receiveNotificationPayload(
-    PushPayloadValues(kind: "bind_request", requestID: requestID.uuidString)
+    PushPayloadValues(kind: "chat_message", conversationID: nextConversationID.uuidString)
   )
-  let newerRoute = PushRouteIntent.bindRequest(requestID: requestID)
+  let newerRoute = PushRouteIntent.chatMessage(conversationID: nextConversationID)
   #expect(registrar.pendingRoute == newerRoute)
 
   // A consumer holding the stale route must not clear the newer one.
@@ -118,4 +118,22 @@ private func pushEventually(
     try? await Task.sleep(for: .milliseconds(5))
   }
   return await condition()
+}
+
+@MainActor
+@Test func coachPushTargetsStayOutsideStudentNavigation() {
+  let registrar = PushRegistrar(
+    authorizationStatusProvider: { .allowed }, authorizationRequester: { true },
+    remoteRegistration: {}, accessTokenProvider: { "access" }, tokenUploader: { _, _ in }
+  )
+  let id = UUID()
+  registrar.receiveNotificationPayload(
+    PushPayloadValues(kind: "chat_message", conversationID: id.uuidString))
+  for kind in ["missed_training", "pr_congrats", "video_pending", "bind_request", "plan_shift"] {
+    registrar.receiveNotificationPayload(
+      PushPayloadValues(
+        kind: kind, studentID: id.uuidString, videoID: id.uuidString, requestID: id.uuidString,
+        planID: id.uuidString))
+    #expect(registrar.pendingRoute == .chatMessage(conversationID: id))
+  }
 }

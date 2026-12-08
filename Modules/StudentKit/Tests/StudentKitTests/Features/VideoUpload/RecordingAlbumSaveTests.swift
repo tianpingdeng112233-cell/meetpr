@@ -36,7 +36,7 @@ import Testing
     #expect(picked == [original])
     if scenario == .expired { job.expire() }
     if scenario == .cancelledJob { saving?.cancel() }
-    if scenario == .backgroundTimeout { job.enteredBackground() }
+    probe.onExportStarted = { [weak job] in job?.enteredBackground() }
     try await saving?.value
     if scenario == .backgroundTimeout { #expect(probe.cancelledExport) }
     if scenario == .failedPhoto { #expect(probe.attempts == [rendered, raw]) }
@@ -54,6 +54,8 @@ import Testing
     var mapped = 0
     var cancelledExport = false
     var exportReturned = false
+    var onExportStarted: (() -> Void)?
+    let fallbackSave = AsyncStream<Void>.makeStream()
     var exports = 0
     let scenario: Scenario
     let original: URL
@@ -78,14 +80,20 @@ import Testing
       if scenario == .failedExport { throw CocoaError(.fileWriteUnknown) }
       if scenario == .cancelled { throw CancellationError() }
       if scenario == .backgroundTimeout {
-        do {
-          try await Task.sleep(for: .seconds(1))
-        } catch {
-          cancelledExport = true
-          // AVFoundation can keep unwinding after cancellation.
-          await Task { try? await Task.sleep(for: .milliseconds(100)) }.value
-          throw error
+        onExportStarted?()
+        // Model an encoder that keeps unwinding until the original is handed to Photos.
+        // Bound the wait so a missing fallback produces assertion failures.
+        let timeout = Task {
+          try await Task.sleep(for: .seconds(20))
+          fallbackSave.continuation.finish()
         }
+        defer { timeout.cancel() }
+        await Task {
+          var iterator = fallbackSave.stream.makeAsyncIterator()
+          _ = await iterator.next()
+        }.value
+        cancelledExport = Task.isCancelled
+        try Task.checkCancellation()
       }
       try rendered.write(to: output)
       return output
@@ -99,7 +107,10 @@ import Testing
         mapped += 1
         bytes = data
       }
-      if scenario == .backgroundTimeout { #expect(!exportReturned) }
+      if scenario == .backgroundTimeout {
+        #expect(!exportReturned)
+        fallbackSave.continuation.finish()
+      }
       attempts.append(bytes)
       if scenario == .failedPhoto, bytes == rendered { throw CocoaError(.fileWriteUnknown) }
       photos.append(bytes)

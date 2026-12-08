@@ -77,14 +77,19 @@ extension APIClient {
     try await get(path: "/plans/\(id.uuidString)", accessToken: accessToken)
   }
 
-  public func completePlanDay(id: UUID, accessToken: String, actualCompletionDate: String? = nil)
+  public func completePlanDay(
+    id: UUID, accessToken: String, actualCompletionDate: String? = nil,
+    fill: [DayCompletionFill]? = nil
+  )
     async throws
     -> PlanDayCompletionDTO
   {
-    if let actualCompletionDate {
+    if actualCompletionDate != nil || fill != nil {
       return try await post(
         path: "/plans/days/\(id.uuidString)/complete",
-        body: ["actual_completion_date": actualCompletionDate], accessToken: accessToken)
+        body: CompletionBody(
+          actualCompletionDate: actualCompletionDate, fill: fill,
+          fillRemaining: fill.map { _ in true }), accessToken: accessToken)
     }
     return try await post(path: "/plans/days/\(id.uuidString)/complete", accessToken: accessToken)
   }
@@ -95,4 +100,10 @@ extension APIClient {
       accessToken: accessToken
     )
   }
+}
+
+private struct CompletionBody: Encodable {
+  let actualCompletionDate: String?
+  let fill: [DayCompletionFill]?
+  let fillRemaining: Bool?
 }

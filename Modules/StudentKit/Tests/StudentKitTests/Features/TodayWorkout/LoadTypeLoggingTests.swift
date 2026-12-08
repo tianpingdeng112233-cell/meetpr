@@ -127,7 +127,7 @@ private func loadTypeFixture(mode: PlanLoadMode, exerciseType: ExerciseType = .a
   let logs = InMemoryStudentTrainingLogRepository()
   let model = TodayWorkoutViewModel(
     plans: InMemoryStudentPlanRepository(
-      store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan])),
+      store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan]), now: { now }),
     logs: logs, now: { now })
   await model.load(dayID: day.id, studentID: StudentDemoSeed.studentID)
   return LoadTypeFixture(model: model, logs: logs, exerciseID: planExercise.id, dayID: day.id)

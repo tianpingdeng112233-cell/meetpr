@@ -6,7 +6,7 @@ import Testing
 
 @Test func terminalFailureRemovesChunkFilesButKeepsRetryableVideo() async throws {
   let harness = VideoUploadHarness()
-  await harness.service.setPartFailures([1: 6])
+  await harness.service.setDeterministicFailures([1: 1])
   let record = try await harness.manager.enqueue(
     sourceURL: harness.sourceURL,
     setLogID: UUID(),

@@ -15,6 +15,7 @@ final class WorkoutCompletionRequest {
     studentID: UUID,
     plans: any StudentPlanRepository,
     actualCompletionDate: String? = nil,
+    fill: [DayCompletionFill]? = nil,
     sleep: @escaping @MainActor @Sendable () async -> Void
   ) async throws -> PlanDayCompletion {
     try await withCheckedThrowingContinuation { continuation in
@@ -22,7 +23,7 @@ final class WorkoutCompletionRequest {
       request = Task {
         do {
           let completion = try await plans.completeDay(
-            id: dayID, studentID: studentID, actualCompletionDate: actualCompletionDate)
+            id: dayID, studentID: studentID, actualCompletionDate: actualCompletionDate, fill: fill)
           finish(.success(completion))
         } catch {
           finish(.failure(error))

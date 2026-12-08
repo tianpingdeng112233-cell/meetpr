@@ -7,7 +7,7 @@
     private static let stripHeight = MeetPRSpacing.point64
 
     let selection: VideoTrimSelection
-    let thumbnails: [VideoTrimThumbnail]
+    let thumbnails: [CGImage?]
     let onMoveStart: (Double) -> Void
     let onMoveEnd: (Double) -> Void
 
@@ -78,25 +78,26 @@
   }
 
   private struct VideoTrimThumbnailStrip: View {
-    let thumbnails: [VideoTrimThumbnail]
+    let thumbnails: [CGImage?]
 
     var body: some View {
       HStack(spacing: 0) {
-        if thumbnails.isEmpty {
-          Rectangle()
-            .fill(Color.MeetPR.surfaceRaised)
+        ForEach(thumbnails.indices, id: \.self) { index in
+          Color.MeetPR.surfaceRaised
             .overlay {
-              Image(systemName: "film")
-                .foregroundStyle(Color.MeetPR.textDisabled)
+              if let image = thumbnails[index] {
+                Image(decorative: image, scale: 1)
+                  .resizable()
+                  .scaledToFill()
+              }
             }
-        } else {
-          ForEach(thumbnails) { thumbnail in
-            Image(uiImage: thumbnail.image)
-              .resizable()
-              .scaledToFill()
-              .frame(maxWidth: .infinity)
-              .clipped()
-          }
+            .clipped()
+        }
+      }
+      .overlay {
+        if thumbnails.allSatisfy({ $0 == nil }) {
+          Image(systemName: "film")
+            .foregroundStyle(Color.MeetPR.textDisabled)
         }
       }
       .clipShape(.rect(cornerRadius: MeetPRRadius.sm))
@@ -127,13 +128,18 @@
       .frame(width: MeetPRSpacing.point22, height: MeetPRSpacing.point64)
       .contentShape(.rect)
       .gesture(
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
           .onChanged { value in
             let origin = dragOriginSeconds ?? currentSeconds
             if dragOriginSeconds == nil { dragOriginSeconds = currentSeconds }
             onChange(origin + Double(value.translation.width) * secondsPerPoint)
           }
-          .onEnded { _ in dragOriginSeconds = nil }
+          .onEnded { value in
+            if let origin = dragOriginSeconds {
+              onChange(origin + Double(value.translation.width) * secondsPerPoint)
+            }
+            dragOriginSeconds = nil
+          }
       )
       .accessibilityLabel(
         edge == .leading

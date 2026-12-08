@@ -137,7 +137,7 @@ extension SetLogDTO {
       completed: completed,
       failed: failed,
       isWarmup: isWarmup,
-      assumed: assumed
+      filledBy: filledBy, assumed: assumed
     )
   }
 }

@@ -40,14 +40,14 @@ import Testing
   let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
 
   #expect(session.state == .anonymous)
-  try await session.signup(phone: "13800000001", password: "password123", role: .coach)
+  try await session.signup(phone: "13800000001", password: "password123", role: .coachedStudent)
 
   guard case .authenticated(let user) = session.state else {
     Issue.record("Expected authenticated session state")
     return
   }
 
-  #expect(user.role == .coach)
+  #expect(user.role == .coachedStudent)
 }
 
 @MainActor

@@ -41,6 +41,57 @@ import Testing
     session.stop()
   }
 
+  @Test(arguments: [false, true])
+  func offlineLastSetOrHoldRestoresTheExactCompletionIntent(hold: Bool) async throws {
+    let student = StudentDemoSeed.studentID
+    let plan = StudentAddedTestPlan.unsettledDemo()
+    let day = plan.days[0]
+    let storage = MemorySetSyncStorage()
+    let logs = InMemoryStudentTrainingLogRepository()
+    var online = false
+    let queue = try SetSyncQueue(studentID: student, storage: storage) { record in
+      guard online else { throw URLError(.notConnectedToInternet) }
+      return .planned(try await logs.recordSet(record.plannedLog))
+    }
+    let plans = OfflineTogglePlanRepository(
+      base: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])))
+    let harness = VideoUploadHarness()
+    let session = StudentSetSyncSession(
+      queue: queue, plans: plans, videos: harness.manager, onLogout: {})
+    defer { session.stop() }
+    let model = TodayWorkoutViewModel(plans: plans, logs: logs, setSyncQueue: queue)
+    await model.load(dayID: day.id, studentID: student)
+    let rows = try #require(model.currentDrafts)
+    #expect(rows.count >= 2)
+    #expect(await model.commitSet(rowIndex: 0))
+    await queue.drain()
+    if hold {
+      model.updateWeight(rowIndex: 1, weight: 130)
+      #expect(await model.completeCurrentDay())
+    } else {
+      for index in rows.indices.dropFirst() { #expect(await model.commitSet(rowIndex: index)) }
+    }
+    #expect(model.completionPhase == .celebration)
+    #expect(model.currentDay?.completedAt != nil)
+    #expect(model.currentDrafts?.allSatisfy { $0.completed } == true)
+    let restored = try WorkoutCompletionGate(studentID: student, storage: storage)
+    #expect(restored.pendingDays == [day.id])
+    if hold {
+      #expect(
+        restored.fill(dayID: day.id)?.contains {
+          $0.weightKg == "130" && $0.setIndex == rows[1].prescribed.setIndex
+        } == true)
+    } else {
+      #expect(restored.fill(dayID: day.id) == nil)
+    }
+    #expect(try await plans.base.fetchDay(studentID: student, dayID: day.id)?.completedAt == nil)
+    online = true
+    await queue.drain()
+    await queue.videoCompletion?.refresh()
+    #expect(queue.completionGate.pendingDays.isEmpty)
+    #expect(try await plans.base.fetchDay(studentID: student, dayID: day.id)?.completedAt != nil)
+  }
+
   /// Offline camera handoff: no set ID yet is the normal pending path, not a
   /// processing failure, and a failure for one set never shows on another.
   @Test func pendingVideoIsNotAProcessingFailureAndFailuresStayOnTheirSet() async throws {

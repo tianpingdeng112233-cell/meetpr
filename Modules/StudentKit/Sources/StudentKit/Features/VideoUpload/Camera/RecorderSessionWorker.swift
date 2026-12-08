@@ -22,6 +22,63 @@
       AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) != nil
     }
 
+    static let hasFrontCamera =
+      AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) != nil
+
+    func switchCamera() async throws {
+      try await performOnSessionQueue {
+        do {
+          try self.replaceCameraInput()
+        } catch is CameraSwitchRecoveryFailure {
+          // The old graph is unusable. Retry must build it again from scratch.
+          self.session.stopRunning()
+          self.session.beginConfiguration()
+          self.session.inputs.forEach(self.session.removeInput)
+          self.session.outputs.forEach(self.session.removeOutput)
+          self.session.commitConfiguration()
+          self.isConfigured = false
+          self.captureAudio = nil
+          throw CameraSwitchRecoveryFailure()
+        }
+      }
+    }
+
+    struct CameraSwitchRecoveryFailure: Error {}
+
+    private func replaceCameraInput() throws {
+      guard session.isRunning,
+        let current = session.inputs.compactMap({ $0 as? AVCaptureDeviceInput })
+          .first(where: { $0.device.hasMediaType(.video) }),
+        let output = session.outputs.compactMap({ $0 as? AVCaptureVideoDataOutput }).first,
+        let camera = AVCaptureDevice.default(
+          .builtInWideAngleCamera, for: .video,
+          position: current.device.position == .back ? .front : .back)
+      else { throw CameraRecorderError.cameraUnavailable }
+
+      let replacement = try AVCaptureDeviceInput(device: camera)
+      session.beginConfiguration()
+      defer { session.commitConfiguration() }
+      try configureFrameRate(for: camera)
+      session.removeInput(current)
+      do {
+        guard session.canAddInput(replacement) else {
+          throw CameraRecorderError.cameraConfigurationFailed
+        }
+        session.addInput(replacement)
+        try configurePortraitOutput(output)
+      } catch {
+        if session.inputs.contains(replacement) { session.removeInput(replacement) }
+        guard session.canAddInput(current) else { throw CameraSwitchRecoveryFailure() }
+        session.addInput(current)
+        do {
+          try configurePortraitOutput(output)
+        } catch {
+          throw CameraSwitchRecoveryFailure()
+        }
+        throw error
+      }
+    }
+
     func configureAndStart() async throws {
       try await performOnSessionQueue {
         guard !self.session.isRunning else { return }
@@ -89,8 +146,10 @@
 
       try configureFrameRate(for: camera)
       try addCaptureInputs(camera: camera)
-      let videoOutput = try addCaptureOutputs()
+      try configurePortraitOutput(addCaptureOutputs())
+    }
 
+    private func configurePortraitOutput(_ videoOutput: AVCaptureVideoDataOutput) throws {
       guard
         let videoConnection = videoOutput.connection(with: .video),
         videoConnection.isVideoRotationAngleSupported(90)

@@ -332,8 +332,6 @@ struct StudentBlackGoldChatView: View {
     #endif
   }
 
-  /// Mockup lines 633-636: 40pt circular back control, coach name, success
-  /// presence text, and a hairline divider.
   private var chatHeader: some View {
     HStack(spacing: MeetPRSpacing.space3) {
       Text(String(coachName.prefix(1)))
@@ -343,13 +341,8 @@ struct StudentBlackGoldChatView: View {
           LinearGradient(
             colors: [Color.MeetPR.goldGradientStart, Color.MeetPR.gold400],
             startPoint: .topLeading, endPoint: .bottomTrailing), in: .circle)
-      VStack(alignment: .leading, spacing: MeetPRSpacing.point2) {
-        Text(coachName)
-          .font(.MeetPR.body(size: MeetPRFontMetrics.size22, weight: .bold))
-        Text(StudentStrings.localized(.coachTabSubtitle))
-          .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
-          .foregroundStyle(Color.MeetPR.textSecondary)
-      }
+      Text(coachName)
+        .font(.MeetPR.body(size: MeetPRFontMetrics.size22, weight: .bold))
 
       Spacer()
       Button {

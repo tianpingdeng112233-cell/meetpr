@@ -17,6 +17,16 @@ public final class Session {
     case authenticated(User)
   }
 
+  enum LoginBlockReason {
+    case studentAccountRequired
+  }
+
+  private(set) var loginBlockReason: LoginBlockReason?
+
+  func clearLoginBlockReason() {
+    loginBlockReason = nil
+  }
+
   @ObservationIgnored
   static let logger = Logger(subsystem: "com.meetpr.app.appshell", category: "auth")
 
@@ -87,14 +97,13 @@ public final class Session {
     state = .authenticating
     let refreshToken = await tokenStore.refreshToken()
     guard isCurrentSession(generation) else { return }
-    guard let refreshToken else {
-      await tokenStore.clear()
-      guard isCurrentSession(generation) else { return }
-      state = .anonymous
+    let cachedUser = await tokenStore.cachedUser()
+    guard isCurrentSession(generation) else { return }
+    if let cachedUser, !BuildConfig.allowsAppLogin(for: cachedUser.role) {
+      await blockLogin(generation: generation)
       return
     }
-
-    guard let cachedUser = await tokenStore.cachedUser() else {
+    guard let refreshToken, let cachedUser else {
       await tokenStore.clear()
       guard isCurrentSession(generation) else { return }
       state = .anonymous
@@ -202,14 +211,6 @@ extension Session {
     return try await refreshAccessToken()
   }
 
-  func persist(_ result: AuthResult, generation: UInt) async -> Bool {
-    guard isCurrentSession(generation) else { return false }
-    await tokenStore.save(access: result.accessToken, refresh: result.refreshToken)
-    guard isCurrentSession(generation) else { return false }
-    await tokenStore.saveUser(result.user)
-    return isCurrentSession(generation)
-  }
-
   private func refreshAccessToken() async throws -> String {
     let generation = sessionGeneration
     let task: Task<TokenPair, Error>
@@ -259,6 +260,7 @@ extension Session {
   }
 
   func beginSessionTransition() -> UInt {
+    clearLoginBlockReason()
     sessionGeneration &+= 1
     refreshTask?.cancel()
     refreshTask = nil
@@ -361,13 +363,36 @@ extension Session: SessionStateReader {
 extension Session: @unchecked Sendable {}
 
 extension Session {
+  @discardableResult
+  func establishSession(_ result: AuthResult, generation: UInt) async throws -> AuthResult? {
+    guard isCurrentSession(generation) else { throw CancellationError() }
+    guard BuildConfig.allowsAppLogin(for: result.user.role) else {
+      await blockLogin(generation: generation)
+      return nil
+    }
+    await tokenStore.save(access: result.accessToken, refresh: result.refreshToken)
+    guard isCurrentSession(generation) else { throw CancellationError() }
+    await tokenStore.saveUser(result.user)
+    guard isCurrentSession(generation) else { throw CancellationError() }
+    state = .authenticated(result.user)
+    return result
+  }
+
+  private func blockLogin(generation: UInt) async {
+    guard isCurrentSession(generation) else { return }
+    await tokenStore.clear()
+    guard isCurrentSession(generation) else { return }
+    loginBlockReason = .studentAccountRequired
+    state = .anonymous
+  }
+
   public func bootstrap() async {
     defer { hasBootstrapped = true }
     if let bootstrapTask {
       await bootstrapTask.value
       return
     }
-    guard case .anonymous = state else { return }
+    guard loginBlockReason == nil, case .anonymous = state else { return }
     let task = Task { await self.performBootstrap() }
     bootstrapTask = task
     await task.value

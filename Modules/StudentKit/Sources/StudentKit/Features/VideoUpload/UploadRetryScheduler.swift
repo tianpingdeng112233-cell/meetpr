@@ -33,6 +33,10 @@ public struct UploadRetryScheduler: Sendable {
     self.timeBoxSeconds = timeBoxSeconds
   }
 
+  func delay(for retryCount: Int) -> TimeInterval {
+    backoffSeconds[min(max(1, retryCount), backoffSeconds.count) - 1]
+  }
+
   public func decision(
     failure: FailureKind,
     retryCount: Int,
@@ -41,14 +45,9 @@ public struct UploadRetryScheduler: Sendable {
     networkState: NetworkState
   ) -> Decision {
     guard failure == .transient else { return .terminalFailure }
-    let elapsed = max(0, now.timeIntervalSince(firstFailureAt))
-    let remaining = timeBoxSeconds - elapsed
-    guard remaining > 0, retryCount > 0, retryCount <= backoffSeconds.count else {
-      return .terminalFailure
-    }
     if networkState == .restored {
       return .retryNow
     }
-    return .retryAfter(min(backoffSeconds[retryCount - 1], remaining))
+    return .retryAfter(delay(for: retryCount))
   }
 }

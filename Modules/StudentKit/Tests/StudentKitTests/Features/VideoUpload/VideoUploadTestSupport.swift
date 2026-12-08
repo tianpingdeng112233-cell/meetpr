@@ -27,9 +27,16 @@ actor MockVideoUploadService: VideoUploadService {
   private(set) var backgroundWakeCheckCallCount = 0
   private(set) var suspendedBackgroundWakeCheckCount = 0
 
+  var onPartAttempt: (@Sendable (Int) throws -> Void)?
+
+  func observeParts(_ operation: @escaping @Sendable (Int) throws -> Void) {
+    onPartAttempt = operation
+  }
+
   private var partFailuresRemaining: [Int: Int] = [:]
   private var signatureFailuresRemaining: [Int: Int] = [:]
   private var deterministicFailuresRemaining: [Int: Int] = [:]
+  private var initiateError: Error?
   private var completeError: Error?
   private var queuedCompleteErrors: [any Error] = []
   private var completeDelay: Duration?
@@ -70,6 +77,8 @@ actor MockVideoUploadService: VideoUploadService {
   func setDeterministicFailures(_ failures: [Int: Int]) {
     deterministicFailuresRemaining = failures
   }
+
+  func setInitiateError(_ error: any Error) { initiateError = error }
 
   func setCompleteError(_ error: Error?) {
     completeError = error
@@ -196,6 +205,7 @@ actor MockVideoUploadService: VideoUploadService {
 
   func initiate(_ request: InitiateUploadRequestDTO) async throws -> InitiateUploadResponseDTO {
     calls.append("initiate:\(request.partCount):\(request.filename ?? "-")")
+    if let initiateError { throw initiateError }
     let partURLs = (1...request.partCount).map { partNumber in
       UploadPartURLDTO(partNumber: partNumber, url: "https://oss.test/parts/\(partNumber)")
     }
@@ -215,6 +225,7 @@ actor MockVideoUploadService: VideoUploadService {
     let partNumber = Int(url.lastPathComponent) ?? 0
     calls.append("part:\(partNumber)")
     partAttempts[partNumber, default: 0] += 1
+    try onPartAttempt?(partNumber)
     if hangOnParts {
       try await Task.sleep(for: .seconds(60))
     }
@@ -364,4 +375,9 @@ extension MockVideoUploadService {
     guard backgroundCancellationClaim == claim else { return }
     backgroundCancellationClaim = nil
   }
+}
+
+extension MockVideoUploadService: UploadRecoveryWaking {
+  func requestWake(studentID: UUID, after seconds: TimeInterval) {}
+  func isCurrentStudent(_ id: UUID) -> Bool { true }
 }

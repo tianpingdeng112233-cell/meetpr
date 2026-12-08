@@ -2,19 +2,22 @@
   import AVFoundation
   import ChatUI
   import DesignSystem
+  import PhotosUI
   import SwiftUI
 
   struct RecorderCaptureView: View {
-    let session: AVCaptureSession
-    let phase: CameraRecorderPhase
-    let recordedDuration: TimeInterval
-    let maximumDuration: TimeInterval
+    let controller: RecorderSessionController
+    let showsAlbum: Bool
+    @Binding var albumSelection: PhotosPickerItem?
     let onClose: () -> Void
+    let onSwitchFailure: (String) -> Void
     let onRecordToggle: () -> Void
+
+    private var phase: CameraRecorderPhase { controller.phase }
 
     var body: some View {
       ZStack {
-        CameraPreviewView(session: session)
+        CameraPreviewView(session: controller.captureSession)
           .ignoresSafeArea()
 
         VStack {
@@ -23,20 +26,83 @@
             Spacer()
             RecorderTimeView(
               isRecording: phase == .recording || phase == .stopping,
-              recordedDuration: recordedDuration,
-              maximumDuration: maximumDuration
+              recordedDuration: controller.recordedDuration,
+              maximumDuration: controller.maximumDuration
             )
           }
           .padding()
 
           Spacer()
 
-          RecorderButton(
-            isRecording: phase == .recording || phase == .stopping,
-            isEnabled: phase == .ready || phase == .recording,
-            action: onRecordToggle
-          )
+          HStack(spacing: 0) {
+            ZStack {
+              Color.clear
+              if showsAlbum, phase == .ready || phase == .switchingCamera {
+                RecorderAlbumButton(selection: $albumSelection)
+              }
+            }
+            .frame(maxWidth: .infinity)
+            RecorderButton(
+              isRecording: phase == .recording || phase == .stopping,
+              isEnabled: phase == .ready || phase == .recording,
+              action: onRecordToggle
+            )
+            ZStack {
+              Color.clear
+              if RecorderSessionWorker.hasFrontCamera,
+                phase == .ready || phase == .switchingCamera
+              {
+                Button(action: switchCamera) {
+                  RecorderSideLabel(
+                    title: StudentStrings.localized(.cameraFlip), symbol: "camera.rotate")
+                }
+                .disabled(phase != .ready)
+              }
+            }
+            .frame(maxWidth: .infinity)
+          }
+          .frame(height: 82)
           .padding(.bottom, 42)
+        }
+      }
+    }
+  }
+
+  struct RecorderAlbumButton: View {
+    @Binding var selection: PhotosPickerItem?
+
+    var body: some View {
+      PhotosPicker(selection: $selection, matching: .videos, preferredItemEncoding: .current) {
+        RecorderSideLabel(title: StudentStrings.localized(.allDayAlbum), symbol: "photo")
+      }
+    }
+  }
+
+  private struct RecorderSideLabel: View {
+    let title: String
+    let symbol: String
+
+    var body: some View {
+      VStack(spacing: 4) {
+        Image(systemName: symbol)
+          .font(.title2)
+          .frame(height: 28)
+        Text(title).font(.caption).lineLimit(1)
+      }
+      .padding(.vertical, 6)
+      .frame(maxWidth: 96)
+      .foregroundStyle(.white)
+      .background(.black.opacity(0.52), in: RoundedRectangle(cornerRadius: 12))
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(title)
+    }
+  }
+
+  extension RecorderCaptureView {
+    fileprivate func switchCamera() {
+      Task {
+        do { try await controller.switchCamera() } catch {
+          onSwitchFailure(StudentStrings.localized(.cameraFlipFailed))
         }
       }
     }
@@ -116,6 +182,7 @@
     @Binding var saveToPhotoLibrary: Bool
     let isBusy: Bool
     let showsTrimSuggestion: Bool
+    let onRetake: () -> Void
     let onTrim: () -> Void
     let onNeverSuggestTrim: () -> Void
     let onUse: () -> Void
@@ -166,6 +233,11 @@
           }
 
           HStack(spacing: 16) {
+            Button(StudentStrings.localized(.coachPhotoRetake), action: onRetake)
+              .buttonStyle(.bordered)
+              .tint(.white)
+              .disabled(isBusy)
+
             Button(StudentStrings.localized(.cameraRecorderComponents009), action: onTrim)
               .buttonStyle(.bordered)
               .tint(.white)

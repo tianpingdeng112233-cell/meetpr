@@ -5,9 +5,14 @@ import Foundation
 enum FlexibleTrainingDay {
   private static let completionUndoWindow: TimeInterval = 7 * 24 * 3600
 
-  static func canWrite(_ day: StudentPlanDay, in days: [StudentPlanDay]) -> Bool {
-    day.completedAt == nil
-      && days.contains { $0.id == day.id && $0.completedAt == nil }
+  static func canWrite(
+    _ day: StudentPlanDay, in days: [StudentPlanDay], now: Date = Date(),
+    calendar: Calendar = .current
+  ) -> Bool {
+    guard let stored = days.first(where: { $0.id == day.id }) else { return false }
+    guard let date = day.completedAt ?? stored.completedAt else { return true }
+    return StudentSetLog.gymDay(of: date, calendar: calendar)
+      == StudentSetLog.gymDay(of: now, calendar: calendar)
   }
 
   static func canUndo(_ dayID: UUID, days: [StudentPlanDay], now: Date) -> Bool {

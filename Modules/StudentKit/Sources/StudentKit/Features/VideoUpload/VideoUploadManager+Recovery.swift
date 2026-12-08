@@ -6,6 +6,8 @@ import Networking
 extension VideoUploadManager {
   func receiveBackgroundEvent(_ event: BackgroundVideoUploadEvent) async {
     switch event {
+    case .recoveryWake(let studentID, let token):
+      await resumeNetworkWake(studentID: studentID, token: token)
     case .part(let partEvent):
       await receiveBackgroundPartEvent(partEvent)
     case .sessionEventsFinished(let identifier, let completionToken):
@@ -39,10 +41,7 @@ extension VideoUploadManager {
       return
     }
 
-    var pending = restoredBackgroundRecords[event.completionToken.sessionIdentifier, default: [:]]
-    var restoredRecord = pending[recordID, default: RestoredBackgroundRecord()]
-    restoredRecord.tokens.insert(event.completionToken)
-    restoredRecord.generation = event.identifier.generation
+    var failure: VideoPartUploadFailure?
     switch event.result {
     case .success(let etag):
       do {
@@ -55,14 +54,16 @@ extension VideoUploadManager {
           generation: generation
         )
       } catch {
-        restoredRecord.failure = .unknown
+        failure = .unknown
       }
-    case .failure(let failure):
-      if failure != .cancelled || restoredRecord.failure == nil {
-        restoredRecord.failure = failure
-      }
+    case .failure(let cause): failure = cause
     }
-    pending[recordID] = restoredRecord
+    var pending = restoredBackgroundRecords[sessionIdentifier, default: [:]]
+    var restored = pending[recordID, default: RestoredBackgroundRecord()]
+    restored.tokens.insert(event.completionToken)
+    restored.generation = event.identifier.generation
+    if let failure { restored.add(failure, part: event.identifier.partNumber) }
+    pending[recordID] = restored
     restoredBackgroundRecords[sessionIdentifier] = pending
     if !hasPendingHandler, !drainingBackgroundSessionIdentifiers.contains(sessionIdentifier) {
       scheduleManualBackgroundEventDrain(identifier: sessionIdentifier)
@@ -87,6 +88,7 @@ extension VideoUploadManager {
       record.status != .failed,
       let initialGeneration = try? requireLiveSnapshotGeneration(from: record)
     else { return }
+    guard await !holdsUploadBackoff(record) else { return }
     await drainBackgroundWake(record, initialGeneration: initialGeneration)
   }
 
@@ -103,8 +105,9 @@ extension VideoUploadManager {
         record,
         initialGeneration: initialGeneration
       )
-      record = prepared.record
-      let generation = prepared.generation
+      (record, wakeGeneration) = try await selectBackgroundRendition(
+        prepared.record, generation: prepared.generation)
+      let generation = wakeGeneration ?? prepared.generation
       wakeGeneration = generation
       let input = try backgroundWakeInput(for: record)
       try requireLiveWakeContext(recordID: recordID, generation: generation)
@@ -147,11 +150,11 @@ extension VideoUploadManager {
   private func backgroundWakeInput(
     for record: VideoAttachment
   ) throws -> BackgroundUploadWakeInput {
-    let fileLocation = fileURL(for: record)
+    let fileLocation = transferURL(for: record)
     guard FileManager.default.fileExists(atPath: fileLocation.path) else {
       throw VideoUploadError.localFileMissing
     }
-    let chunker = VideoFileChunker(partSizeBytes: configuration.partSizeBytes)
+    let chunker = VideoFileChunker(partSizeBytes: partSize(for: record))
     return BackgroundUploadWakeInput(
       fileLocation: fileLocation,
       chunker: chunker,
@@ -163,19 +166,28 @@ extension VideoUploadManager {
     _ storedRecord: VideoAttachment,
     initialGeneration: Int
   ) async throws -> (record: VideoAttachment, generation: Int) {
-    var record = storedRecord
-    try requireLiveWakeContext(recordID: record.id, generation: initialGeneration)
-    let cancelledLegacyParts = await service.cancelLegacyParts(recordID: record.id)
-    try requireLiveWakeContext(recordID: record.id, generation: initialGeneration)
+    let recordID = storedRecord.id
+    try requireLiveWakeContext(recordID: recordID, generation: initialGeneration)
+    let cancelledLegacyParts = await service.cancelLegacyParts(recordID: recordID)
+    guard var record = try await repository.fetch(id: recordID),
+      record.status != .uploaded, record.status != .failed
+    else { throw CancellationError() }
+    try requireLiveWakeContext(recordID: recordID, generation: initialGeneration)
+    guard await !holdsUploadBackoff(record) else { throw CancellationError() }
 
     let generation =
       cancelledLegacyParts
       ? advanceUploadGeneration(recordID: record.id)
       : initialGeneration
-    guard cancelledLegacyParts || record.uploadGeneration != generation else {
+    guard
+      cancelledLegacyParts || record.uploadGeneration != generation
+        || record.transfer.retryPartAfter != nil
+    else {
       return (record, generation)
     }
     record.uploadGeneration = generation
+    record.transfer.retryPartAfter = nil
+    record.transfer.resetSpeedSample()
     try requireLiveWakeContext(recordID: record.id, generation: generation)
     try await repository.save(record)
     try requireLiveWakeContext(recordID: record.id, generation: generation)
@@ -234,7 +246,7 @@ extension VideoUploadManager {
       targetPartNumbers: Set(record.uploadPartTargets.map(\.partNumber)),
       completedPartNumbers: Set(record.uploadedParts.map(\.partNumber)),
       pendingPartNumbers: pendingParts,
-      maxConcurrentParts: configuration.maxConcurrentParts
+      maxConcurrentParts: concurrency(for: record)
     )
   }
 
@@ -304,6 +316,11 @@ extension VideoUploadManager {
     )
     let chunkDirectory = chunkDirectory(recordID: record.id)
     for partNumber in partNumbers {
+      guard let latest = try await repository.fetch(id: record.id) else {
+        throw CancellationError()
+      }
+      try requireLiveWakeContext(recordID: record.id, generation: generation)
+      if await holdsUploadBackoff(latest) { return }
       try requireLiveWakeContext(recordID: record.id, generation: generation)
       guard let target = targets[partNumber] else {
         throw VideoUploadError.invalidPartURL(partNumber: partNumber)
@@ -315,15 +332,24 @@ extension VideoUploadManager {
         to: chunkDirectory
       )
       try requireLiveWakeContext(recordID: record.id, generation: generation)
-      try await service.schedulePart(
-        to: target,
-        from: partFile,
-        identifier: VideoUploadPartIdentifier(
-          recordID: record.id,
-          partNumber: partNumber,
-          generation: generation
+      do {
+        #if DEBUG
+          try faults.check(.part, id: record.id, part: partNumber)
+          print("[122] schedule \(record.id) generation=\(generation) part=\(partNumber)")
+        #endif
+        try await service.schedulePart(
+          to: target,
+          from: partFile,
+          identifier: VideoUploadPartIdentifier(
+            recordID: record.id,
+            partNumber: partNumber,
+            generation: generation
+          )
         )
-      )
+      } catch {
+        throw UploadStageFailure(
+          stage: .part, cause: error, couldNotEnqueue: true, partNumbers: [partNumber])
+      }
       try requireLiveWakeContext(recordID: record.id, generation: generation)
     }
   }

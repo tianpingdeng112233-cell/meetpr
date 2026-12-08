@@ -21,7 +21,7 @@ import Testing
 }
 
 @Test(arguments: [VideoUploadRemoteStatus.aborted, .failed])
-func uploadManagerTreatsTerminalComplete409AsFailed(
+func uploadManagerRebuildsThreeTimesForTerminalComplete409(
   status: VideoUploadRemoteStatus
 ) async throws {
   let harness = VideoUploadHarness()
@@ -34,8 +34,8 @@ func uploadManagerTreatsTerminalComplete409AsFailed(
   )
   _ = try await waitForStatus(harness.repository, id: record.id, oneOf: [.failed])
 
-  #expect(await harness.service.calls.filter { $0.hasPrefix("complete:") }.count == 1)
-  #expect(await harness.service.abortCount == 0)
+  #expect(await harness.service.calls.filter { $0.hasPrefix("complete:") }.count == 4)
+  #expect(await harness.service.abortCount == 4)
 }
 
 @Test(arguments: [VideoUploadRemoteStatus?.some(.completing), .none])
@@ -155,4 +155,123 @@ private actor PauseSaveFailingRepository: VideoAttachmentRepository {
   await service.setCompleteError(nil)
   await manager.recoverInterruptedUploads(studentID: owner)
   _ = try await waitForStatus(repository, id: record.id, oneOf: [.uploaded])
+}
+
+@Test func invalidPartsRetriesOnlyCompleteAndNetworkErrorsDoNotSpendItsBudget() async throws {
+  let harness = VideoUploadHarness()
+  let mismatch = APIError.httpStatus(400, Data(#"{"error":"UPLOAD_INVALID_PARTS"}"#.utf8))
+  await harness.service.setCompleteErrors([
+    mismatch, APIError.httpStatus(503, Data()), mismatch, mismatch,
+  ])
+  let record = try await harness.manager.enqueue(
+    sourceURL: harness.sourceURL, setLogID: UUID(), studentID: UUID())
+  _ = try await waitForStatus(harness.repository, id: record.id, oneOf: [.uploaded])
+  #expect(await harness.service.calls.filter { $0.hasPrefix("complete:") }.count == 5)
+  #expect(await harness.service.partAttempts.values.allSatisfy { $0 == 1 })
+  #expect(await harness.service.abortCount == 0)
+}
+
+@Test func repeatedPartMismatchExhaustsThreeRebuiltSessions() async throws {
+  let harness = VideoUploadHarness()
+  await harness.service.setCompleteError(
+    APIError.httpStatus(400, Data(#"{"error":"UPLOAD_INVALID_PARTS"}"#.utf8)))
+  let record = try await harness.manager.enqueue(
+    sourceURL: harness.sourceURL, setLogID: UUID(), studentID: UUID())
+  _ = try await waitForStatus(harness.repository, id: record.id, oneOf: [.failed])
+  #expect(await harness.service.calls.filter { $0.hasPrefix("complete:") }.count == 16)
+  #expect(await harness.service.calls.filter { $0.hasPrefix("initiate:") }.count == 4)
+}
+
+@Test func missingRemoteAfterPartProgressDoesNotExhaustRebuilds() async throws {
+  let harness = VideoUploadHarness()
+  await harness.service.setCompleteErrors(
+    Array(repeating: APIError.httpStatus(404, Data()), count: 4))
+  let video = try await harness.manager.enqueue(
+    sourceURL: harness.sourceURL, setLogID: UUID(), studentID: UUID())
+  let result = try await waitForStatus(
+    harness.repository, id: video.id, oneOf: [.uploaded, .failed])
+  #expect(result.status == .uploaded)
+}
+
+@Test(arguments: [1, 2])
+func expiredSessionsCountOnlyConsecutiveRebuildsWithoutPartProgress(failingPart: Int) async throws {
+  let harness = VideoUploadHarness()
+  // Expire the original session first, then expire four rebuilt sessions after part 1.
+  let failures = failingPart == 1 ? [1: 4] : [1: 1, 2: 4]
+  await harness.service.setSignatureFailures(failures)
+  let video = try await harness.manager.enqueue(
+    sourceURL: harness.sourceURL, setLogID: UUID(), studentID: UUID())
+  let result = try await waitForStatus(
+    harness.repository, id: video.id, oneOf: [.uploaded, .failed])
+  #expect(result.status == (failingPart == 1 ? .failed : .uploaded))
+  #expect(await harness.service.partAttempts[1] == (failingPart == 1 ? 4 : 6))
+}
+
+@Test func foregroundLeavesLoginPausedVideoInItsQueue() async throws {
+  let harness = VideoUploadHarness()
+  let name = "paused.mp4"
+  var paused = try makeRestoredRecord(id: UUID(), remoteID: UUID(), fileName: name)
+  paused.status = .pending
+  paused.awaitsStudentLogin = true
+  try writeVideoFixture(fileName: name, harness: harness)
+  try await harness.repository.save(paused)
+
+  await harness.manager.resumeInForeground(studentID: paused.studentID)
+
+  #expect(try await harness.repository.fetch(id: paused.id) == paused)
+  #expect(await harness.service.cancelPartsCount == 0)
+  #expect(await harness.service.partAttempts.isEmpty)
+  #expect(FileManager.default.fileExists(atPath: harness.filesDirectory.appending(path: name).path))
+}
+
+@Test(arguments: [APIError.accountSuspended(rejectedToken: "expired"), .authInvalid])
+func suspendedCompleteWaitsForOwnerLoginAndThenRetriesOnlyComplete(_ error: APIError) async throws {
+  let harness = VideoUploadHarness()
+  await harness.service.setCompleteErrors([error])
+  let video = try await harness.manager.enqueue(
+    sourceURL: harness.sourceURL, setLogID: UUID(), studentID: UUID())
+  try await waitUntil {
+    guard let record = try await harness.repository.fetch(id: video.id) else { return false }
+    return record.awaitsStudentLogin || record.status == .uploaded || record.status == .failed
+  }
+  let paused = try #require(try await harness.repository.fetch(id: video.id))
+  try #require(paused.awaitsStudentLogin && paused.status == .pending)
+  let name = try #require(paused.localFileName)
+  #expect(FileManager.default.fileExists(atPath: harness.filesDirectory.appending(path: name).path))
+  #expect(!paused.transfer.hadNetworkFailure)
+  #expect(paused.uploadRetryCount == 0)
+  let attempts = await harness.service.partAttempts
+  #expect(!attempts.isEmpty)
+  await harness.manager.networkAvailabilityChanged(true)
+  #expect(await harness.service.calls.filter { $0.hasPrefix("complete:") }.count == 1)
+
+  await harness.manager.recoverInterruptedUploads(studentID: video.studentID)
+  _ = try await waitForStatus(harness.repository, id: video.id, oneOf: [.uploaded])
+  #expect(await harness.service.calls.filter { $0.hasPrefix("complete:") }.count == 2)
+  #expect(await harness.service.partAttempts == attempts)
+  #expect(await harness.service.abortCount == 0)
+}
+
+@Test func offlineCompleteWaitsForNetworkAndResumesWithoutLogin() async throws {
+  let harness = VideoUploadHarness()
+  let manager = VideoUploadManager(
+    service: harness.service, exporter: MockVideoExporter(), repository: harness.repository,
+    configuration: VideoUploadHarness.testConfiguration(), filesDirectory: harness.filesDirectory,
+    failureNotifier: nil)
+  await harness.service.setCompleteErrors([URLError(.notConnectedToInternet)])
+  let video = try await manager.enqueue(
+    sourceURL: harness.sourceURL, setLogID: UUID(), studentID: UUID())
+  await manager.activeUploads[video.id]?.value
+  let waiting = try #require(try await harness.repository.fetch(id: video.id))
+  #expect(waiting.status == .pending)
+  #expect(waiting.transfer.hadNetworkFailure && !waiting.awaitsStudentLogin)
+  #expect(waiting.transfer.retryRequestAfter != nil)
+  let name = try #require(waiting.localFileName)
+  #expect(FileManager.default.fileExists(atPath: harness.filesDirectory.appending(path: name).path))
+  #expect(await harness.service.calls.filter { $0.hasPrefix("complete:") }.count == 1)
+
+  await manager.networkAvailabilityChanged(true)
+  _ = try await waitForStatus(harness.repository, id: video.id, oneOf: [.uploaded])
+  #expect(await harness.service.partAttempts.values.allSatisfy { $0 == 1 })
+  #expect(await harness.service.calls.filter { $0.hasPrefix("complete:") }.count == 2)
 }

@@ -12,9 +12,10 @@
     let uploadsOnSave: Bool
 
     @State private var player = AVPlayer()
+    @State private var previewSeeker: VideoTrimPreviewSeeker?
     @State private var previewAudio: UploadVideoAudio?
     @State private var selection: VideoTrimSelection
-    @State private var thumbnails: [VideoTrimThumbnail] = []
+    @State private var thumbnails = [CGImage?](repeating: nil, count: 10)
     @State private var isReady = false
     @State private var isPlaying = false
     @State private var isExporting = false
@@ -92,6 +93,8 @@
         // handler tear the session down instead of writing into a dead cover.
         exportTask?.cancel()
         player.pause()
+        previewSeeker?.discardPending()
+        previewSeeker = nil
         player.replaceCurrentItem(with: nil)
         previewAudio = nil
       }
@@ -99,6 +102,7 @@
 
     private func prepare() async {
       do {
+        thumbnails = Array(repeating: nil, count: thumbnails.count)
         let asset = AVURLAsset(url: session.sourceURL)
         let duration = try await asset.load(.duration)
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
@@ -118,15 +122,21 @@
         let preview = try await AVAssetMainVideoTrack.previewAsset(
           source: asset, mainTrack: mainTrack, videoTrackCount: videoTracks.count)
         try Task.checkCancellation()
-        player.replaceCurrentItem(with: AVPlayerItem(asset: preview))
+        let item = AVPlayerItem(asset: preview)
+        player.replaceCurrentItem(with: item)
+        previewSeeker = VideoTrimPreviewSeeker { seconds in
+          await item.seek(
+            to: CMTime(seconds: seconds, preferredTimescale: 600),
+            toleranceBefore: .zero, toleranceAfter: .zero
+          )
+        }
         isReady = true
-        let generated = await VideoTrimThumbnailGenerator().thumbnails(
-          asset: preview,
-          durationSeconds: duration.seconds,
-          count: 10
-        )
-        try Task.checkCancellation()
-        thumbnails = generated
+        await VideoTrimThumbnailGenerator().generate(
+          asset: preview, durationSeconds: duration.seconds, count: thumbnails.count
+        ) { index, image in
+          guard !Task.isCancelled else { return }
+          thumbnails[index] = image
+        }
       } catch is CancellationError {
         // `.task(id:)` cancels on disappear; the cover's onDismiss owns the
         // outcome then. Reporting a failure here would turn a user cancel into
@@ -140,13 +150,13 @@
     private func moveStart(_ seconds: Double) {
       pausePlayback()
       selection.moveStart(to: seconds)
-      seek(to: selection.startSeconds)
+      previewSeeker?.show(selection.startSeconds)
     }
 
     private func moveEnd(_ seconds: Double) {
       pausePlayback()
       selection.moveEnd(to: seconds)
-      seek(to: selection.endSeconds)
+      previewSeeker?.show(selection.endSeconds)
     }
 
     private func togglePlayback() {
@@ -154,19 +164,27 @@
         pausePlayback()
         return
       }
-      let currentSeconds = player.currentTime().seconds
-      if !currentSeconds.isFinite
-        || currentSeconds < selection.startSeconds
-        || currentSeconds >= selection.endSeconds
-      {
-        seek(to: selection.startSeconds)
-      }
+      let pendingBoundary = previewSeeker?.target
+      previewSeeker?.discardPending()
+      let currentSeconds = pendingBoundary ?? player.currentTime().seconds
+      guard let item = player.currentItem else { return }
+      let restart =
+        !currentSeconds.isFinite || currentSeconds < selection.startSeconds
+        || currentSeconds >= selection.endSeconds - 0.03
+      let destination = restart ? selection.startSeconds : pendingBoundary
       if previewAudio == nil { previewAudio = try? UploadVideoAudio(.preview) }
       guard previewAudio != nil else { return }
-      player.play()
       isPlaying = true
       playbackTask?.cancel()
       playbackTask = Task { @MainActor in
+        guard !Task.isCancelled else { return }
+        if let destination {
+          await item.seek(
+            to: CMTime(seconds: destination, preferredTimescale: 600),
+            toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        guard !Task.isCancelled else { return }
+        player.play()
         while !Task.isCancelled, isPlaying {
           if player.currentTime().seconds >= selection.endSeconds - 0.03 {
             pausePlayback()
