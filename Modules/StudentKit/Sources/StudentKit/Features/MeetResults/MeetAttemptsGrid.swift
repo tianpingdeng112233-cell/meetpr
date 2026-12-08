@@ -10,16 +10,15 @@ struct MeetAttemptsGrid: View {
 
   var body: some View {
     let best = MeetScoring.best(attempts)
-    Grid(horizontalSpacing: 6, verticalSpacing: 7) {
-      GridRow {
-        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+    VStack(spacing: 7) {
+      MeetAttemptRow {
         ForEach(Self.headings, id: \.self) {
           Text(meetText($0)).font(.caption).foregroundStyle(.secondary)
+            .frame(minWidth: 0, maxWidth: .infinity)
         }
       }
       ForEach(LiftFamily.allCases, id: \.self) { lift in
-        GridRow {
-          Text(lift.studentDisplayName).font(.subheadline.bold())
+        MeetAttemptRow(lift: lift) {
           ForEach(1...3, id: \.self) { number in
             if let index = attempts.firstIndex(where: { $0.lift == lift && $0.attemptNo == number })
             {
@@ -41,10 +40,36 @@ struct MeetAttemptsGrid: View {
               } else {
                 label
               }
+            } else {
+              Color.clear.frame(height: 0)
             }
           }
         }
       }
+    }
+  }
+}
+
+private struct MeetAttemptRow<Cells: View>: View {
+  var lift: LiftFamily?
+  @ViewBuilder let cells: Cells
+
+  var body: some View {
+    HStack(spacing: 6) {
+      // Reserve the widest localized lift name, including in the heading row.
+      ZStack {
+        ForEach(LiftFamily.allCases, id: \.self) { family in
+          Text(family.studentDisplayName)
+        }
+      }
+      .hidden()
+      .frame(height: lift == nil ? 0 : nil)
+      .overlay {
+        if let lift { Text(lift.studentDisplayName) }
+      }
+      .font(.subheadline.bold())
+      .fixedSize()
+      cells
     }
   }
 }
@@ -73,7 +98,7 @@ private struct MeetAttemptCell: View {
         MeetLights(lights: lights)
       }
     }
-    .frame(maxWidth: .infinity, minHeight: 44)
+    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44)
     .background(isBest ? MeetStyle.warm : Color.MeetPR.bgInset, in: .rect(cornerRadius: 9))
     .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.MeetPR.borderDefault) }
   }
