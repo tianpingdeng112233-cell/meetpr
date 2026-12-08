@@ -21,3 +21,9 @@ build 46 默认档的 reader 输出保留了源声道数，writer 请求最多�
 在同一条剪短的合成片叠加旋转、静音和滤镜后，训练页系统选片器仍显示正确缩略图。选中后未进入 MeetPR 编辑页，页面提示「视频处理失败」，本机后端未收到新上传。系统 assetsd 在生成编辑版时记录 com.apple.photos.error 47007 / NSCocoaErrorDomain 4097，VideoConversionService 在 AVAssetWritingPlanner 与 NUVideoExporter 中崩溃。选片器的 PhotosFileProvider 记录 PHAssetExportRequestErrorDomain 0 / PHPhotosErrorDomain -1。另一个 48 kHz 素材仅加滤镜也记录了系统编辑版生成失败。
 
 在模拟器对同一项分别请求 current、compatible、automatic，在两分钟观察窗内都没有收到对应的可读编辑文件。改传修改前的原片会违反裁剪与静音的预期。下次内部 iOS 27.2.1 真机验收使用合成素材，分别从空训练组导入仅剪短、仅滤镜、剪短叠加旋转和静音的版本，核实首次上传及收件的时长、画面方向、滤镜和静音。该问题独立于本 PR 修复的音频降混；学员现场是否同因尚未证实。
+
+## 滤镜专项复查
+
+iPhone 17e / iOS 27.2。系统 VideoConversionService 因 AVAssetWritingPlanner 的 minimumSegmentFrameCount > 0 参数断言退出。两份源片由模拟器原生 AVFoundation 读取均为 30 fps，帧间隔 1/30 秒。使用隔离 PhotoKit 探针分别请求当前视频、播放项、导出会话、已应用编辑的内容输入和 fullSizeVideo，滤镜样本在观察窗内均未交付成片。普通剪短对照的四个可用接口都在 3 秒内产出了视频。同一复合编辑素材若请求可自行应用编辑指令的输入，系统立即返回 8 秒横向有声原片和编辑指令；相册记录的目标却是 5.084 秒竖屏，包含暖色滤镜、裁剪和静音。
+
+另用已有完整编辑内容的合成文件作阳性对照。将原素材取 1.2 至 6.2 秒、旋转 90 度、去音轨并应用黑白滤镜，再导入模拟器相册。从绳索划船第 3 组首次选片上传，本地后端收到一次初始化、一次 PUT、一次完成，收件 1,797,770 字节，时长 5 秒、720×1280、无音轨。150 帧解码后的像素散列全部匹配。该对照验证上传后保真，原生「照片」的暖色滤镜故障仍开放。此轮未修改发布代码。
