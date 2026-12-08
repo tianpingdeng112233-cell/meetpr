@@ -1589,4 +1589,10 @@ enum StudentStrings {
     }()
   #endif
 }
+
+func meetText(_ key: MeetCopy, _ values: String...) -> String {
+  StudentStrings.replacing(
+    .init(String.LocalizationValue(stringLiteral: "student.meetResult.\(key.rawValue)")),
+    values: values)
+}
 // swiftlint:enable file_length
