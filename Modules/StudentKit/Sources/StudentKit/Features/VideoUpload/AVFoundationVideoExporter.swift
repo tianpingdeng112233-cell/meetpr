@@ -156,9 +156,12 @@ public struct AVFoundationVideoExporter: VideoExporting {
     reader: AVAssetReader,
     writer: AVAssetWriter
   ) async throws -> AssetWriterStream {
-    let audio = try await Self.audioEncoding(for: track)
-    var pcm: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM]
-    if let low { pcm[AVNumberOfChannelsKey] = low.audioChannels }
+    let audio = try await audioEncoding(for: track)
+    // AVAssetWriter cannot downmix every multichannel PCM layout during AAC encoding.
+    let pcm: [String: Any] = [
+      AVFormatIDKey: kAudioFormatLinearPCM,
+      AVNumberOfChannelsKey: audio.channels,
+    ]
     let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: pcm)
     readerOutput.alwaysCopiesSampleData = false
     guard reader.canAdd(readerOutput) else {
@@ -170,9 +173,9 @@ public struct AVFoundationVideoExporter: VideoExporting {
 
     var settings: [String: Any] = [
       AVFormatIDKey: kAudioFormatMPEG4AAC,
-      AVEncoderBitRateKey: low?.audioRate ?? VideoAudioEncoding.bitRate,
+      AVEncoderBitRateKey: audio.bitRate,
       AVSampleRateKey: VideoAudioEncoding.outputRateHz,
-      AVNumberOfChannelsKey: low?.audioChannels ?? audio.channels,
+      AVNumberOfChannelsKey: audio.channels,
     ]
     if low != nil { settings[AVEncoderBitRateStrategyKey] = AVAudioBitRateStrategy_Constant }
     let writerInput = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
@@ -233,7 +236,7 @@ public struct AVFoundationVideoExporter: VideoExporting {
     return min(targetVideoBitRate, max(1, Int(sourceBitRate.rounded(.down))))
   }
 
-  private static func audioEncoding(for track: AVAssetTrack) async throws
+  private func audioEncoding(for track: AVAssetTrack) async throws
     -> VideoAudioEncoding
   {
     let descriptions = try await track.load(.formatDescriptions)
@@ -251,7 +254,8 @@ public struct AVFoundationVideoExporter: VideoExporting {
     }
     return VideoAudioEncoding(
       inputRateHz: sampleRate,
-      channels: min(sourceChannelCount, 2)
+      channels: low?.audioChannels ?? min(sourceChannelCount, 2),
+      bitRate: low?.audioRate ?? VideoAudioEncoding.defaultBitRate
     )
   }
 }
