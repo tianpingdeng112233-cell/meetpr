@@ -134,6 +134,7 @@ private struct MeetResultsPage: View {
           }
         }
         .padding().background(MeetStyle.warm, in: .rect(cornerRadius: 20))
+        MeetTrendCard(meets: list?.items ?? [], open: open)
         HStack {
           Text(meetText(.all, String(list?.items.count ?? 0))).font(.headline)
           Spacer()

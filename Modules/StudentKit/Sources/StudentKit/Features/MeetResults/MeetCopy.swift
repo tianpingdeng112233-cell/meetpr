@@ -12,6 +12,8 @@ enum MeetCopy: String {
   case nextMeet
   case bestTotal
   case total
+  case trend
+  case glPoints
   case noTotal
   case archived
   case view
