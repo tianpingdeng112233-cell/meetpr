@@ -5,6 +5,7 @@
 
 ## 🎯 目标：1.0 (47)
 - 基底为已发布的 `beta/1.0-46`（`d0fdf29b`），工程 build 已升到 47。2026-12-09 David 选定与安卓 CN 同批切包，沿用归档机 macOS 26.4.1 / Xcode 26.6 / iOS 26.5 SDK（上传会带 90725 提示，2027-04 前不拦截），切完再升级工具链。
+- **2026-12-09 上传受阻**：`beta/1.0-47` @ `1c5ad505` tag CI 绿，Archive 已成功（Organizer 12-09 06:21），Distribute 报 `No Account for Team` / 无 iOS Distribution 证书。原因是开发者账号正在从个人迁移到公司（Apple Developer Support 案例 103028635482，12-08 邮件），迁移完成前无法访问 Certificates, Identifiers & Profiles。迁移完成后先核对团队 ID 是否变化：未变则用该 Archive 重新 Distribute，变了则按新团队重签重打。
 
 ## 本版将包含
 
