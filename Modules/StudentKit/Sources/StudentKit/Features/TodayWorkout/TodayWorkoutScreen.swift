@@ -61,7 +61,7 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
   var onRefreshAsync: (() async -> Void)?
   var weightEntry: BodyWeightEntryModel?
   var studentID: UUID?
-  var onEditMeet: () -> Void = {}
+  var showsTargetEditor: Binding<Bool> = .constant(false)
   var emptyState: TrainingEmptyStatePresentation?
   var showsCoach = true
   var onEditProfile: () -> Void = {}
@@ -128,12 +128,13 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
         PlanHandoffSubtitle(summary: handoffSummary)
       }
       if let weightEntry, let studentID {
-        MeetWeightStrip(studentID: studentID, model: weightEntry, onEditMeet: onEditMeet)
+        MeetWeightStrip(
+          studentID: studentID, model: weightEntry, showsTargetEditor: showsTargetEditor)
       }
       if let emptyState {
         TrainingEmptyStateView(
           presentation: emptyState, coachName: coachName, showsCoach: showsCoach,
-          onCoach: onMessageCoach, onProfile: onEditProfile, onMeet: onEditMeet)
+          onCoach: onMessageCoach, onProfile: onEditProfile, showsTargetEditor: showsTargetEditor)
       } else {
         sequenceContent
           .background {

@@ -52,6 +52,14 @@ final class MeetResultStore {
     }
   }
 
+  func makeTargetEditorModel() -> MyProfileViewModel {
+    MyProfileViewModel(studentId: studentID, repo: onboarding)
+  }
+
+  func targetDidChange() {
+    revision += 1
+  }
+
   func gender() async throws -> String? {
     try await onboarding.fetchProfile(studentId: studentID)?.gender?.rawValue
   }

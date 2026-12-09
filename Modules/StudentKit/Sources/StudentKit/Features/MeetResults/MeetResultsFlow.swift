@@ -16,7 +16,7 @@ private struct MeetArchive {
 struct MeetResultsFlow: View {
   let entry: MeetFlowEntry
   let store: MeetResultStore
-  let onSetNext: () -> Void
+  @State private var showsTargetEditor = false
   let onFinish: () -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var path: [MeetDestination] = []
@@ -33,7 +33,8 @@ struct MeetResultsFlow: View {
           switch entry {
           case .list:
             MeetResultsPage(
-              list: store.list, setNext: onSetNext, add: { path.append(.create) },
+              list: store.list, showsTargetEditor: $showsTargetEditor,
+              add: { path.append(.create) },
               open: { path.append(.detail($0)) })
           case .target(let target):
             MeetResultForm(store: store, target: target, detail: nil, onSaved: created)
@@ -65,6 +66,7 @@ struct MeetResultsFlow: View {
         }
       }
     }
+    .sheet(isPresented: $showsTargetEditor) { TargetMeetEditorSheet(store: store) }
     .tint(Color.MeetPR.goldText)
   }
 
@@ -109,7 +111,7 @@ private struct MeetDetailLoader: View {
 
 struct MeetResultsPage: View {
   let list: MeetResultList?
-  let setNext: () -> Void
+  @Binding var showsTargetEditor: Bool
   let add: () -> Void
   let open: (UUID) -> Void
 
@@ -130,7 +132,9 @@ struct MeetResultsPage: View {
             MeetLiftLine(summary: best)
             Text(best.meetDate + " · " + best.name).font(.caption)
           }
-          Button(action: setNext) {
+          Button {
+            showsTargetEditor = true
+          } label: {
             Label(meetText(.nextMeet), systemImage: "flag").font(.subheadline.bold())
           }
         }
@@ -183,7 +187,6 @@ struct MeetResultsPage: View {
 
 struct MeetResultHost: ViewModifier {
   @Bindable var store: MeetResultStore
-  let setNext: () -> Void
   let finish: () -> Void
 
   func body(content: Content) -> some View {
@@ -197,10 +200,6 @@ struct MeetResultHost: ViewModifier {
   private func flow(_ entry: MeetFlowEntry) -> some View {
     MeetResultsFlow(
       entry: entry, store: store,
-      onSetNext: {
-        store.entry = nil
-        setNext()
-      },
       onFinish: {
         store.returnToGrowthHome = true
         store.entry = nil

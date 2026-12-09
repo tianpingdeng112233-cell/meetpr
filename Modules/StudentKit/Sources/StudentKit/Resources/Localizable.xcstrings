@@ -8327,29 +8327,6 @@
         }
       }
     },
-    "student.myProfileView.copy008": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Meet date"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "比赛日期"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "比賽日期"
-          }
-        }
-      }
-    },
     "student.myProfileView.copy009": {
       "extractionState": "manual",
       "localizations": {
@@ -10466,52 +10443,6 @@
         }
       }
     },
-    "student.onboardingSummaryFormatter.copy014": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not preparing for a meet"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂不备赛"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暫不備賽"
-          }
-        }
-      }
-    },
-    "student.onboardingSummaryFormatter.copy015": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Meet prep: {0}"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "备赛: {0}"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "備賽: {0}"
-          }
-        }
-      }
-    },
     "student.onboardingSummaryFormatter.copy016": {
       "extractionState": "manual",
       "localizations": {
@@ -11566,29 +11497,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "訓練資料"
-          }
-        }
-      }
-    },
-    "student.profileCardsSection.copy007": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Meet / notes"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "比赛/备注"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "比賽/備註"
           }
         }
       }
