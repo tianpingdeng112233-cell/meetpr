@@ -27,3 +27,11 @@ build 46 默认档的 reader 输出保留了源声道数，writer 请求最多�
 iPhone 17e / iOS 27.2。系统 VideoConversionService 因 AVAssetWritingPlanner 的 minimumSegmentFrameCount > 0 参数断言退出。两份源片由模拟器原生 AVFoundation 读取均为 30 fps，帧间隔 1/30 秒。使用隔离 PhotoKit 探针分别请求当前视频、播放项、导出会话、已应用编辑的内容输入和 fullSizeVideo，滤镜样本在观察窗内均未交付成片。普通剪短对照的四个可用接口都在 3 秒内产出了视频。同一复合编辑素材若请求可自行应用编辑指令的输入，系统立即返回 8 秒横向有声原片和编辑指令；相册记录的目标却是 5.084 秒竖屏，包含暖色滤镜、裁剪和静音。
 
 另用已有完整编辑内容的合成文件作阳性对照。将原素材取 1.2 至 6.2 秒、旋转 90 度、去音轨并应用黑白滤镜，再导入模拟器相册。从绳索划船第 3 组首次选片上传，本地后端收到一次初始化、一次 PUT、一次完成，收件 1,797,770 字节，时长 5 秒、720×1280、无音轨。150 帧解码后的像素散列全部匹配。该对照验证上传后保真，原生「照片」的暖色滤镜故障仍开放。此轮未修改发布代码。
+
+## 四声道与空间音频复验（2026-12-09）
+
+David 指定优先修四声道。新 iPhone 默认录空间音频，文件常带一条四声道 APAC 轨和一条双声道 AAC 兼容轨，所以另做三份合成样本：纯四声道 PCM、APAC 在前加 AAC、APAC 在后。同一导出管线在 iPhone 17e（iOS 27.2）上对比：build 46 对纯四声道、只有 APAC、APAC 在前三种都在 append_audio 报 AVFoundation -11800；AAC 在前的对照两边都成功。修复后四种全部导出成功。
+
+从学员训练页对纯四声道样本和 APAC 在前样本分别做「照片」剪短 → 空训练组选片 → 只点一次上传。本机服务对两条各收到一次 initiate、一次 PUT、一次 complete，训练页显示已附视频，未点重试。收件均为 H.264 + 48 kHz 双声道 AAC，约 4.4 秒，均方音量 −16.4 dB。截图顶部的失败条是此前测试遗留的旧记录。[照片剪辑](evidence/album-quad-audio/photos-trim.png) · [四声道首次上传](evidence/album-quad-audio/quad-first-upload.png) · [空间音频首次上传](evidence/album-quad-audio/spatial-first-upload.png)
+
+合并 release/1.0 后，StudentKit 导出相关 35 项测试通过。APAC 样本只在模拟器管线验证，真机空间音频仍需内部 iOS 27.2.1 设备复验。
