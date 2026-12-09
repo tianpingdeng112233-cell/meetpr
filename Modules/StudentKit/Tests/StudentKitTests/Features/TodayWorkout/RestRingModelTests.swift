@@ -103,19 +103,29 @@ import Testing
   #expect(!automatic.didSaveFirstSettings && !automatic.didUseRing)
 }
 
-@Test func restRingFirstVisitShowsSettingsThenHintUntilFirstUse() throws {
+@Test func restRingFirstVisitKeepsHintPendingUntilDisplayed() throws {
   var settings = RestRingSettings()
   #expect(settings.needsFirstSettings)
   #expect(!settings.showsHint)
-  settings.finishSetup()
+  settings.didPresentFirstSettings()
   #expect(!settings.needsFirstSettings && settings.showsHint)
   let reloaded = try JSONDecoder().decode(
     RestRingSettings.self, from: JSONEncoder().encode(settings))
   #expect(reloaded.showsHint)
-  settings.useRing()
+  settings.didPresentHint()
   #expect(!settings.showsHint && !settings.needsFirstSettings)
   let nextVisit = try JSONDecoder().decode(
     RestRingSettings.self, from: JSONEncoder().encode(settings))
   #expect(!nextVisit.showsHint && !nextVisit.needsFirstSettings)
   #expect(RestRingSettings().needsFirstSettings)
+}
+
+@Test func restRingPreviouslySavedSetupKeepsItsDurationsAndSkipsBothPrompts() throws {
+  let saved = """
+    {"mainSeconds":240,"accessorySeconds":90,"sound":false,"vibration":true,
+     "didSaveFirstSettings":true,"didUseRing":false}
+    """
+  let settings = try JSONDecoder().decode(RestRingSettings.self, from: Data(saved.utf8))
+  #expect(!settings.needsFirstSettings && !settings.showsHint)
+  #expect(settings.mainSeconds == 240 && settings.accessorySeconds == 90 && !settings.sound)
 }

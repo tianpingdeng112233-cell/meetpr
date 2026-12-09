@@ -86,7 +86,7 @@ import Testing
     let summary = VideoCompletionPresentation(
       attachments: videos, trainingDate: date, allSetsDone: true, waiting: false)
     #expect(
-      summary.total == 3 && summary.done == 1 && summary.failed == 1 && summary.uploading == 1)
+      summary.total == 3 && summary.done == 1 && summary.failed == 0 && summary.uploading == 2)
     #expect(summary.showsSummary)
     let waiting = VideoCompletionPresentation(
       attachments: videos, trainingDate: date, allSetsDone: false, waiting: true)

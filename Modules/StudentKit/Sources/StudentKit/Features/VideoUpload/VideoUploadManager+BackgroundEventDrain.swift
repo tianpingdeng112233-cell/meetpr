@@ -71,9 +71,22 @@ extension VideoUploadManager {
       } else if let failure = restoredRecord.failure,
         let generation = restoredRecord.generation
       {
+        if restoredRecord.failures.count > 1,
+          var record = try? await repository.fetch(id: recordID),
+          (try? requireLiveWakeContext(recordID: recordID, generation: generation)) != nil
+        {
+          for cause in restoredRecord.failures {
+            if UploadFailureClassification.classify(cause, at: .part) == .network {
+              record.transfer.hadNetworkFailure = true
+            }
+            reportUpload(UploadFailureClassification.code(cause, stage: .part), record: &record)
+          }
+          try? await repository.save(record)
+        }
         await handleUploadFailure(
           recordID: recordID,
-          error: failure,
+          error: UploadStageFailure(
+            stage: .part, cause: failure, partNumbers: restoredRecord.failedParts),
           generation: generation
         )
       } else {
@@ -94,7 +107,7 @@ extension VideoUploadManager {
       // would run a second writer under the same generation (duplicate part
       // writes/PUTs, spurious localFileMissing before the export lands).
       for record in dormantRecords
-      where record.status != .uploaded
+      where record.pendingDraftID == nil && record.status != .uploaded
         && record.status != .failed
         && !excludedRecordIDs.contains(record.id)
         && activeUploads[record.id] == nil

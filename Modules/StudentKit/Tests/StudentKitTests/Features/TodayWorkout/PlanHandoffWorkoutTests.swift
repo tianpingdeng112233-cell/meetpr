@@ -6,40 +6,22 @@ import Testing
 @testable import StudentKit
 
 @MainActor
-@Test(arguments: [false, true])
-func handoffPreviewNeverCreatesDraftsOrWritesAndReturnUsesCursor(offline: Bool) async throws {
+@Test func upcomingWorkoutCanRecordAndPromotesWithoutChangingDay() async throws {
   let fixture = HandoffWorkoutFixture()
   let logs = InMemoryStudentTrainingLogRepository()
-  let queue = try SetSyncQueue(
-    studentID: StudentDemoSeed.studentID, storage: MemorySetSyncStorage()
-  ) {
-    .planned($0.plannedLog)
-  }
-  let model = TodayWorkoutViewModel(
-    plans: fixture.repository, logs: logs, setSyncQueue: offline ? queue : nil)
+  let model = TodayWorkoutViewModel(plans: fixture.repository, logs: logs)
   await model.load(dayID: nil, studentID: StudentDemoSeed.studentID)
-  let drafts = model.currentDrafts
   await model.browseAdjacentPlan(forward: true)
+  let day = try #require(model.currentDay)
+  #expect(day.id == fixture.upcoming.days.first?.id)
   #expect(model.isPreviewingPlan)
-  #expect(model.displayedPlan?.cycleID == fixture.upcoming.cycleID)
-  #expect(model.currentDrafts == drafts)
-  if let exercise = model.currentDay?.exercises.first {
-    model.addExtraSet(exerciseID: exercise.id)
-    model.addStudentExercise(exercise.exercise)
-  }
-  model.updateWeight(rowIndex: 0, weight: 999)
-  #expect(await model.ensureLoggedSetID(rowIndex: 0) == nil)
-  #expect(model.currentDrafts == drafts)
-  #expect(queue.records.isEmpty)
-  #expect(!(await model.commitSet(rowIndex: 0)))
-  #expect(!(await model.completeCurrentDay()))
-  #expect(await fixture.repository.completions == 0)
-  let recorded = try await logs.fetchLogs(
-    studentID: StudentDemoSeed.studentID, in: Date.distantPast...Date.distantFuture)
-  #expect(recorded.isEmpty)
-  await model.returnToCurrentPlan()
+  model.addExtraSet(exerciseID: day.exercises[0].id)
+  #expect(model.currentDrafts?.last?.isExtra == true)
+  await fixture.repository.advance()
+  #expect(await model.commitSet(rowIndex: 0))
   #expect(!model.isPreviewingPlan)
-  #expect(model.currentDay?.id == StudentPlanSequence.cursorDay(in: fixture.current)?.id)
+  #expect(model.currentDay?.id == day.id)
+  #expect(model.handoff?.currentPlanID == fixture.upcoming.cycleID)
 }
 
 struct HandoffWorkoutFixture {
@@ -103,7 +85,7 @@ actor HandoffWorkoutRepository: StudentPlanRepository {
 }
 
 @MainActor
-@Test func handoffWaitsForEntryAndNoticeDismissalSurvivesRelaunch() async throws {
+@Test func handoffWaitsForSafeEntryAfterARefresh() async throws {
   let fixture = HandoffWorkoutFixture()
   let defaults = try #require(UserDefaults(suiteName: "handoff-\(UUID())"))
   let model = TodayWorkoutViewModel(
@@ -120,13 +102,7 @@ actor HandoffWorkoutRepository: StudentPlanRepository {
   model.completionPhase = nil
   await model.enterTraining()
   #expect(model.currentDay?.id == fixture.upcoming.days.first?.id)
-  #expect(model.showsHandoffNotice)
-  model.dismissHandoffNotice()
-  let relaunched = TodayWorkoutViewModel(
-    plans: fixture.repository,
-    logs: InMemoryStudentTrainingLogRepository(), effortDefaults: defaults)
-  await relaunched.load(dayID: nil, studentID: StudentDemoSeed.studentID)
-  #expect(!relaunched.showsHandoffNotice)
+
 }
 
 extension HandoffWorkoutRepository {
@@ -160,25 +136,6 @@ extension HandoffWorkoutRepository {
     candidates.allSatisfy {
       $0.source.dayDate == cursor.date.formatted(.iso8601.year().month().day().dateSeparator(.dash))
     })
-}
-
-@MainActor
-@Test func handoffCompletedSetDismissesNoticeWithoutTappingClose() async throws {
-  let fixture = HandoffWorkoutFixture()
-  await fixture.repository.advance()
-  let defaults = try #require(UserDefaults(suiteName: "handoff-set-\(UUID())"))
-  let model = TodayWorkoutViewModel(
-    plans: fixture.repository,
-    logs: InMemoryStudentTrainingLogRepository(), effortDefaults: defaults)
-  await model.load(dayID: nil, studentID: StudentDemoSeed.studentID)
-  #expect(model.showsHandoffNotice)
-  #expect(await model.commitSet(rowIndex: 0))
-  #expect(!model.showsHandoffNotice)
-  let relaunched = TodayWorkoutViewModel(
-    plans: fixture.repository,
-    logs: InMemoryStudentTrainingLogRepository(), effortDefaults: defaults)
-  await relaunched.load(dayID: nil, studentID: StudentDemoSeed.studentID)
-  #expect(!relaunched.showsHandoffNotice)
 }
 
 @MainActor
@@ -225,18 +182,6 @@ func handoffAccountChangeDiscardsPreviousAccountPlan(previewing: Bool) async thr
   #expect(!model.isPreviewingPlan)
   #expect(!model.browsingPastPlan)
   #expect(model.handoff?.currentPlanID == fixture.upcoming.cycleID)
-}
-
-@MainActor
-@Test func handoffNoticeSkipsEmptyPlansBetweenCycles() async throws {
-  let fixture = HandoffWorkoutFixture()
-  await fixture.repository.advanceWithEmptyPredecessor()
-  let defaults = try #require(UserDefaults(suiteName: "handoff-empty-\(UUID())"))
-  let model = TodayWorkoutViewModel(
-    plans: fixture.repository, logs: InMemoryStudentTrainingLogRepository(),
-    effortDefaults: defaults)
-  await model.load(dayID: nil, studentID: StudentDemoSeed.studentID)
-  #expect(model.showsHandoffNotice)
 }
 
 extension HandoffWorkoutRepository {
@@ -290,23 +235,6 @@ func handoffReturnWhilePendingUsesCachedCurrent(completionPending: Bool) async t
   #expect(!model.isPreviewingPlan)
   #expect(model.planProjection == nil)
   #expect(model.currentDay == nil)
-}
-
-@MainActor
-@Test func handoffNoticeIgnoresCompletedLogsFromOtherCycles() async throws {
-  let fixture = HandoffWorkoutFixture()
-  await fixture.repository.advance()
-  let oldLog = StudentSetLog(
-    id: UUID(), studentID: StudentDemoSeed.studentID, planExerciseID: UUID(),
-    exerciseID: fixture.current.days[0].exercises[0].exercise.id, setIndex: 0,
-    loggedAt: fixture.upcoming.startDate, weightKg: 100, reps: 5, rpe: 8,
-    completed: true, failed: false)
-  let defaults = try #require(UserDefaults(suiteName: "handoff-other-cycle-\(UUID())"))
-  let model = TodayWorkoutViewModel(
-    plans: fixture.repository, logs: InMemoryStudentTrainingLogRepository(seed: [oldLog]),
-    effortDefaults: defaults, now: { fixture.upcoming.startDate })
-  await model.load(dayID: nil, studentID: StudentDemoSeed.studentID)
-  #expect(model.showsHandoffNotice)
 }
 
 @MainActor

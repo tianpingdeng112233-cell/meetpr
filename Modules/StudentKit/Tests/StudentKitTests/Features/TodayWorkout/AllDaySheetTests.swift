@@ -65,7 +65,8 @@ import Testing
   let logs = InMemoryStudentTrainingLogRepository()
   let model = TodayWorkoutViewModel(
     plans: InMemoryStudentPlanRepository(
-      store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan])),
+      store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan]),
+      now: { day.date.addingTimeInterval(43_200) }),
     logs: logs, now: { day.date.addingTimeInterval(43_200) })
   await model.load(dayID: day.id, studentID: StudentDemoSeed.studentID)
   #expect(model.allDaySheet.first?.node == .current)
@@ -87,13 +88,14 @@ import Testing
 }
 
 @MainActor
-@Test func allDaySheetCompletionWritesUntouchedSetsAndPreservesEditedSet() async throws {
+@Test func allDaySheetHoldFillsUntouchedSetsAndPreservesEditedSet() async throws {
   let plan = StudentAddedTestPlan.unsettledDemo()
   let day = plan.days[0]
   let logs = InMemoryStudentTrainingLogRepository()
   let model = TodayWorkoutViewModel(
     plans: InMemoryStudentPlanRepository(
-      store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan])),
+      store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan]),
+      now: { day.date.addingTimeInterval(43_200) }),
     logs: logs, now: { day.date.addingTimeInterval(43_200) })
   await model.load(dayID: day.id, studentID: StudentDemoSeed.studentID)
   model.updateWeight(rowIndex: 0, weight: nil)
@@ -101,10 +103,13 @@ import Testing
   #expect(await model.completeCurrentDay())
   let saved = try await logs.fetchLogs(
     studentID: StudentDemoSeed.studentID, in: Date.distantPast...Date.distantFuture)
-  #expect(saved.count == day.exercises.flatMap(\.prescribedSets).count)
-  let first = try #require(saved.first { $0.setIndex == 0 })
-  #expect(first.weightKg == nil)
-  #expect(first.reps == 4)
+  #expect(saved.isEmpty)
+  let rows = try #require(model.currentDrafts)
+  #expect(rows.count == day.exercises.flatMap(\.prescribedSets).count)
+  #expect(rows.allSatisfy { $0.completed && $0.filledBy == "hold" })
+  let first = try #require(rows.first)
+  #expect(first.actualWeight == nil)
+  #expect(first.actualReps == 4)
   #expect(model.restTimer == nil)
 }
 
@@ -223,8 +228,9 @@ func allDaySheetPrefillUsesRecordedThenPrescriptionThenMatchingSuggestion(
   let saved = try await logs.fetchAllLogs(
     studentID: StudentDemoSeed.studentID, in: Date.distantPast...Date.distantFuture)
   #expect(saved.added.isEmpty)
-  #expect(saved.planned.count == 2)
-  #expect(saved.planned.allSatisfy { $0.weightKg == nil })
+  #expect(saved.planned.isEmpty)
+  #expect(
+    model.currentDrafts?.filter { $0.filledBy == "hold" && $0.actualWeight == nil }.count == 2)
   #expect(model.completionPhase == .celebration)
 }
 
@@ -248,6 +254,7 @@ func allDaySheetPrefillUsesRecordedThenPrescriptionThenMatchingSuggestion(
     setSyncSleep: { try? await Task.sleep(for: .milliseconds(100)) })
   await model.load(dayID: day.id, studentID: student)
   queue.start()
+  #expect(await model.commitSet(rowIndex: 0))
   #expect(await model.completeCurrentDay())
   #expect(model.completionPhase == .celebration)
   #expect(queue.pendingCount > 0)

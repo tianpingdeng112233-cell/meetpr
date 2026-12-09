@@ -28,6 +28,7 @@ struct MeetPRApp: App {
   #endif
   @State private var session: Session
   init() {
+    MeetResultFirstLaunch.record()
     let draftStore = DraftStore.shared
     self.draftStore = draftStore
     let restTimerActivityController = RestTimerLiveActivityController.shared

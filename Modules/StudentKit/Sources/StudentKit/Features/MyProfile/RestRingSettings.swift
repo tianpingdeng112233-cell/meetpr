@@ -8,12 +8,21 @@ public struct RestRingSettings: Codable, Equatable, Sendable {
   public var didSaveFirstSettings = false
   public var didUseRing = false
 
+  // Older records have no pending hint. Saving setup in those versions already showed it.
+  private var pendingHint: Bool?
+
   public init() {}
 
   var needsFirstSettings: Bool { !didSaveFirstSettings }
-  var showsHint: Bool { didSaveFirstSettings && !didUseRing }
+  var showsHint: Bool { pendingHint == true && !didUseRing }
 
-  mutating func finishSetup() { didSaveFirstSettings = true }
+  mutating func didPresentFirstSettings() {
+    guard needsFirstSettings else { return }
+    didSaveFirstSettings = true
+    pendingHint = true
+  }
+
+  mutating func didPresentHint() { pendingHint = false }
   mutating func useRing() { didUseRing = true }
 
   static func migrate(bands: Data?, fixed: Int?, accessory: Int?) -> Self {

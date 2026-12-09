@@ -26,7 +26,6 @@ import Testing
   #expect(presentation.sbdTotalKg == 520)
   #expect(presentation.injuryChips == ["肩部伤病"])
   #expect(presentation.restTimer == "自动 (按 RPE)")
-  #expect(presentation.competitionDate == profile.competitionDate)
 }
 
 @Test func profileV3PresentationKeepsCustomTimerWithoutReadiness() {

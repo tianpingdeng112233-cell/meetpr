@@ -26,7 +26,7 @@ struct CompletedTrainingExercise: View {
             .frame(maxWidth: .infinity, alignment: .leading)
           if exercise.rows.contains(where: { $0.record.videoState == .failed }) {
             Image(systemName: "exclamationmark.triangle.fill")
-              .foregroundStyle(Color.MeetPR.danger)
+              .foregroundStyle(Color.MeetPR.failure)
               .accessibilityLabel(StudentStrings.localized(.videoNotDelivered))
           }
           Text(exercise.trainingCompletedText)

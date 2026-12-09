@@ -6,6 +6,14 @@ extension VideoUploadManager {
   /// locally persisted retry window, and finishes complete when all ETags are
   /// already present.
   public func recoverInterruptedUploads(studentID: UUID) async {
+    #if DEBUG
+      if VideoUploadLegacyFixture.enabled && filesDirectory.lastPathComponent == "spec122-upgrade" {
+        let records = try? await repository.fetchAll(studentID: studentID)
+        await VideoUploadLegacyFixture.seedTimeoutIfNeeded(
+          directory: filesDirectory, record: records?.first)
+      }
+    #endif
+    await failureNotifier.cancelLegacyTimeouts()
     activateBackgroundHandling()
     if let records = try? await repository.fetchAll(studentID: studentID), !records.isEmpty {
       await prepareUploadHandling()
@@ -16,12 +24,46 @@ extension VideoUploadManager {
     await cleanRetainedVideos(studentID: studentID)
     await flushPendingRemoteCleanups()
     guard await !service.isBackgroundWakeActive() else { return }
+    await markMissingPendingSources(studentID: studentID)
     _ = await recoverDormantUploads(studentID: studentID)
+  }
+
+  private func markMissingPendingSources(studentID: UUID) async {
+    let records = (try? await repository.fetchAll(studentID: studentID)) ?? []
+    for record in records where record.pendingDraftID != nil && record.status != .failed {
+      if retainedSourceURL(recordID: record.id) == nil,
+        let generation = try? requireLiveSnapshotGeneration(from: record)
+      {
+        await transitionToTerminalFailure(
+          record, abandonsRemoteSession: false, generation: generation)
+      }
+    }
+  }
+
+  public func resumeInForeground(studentID: UUID) async {
+    await networkAvailabilityChanged(true)
+    guard await !service.isBackgroundWakeActive() else { return }
+    let records = (try? await repository.fetchAll(studentID: studentID)) ?? []
+    for record in records
+    where record.status != .failed && record.status != .uploaded && record.pendingDraftID == nil {
+      if let deadline = record.transfer.retryPartAfter, deadline > now(),
+        activeUploads[record.id] == nil, scheduledRetryGenerations[record.id] == nil,
+        let generation = try? requireLiveSnapshotGeneration(from: record)
+      {
+        await resumePartBackoffEarly(record, generation: generation)
+        continue
+      }
+      if let generation = record.uploadGeneration,
+        !(await service.pendingPartNumbers(recordID: record.id, generation: generation)).isEmpty
+      {
+        continue
+      }
+      _ = await recoverDormantUpload(record)
+    }
   }
 
   func recoverDormantUploads(studentID: UUID) async -> [Task<Void, Never>] {
     let records = (try? await repository.fetchAll(studentID: studentID)) ?? []
-    await cleanFailedRemoteSessions(in: records)
     var startedTasks: [Task<Void, Never>] = []
     for record in records
     where record.status != .uploaded && record.status != .failed && record.pendingDraftID == nil {
@@ -32,29 +74,10 @@ extension VideoUploadManager {
     return startedTasks
   }
 
-  private func cleanFailedRemoteSessions(in records: [VideoAttachment]) async {
-    for storedRecord in records
-    where storedRecord.status == .failed && storedRecord.remoteAttachmentID != nil {
-      guard let generation = try? requireLiveSnapshotGeneration(from: storedRecord) else {
-        continue
-      }
-      var record = storedRecord
-      if await abandonRemoteSession(record: &record) {
-        guard (try? requireLiveWakeContext(recordID: record.id, generation: generation)) != nil
-        else {
-          continue
-        }
-        try? await repository.save(record)
-        guard (try? requireLiveWakeContext(recordID: record.id, generation: generation)) != nil
-        else {
-          continue
-        }
-      }
-    }
-  }
-
   private func recoverDormantUpload(_ record: VideoAttachment) async -> Task<Void, Never>? {
-    guard activeUploads[record.id] == nil, scheduledRetries[record.id] == nil else { return nil }
+    guard activeUploads[record.id] == nil, scheduledRetryGenerations[record.id] == nil else {
+      return nil
+    }
     guard let previousGeneration = try? requireLiveSnapshotGeneration(from: record) else {
       return nil
     }
@@ -94,15 +117,6 @@ extension VideoUploadManager {
     else {
       return nil
     }
-    if let firstFailureAt = harvestedRecord.firstUploadFailureAt {
-      scheduleRetry(
-        record: harvestedRecord,
-        firstFailureAt: firstFailureAt,
-        networkState: .available,
-        generation: harvestGeneration
-      )
-      return nil
-    }
     return await restartDormantUpload(harvestedRecord, generation: harvestGeneration)
   }
 
@@ -113,7 +127,7 @@ extension VideoUploadManager {
     guard (try? requireLiveWakeContext(recordID: record.id, generation: generation)) != nil else {
       return nil
     }
-    let exportedFileExists = hasCommittedExport(for: record)
+    let exportedFileExists = hasTransferFile(record)
     let sourceURL = exportedFileExists ? nil : retainedSourceURL(recordID: record.id)
     guard exportedFileExists || sourceURL != nil else {
       await transitionToTerminalFailure(record, generation: generation)

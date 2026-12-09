@@ -143,9 +143,9 @@ import ViewInspector
   let model = MyProfileViewModel(studentId: profile.userId, repo: repo)
   let view = ProfileCardsSection(profile: profile, viewModel: model)
   let links = try view.inspect().findAll(ViewType.NavigationLink.self)
-  #expect(links.count == 5)
+  #expect(links.count == 4)
   for key: StudentStrings.Key in [
-    .profileCardsSection004, .profileCardsSection005, .profileCardsSection006,
+    .meetTitle, .profileCardsSection004, .profileCardsSection005, .profileCardsSection006,
   ] {
     #expect(throws: (any Error).self) {
       try view.inspect().find(text: StudentStrings.localized(key))

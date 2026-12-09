@@ -15,6 +15,7 @@ public struct StudentRootView: View {
   private let loginIdentifier: String
   private let profileCoach: ActiveCoachContext?
   @State private var profileNavigation = ProfileNavigation()
+  @State private var meetResults: MeetResultStore
   @State private var weightEntry: BodyWeightEntryModel
   @State private var workoutKeypad = WorkoutKeypadSession()
   @State private var profileNavigationActive = false
@@ -142,6 +143,8 @@ public struct StudentRootView: View {
         seedRecentBodyWeights: true
       )
     self.onboarding = resolvedOnboarding
+    self._meetResults = State(
+      initialValue: MeetResultStore(studentID: studentID, onboarding: resolvedOnboarding))
     self._weightEntry = State(
       initialValue: BodyWeightEntryModel(studentID: studentID, onboarding: resolvedOnboarding))
     let resolvedImportedHistoryReviews: any ImportedHistoryReviewStoring
@@ -213,6 +216,20 @@ public struct StudentRootView: View {
 
   public var body: some View {
     studentTabs
+      .modifier(MeetResultHost(store: meetResults, finish: { selectedTab = .growth }))
+      .task(id: selectedTab) {
+        if selectedTab == .training || selectedTab == .growth { await meetResults.load() }
+      }
+      .task(id: meetResults.revision) {
+        if meetResults.revision > 0 {
+          async let refresh: Void = meetResults.load()
+          await weightEntry.load()
+          await refresh
+        }
+      }
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active { Task { await meetResults.load() } }
+      }
   }
 
 }
@@ -252,6 +269,7 @@ extension StudentRootView {
         onOpenCoach: { if notifications != nil { selectedTab = .coach } }
       )
       .environment(workoutKeypad)
+      .environment(meetResults)
       .environment(weightEntry)
       .environment(profileNavigation)
       // Each tab owns a UIHostingController; explicitly carry ancestor state across that boundary.
@@ -274,6 +292,7 @@ extension StudentRootView {
         onOpenPlanNotification: openPlanNotification,
         onOpenTraining: { selectedTab = .training }
       )
+      .environment(meetResults)
       .environment(weightEntry)
       .studentTabLayer(shell.layer(for: .growth), store: tabHostStore)
 
@@ -291,6 +310,7 @@ extension StudentRootView {
         notifications: notifications,
         onOpenPlanNotification: openPlanNotification
       )
+      .environment(meetResults)
       .environment(profileNavigation)
       .studentTabLayer(shell.layer(for: .profile), store: tabHostStore)
 

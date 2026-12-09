@@ -216,7 +216,7 @@ func highBitrate1080pExportMeetsDeliveryBudget() async throws {
   #expect(abs(nominalFrameRate - 30) < 0.5)
 }
 
-@Test("Video export transcodes source audio to AAC", arguments: [1, 2])
+@Test("Video export transcodes source audio to AAC", arguments: [1, 2, 4, 6])
 func videoExportTranscodesSourceAudioToAAC(channelCount: Int) async throws {
   let fixture = try await VideoExportFixture.make(
     .init(frameCount: 30, audioChannelCount: channelCount)
@@ -241,7 +241,48 @@ func videoExportTranscodesSourceAudioToAAC(channelCount: Int) async throws {
   let basicDescription = try #require(
     CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)
   )
-  #expect(basicDescription.pointee.mChannelsPerFrame == UInt32(channelCount))
+  #expect(basicDescription.pointee.mChannelsPerFrame == UInt32(min(channelCount, 2)))
+}
+
+@Test("The reader delivers stereo PCM from a surround clip before AAC encoding")
+func surroundAudioIsDownmixedBeforeEncoding() async throws {
+  let fixture = try await VideoExportFixture.make(.init(frameCount: 30, audioChannelCount: 6))
+  defer { fixture.remove() }
+  let asset = AVURLAsset(url: fixture.sourceURL)
+  let track = try #require(try await asset.loadTracks(withMediaType: .audio).first)
+  let sourceFormat = try #require(try await track.load(.formatDescriptions).first)
+  #expect(
+    CMAudioFormatDescriptionGetStreamBasicDescription(sourceFormat)?.pointee.mChannelsPerFrame == 6)
+  let reader = try AVAssetReader(asset: asset)
+  let writer = try AVAssetWriter(outputURL: fixture.outputURL, fileType: .mp4)
+  let stream = try await AVFoundationVideoExporter().makeAudioStream(
+    track: track, reader: reader, writer: writer)
+  try #require(reader.startReading())
+  defer { reader.cancelReading() }
+  let sample = try #require(stream.output.copyNextSampleBuffer())
+  let format = try #require(CMSampleBufferGetFormatDescription(sample))
+  #expect(CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee.mChannelsPerFrame == 2)
+}
+
+@Test("An 8 kHz mono training clip retains its full audio track when transcoded to AAC")
+func lowRateTrainingAudioExports() async throws {
+  let fixture = try await VideoExportFixture.make(
+    .init(frameCount: 30, audioChannelCount: 1, audioSampleRate: 8_000))
+  defer { fixture.remove() }
+  func audioFormat(_ url: URL) async throws -> (AudioStreamBasicDescription, Double) {
+    let track = try #require(try await AVURLAsset(url: url).loadTracks(withMediaType: .audio).first)
+    let format = try #require(try await track.load(.formatDescriptions).first)
+    let basic = try #require(CMAudioFormatDescriptionGetStreamBasicDescription(format))
+    return (basic.pointee, try await track.load(.timeRange).duration.seconds)
+  }
+  let source = try await audioFormat(fixture.sourceURL)
+  #expect(source.0.mSampleRate == 8_000)
+  try await AVFoundationVideoExporter().export(from: fixture.sourceURL, to: fixture.outputURL)
+  let output = try await audioFormat(fixture.outputURL)
+  #expect(output.0.mFormatID == kAudioFormatMPEG4AAC)
+  #expect(output.0.mSampleRate == 48_000)
+  #expect(output.0.mChannelsPerFrame == 1)
+  #expect(abs(output.1 - 1) < 0.1)
 }
 
 @Test("Cancelling video export removes its partial output")

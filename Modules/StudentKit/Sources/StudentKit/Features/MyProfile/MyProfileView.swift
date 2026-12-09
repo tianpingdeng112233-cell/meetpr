@@ -7,6 +7,7 @@ import SwiftUI
 /// account, export, and logout flows remain the only mutation paths.
 @available(iOS 17.0, macOS 14.0, *)
 public struct MyProfileView: View {
+  @Environment(MeetResultStore.self) private var meets: MeetResultStore?
   @Environment(ProfileNavigation.self) private var navigation: ProfileNavigation?
   private let identity: ProfileIdentity
   private let onNavigationChanged: (Bool) -> Void
@@ -101,6 +102,7 @@ public struct MyProfileView: View {
       }
     }
     .background(Color.MeetPR.bgBase)
+    .onChange(of: meets?.revision) { _, _ in Task { await viewModel.reload() } }
     .onReceive(BodyWeightChanges.publisher) { notification in
       if notification.object as? UUID == studentID { Task { await viewModel.reload() } }
     }

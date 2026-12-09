@@ -3,8 +3,7 @@ import Foundation
 
 public protocol UploadFailureNotifying: Sendable {
   func requestAuthorization() async
-  func scheduleCompletionTimeout(count: Int, deadline: Date, destination: UploadFailureDestination)
-    async
+  func cancelLegacyTimeouts() async
   func notifyWorkoutCompleted(count: Int, destination: UploadFailureDestination) async
   func cancelCompletionTimeout(destination: UploadFailureDestination) async
   func notifyTerminalFailures(count: Int, destination: UploadFailureDestination) async
@@ -59,8 +58,6 @@ struct NoopUploadFailureNotifier: UploadFailureNotifying {
 
 extension UploadFailureNotifying {
   public func cancelCompletionTimeout(destination: UploadFailureDestination) async {}
-  public func scheduleCompletionTimeout(
-    count: Int, deadline: Date, destination: UploadFailureDestination
-  ) async {}
+  public func cancelLegacyTimeouts() async {}
   public func notifyWorkoutCompleted(count: Int, destination: UploadFailureDestination) async {}
 }

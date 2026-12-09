@@ -4,17 +4,23 @@ import Foundation
 import Networking
 
 extension VideoUploadManager {
-  /// Re-runs a `failed` upload from scratch: the stale backend row (if any)
-  /// stays `uploading` server-side per backend spec 004; a fresh initiate
-  /// produces a new attachment row.
+  /// Resumes from the persisted ETags unless the remote session was invalidated.
   public func retry(attachmentID: UUID) async {
+    if let finishing = activeUploads[attachmentID] {
+      guard (try? await repository.fetch(id: attachmentID))?.status == .failed else { return }
+      await finishing.value
+    }
     guard !removingRecordIDs.contains(attachmentID),
       activeUploads[attachmentID] == nil,
       var record = try? await repository.fetch(id: attachmentID),
-      VideoDeliveryPresentation.hasFailure(record)
+      VideoDeliveryPresentation.hasFailure(record) || record.firstUploadFailureAt != nil
+        || record.pendingDraftID != nil
     else { return }
+    if record.status != .failed, let deadline = record.transfer.retryDeadline, deadline > now() {
+      return
+    }
     let sourceURL: URL?
-    if hasCommittedExport(for: record) {
+    if hasTransferFile(record) {
       sourceURL = nil
     } else if let retainedSourceURL = retainedSourceURL(recordID: attachmentID) {
       sourceURL = retainedSourceURL
@@ -31,10 +37,13 @@ extension VideoUploadManager {
     scheduledRetryGenerations[attachmentID] = nil
     await service.cancelParts(recordID: attachmentID)
     guard isLiveRetryContext(recordID: attachmentID, generation: retryGeneration) else { return }
-    guard await abandonRemoteSession(record: &record) else { return }
-    guard isLiveRetryContext(recordID: attachmentID, generation: retryGeneration) else { return }
+    record.transfer.retryRequestAfter = nil
+    record.transfer.retryPartAfter = nil
+    record.transfer.retryCompleteAfter = nil
+    record.transfer.sessionRestarts = 0
+    record.transfer.completeSessionRestarts = nil
     record.uploadRetryCount = 0
-    record.firstUploadFailureAt = now()
+    record.firstUploadFailureAt = nil
     record.status = .pending
     guard isLiveRetryContext(recordID: attachmentID, generation: retryGeneration) else { return }
     try? await repository.save(record)
@@ -49,12 +58,20 @@ extension VideoUploadManager {
 
   private func reportMissingFile(_ stored: VideoAttachment) async {
     var record = stored
+    let wasFailed = record.status == .failed
     guard let generation = try? requireLiveSnapshotGeneration(from: record) else { return }
     record.status = .failed
     record.uploadGeneration = generation
     do { try await repository.save(record) } catch { return }
     guard isLiveRetryContext(recordID: record.id, generation: generation) else { return }
     broadcast(.updated(record, progress: nil))
+    if !wasFailed {
+      let records = (try? await repository.fetchAll(studentID: record.studentID)) ?? []
+      await failureNotifier.notifyTerminalFailures(
+        count: records.filter(VideoDeliveryPresentation.hasFailure).count,
+        destination: UploadFailureDestination(
+          setLogID: record.setLogID, trainingDate: record.trainingDate))
+    }
     broadcast(
       .retryUnavailable(setLogID: record.setLogID, attachmentID: record.id, reason: .sourceMissing))
   }
@@ -67,36 +84,8 @@ extension VideoUploadManager {
     await retry(attachmentID: attachment.id)
   }
 
-  private func isLiveRetryContext(recordID: UUID, generation: Int) -> Bool {
+  func isLiveRetryContext(recordID: UUID, generation: Int) -> Bool {
     (try? requireLiveWakeContext(recordID: recordID, generation: generation)) != nil
-  }
-
-  func networkAvailabilityChanged(_ available: Bool) async {
-    let wasAvailable = lastNetworkAvailable
-    lastNetworkAvailable = available
-    guard available, wasAvailable == false else { return }
-
-    let retryContexts = scheduledRetryGenerations
-    await flushPendingRemoteCleanups()
-    for (recordID, generation) in retryContexts {
-      guard scheduledRetryGenerations[recordID] == generation,
-        isLiveRetryContext(recordID: recordID, generation: generation)
-      else { continue }
-      scheduledRetries[recordID]?.cancel()
-      scheduledRetries[recordID] = nil
-      scheduledRetryGenerations[recordID] = nil
-      guard isLiveRetryContext(recordID: recordID, generation: generation) else { continue }
-      guard let record = try? await repository.fetch(id: recordID),
-        let firstFailureAt = record.firstUploadFailureAt
-      else { continue }
-      guard isLiveRetryContext(recordID: recordID, generation: generation) else { continue }
-      scheduleRetry(
-        record: record,
-        firstFailureAt: firstFailureAt,
-        networkState: .restored,
-        generation: generation
-      )
-    }
   }
 
   func handleUploadFailure(recordID: UUID, error: any Error, generation: Int) async {
@@ -109,37 +98,140 @@ extension VideoUploadManager {
       record.status != .failed
     else { return }
 
-    await service.cancelParts(recordID: recordID)
-    guard isLiveRetryContext(recordID: recordID, generation: generation) else { return }
-    if Self.requiresFreshRemoteSession(for: error) {
-      _ = await abandonRemoteSession(record: &record)
-      guard isLiveRetryContext(recordID: recordID, generation: generation) else { return }
+    let wrapped = error as? UploadStageFailure
+    let cause = wrapped?.cause ?? error
+    let stage = wrapped?.stage ?? .part
+    reportFailure(cause, at: stage, wrapped: wrapped, record: &record)
+    record.firstUploadFailureAt = record.firstUploadFailureAt ?? now()
+    if stage == .part && record.transfer.retryPartAfter.map({ $0 > now() }) == true
+      && UploadFailureClassification.classify(cause, at: stage) == .network
+    {
+      logPartBackoff(record, parts: wrapped?.partNumbers ?? [])
+      try? await repository.save(record)
+      return
     }
-    let firstFailureAt = record.firstUploadFailureAt ?? now()
-    record.firstUploadFailureAt = firstFailureAt
     record.uploadRetryCount += 1
     record.status = .pending
+    #if DEBUG
+      ageFailureIfRequested(&record)
+    #endif
+    guard
+      let (classification, delayIndex) = try? await decideFailure(
+        cause, stage: stage, record: &record, generation: generation)
+    else { return }
+    if classification == .network {
+      record.transfer.hadNetworkFailure = true
+      if stage == .initiate || stage == .complete {
+        record.transfer.retryRequestAfter = now().addingTimeInterval(
+          retryScheduler.delay(for: delayIndex))
+      }
+    }
+    if stage == .part {
+      record.transfer.retryPartAfter =
+        classification == .network && cause as? VideoPartUploadFailure != .cancelled
+        ? now().addingTimeInterval(retryScheduler.delay(for: delayIndex)) : nil
+    }
     guard isLiveRetryContext(recordID: recordID, generation: generation) else { return }
-    try? await repository.save(record)
+    do { try await repository.save(record) } catch { return }
     guard isLiveRetryContext(recordID: recordID, generation: generation) else { return }
     broadcast(.updated(record, progress: nil))
 
-    let failureKind = Self.failureKind(for: error)
-    if failureKind == .deterministic {
-      await transitionToTerminalFailure(
-        record,
-        abandonsRemoteSession: (error as? VideoUploadError) != .remoteTerminalState,
-        generation: generation
-      )
-      return
+    await recover(
+      classification, record: record,
+      failure: wrapped ?? UploadStageFailure(stage: stage, cause: cause),
+      generation: generation,
+      delayIndex: delayIndex)
+  }
+
+  private func reportFailure(
+    _ cause: any Error, at stage: UploadStage, wrapped: UploadStageFailure?,
+    record: inout VideoAttachment
+  ) {
+    for code in wrapped?.partCodes ?? [] { reportUpload(code, record: &record) }
+    if wrapped != nil || !(cause is VideoUploadError || cause is VideoExportFailure) {
+      reportUpload(UploadFailureClassification.code(cause, stage: stage), record: &record)
     }
-    guard isLiveRetryContext(recordID: recordID, generation: generation) else { return }
-    scheduleRetry(
-      record: record,
-      firstFailureAt: firstFailureAt,
-      networkState: .available,
-      generation: generation
-    )
+  }
+
+  private func decideFailure(
+    _ cause: any Error, stage: UploadStage, record: inout VideoAttachment, generation: Int
+  )
+    async throws -> (UploadFailureClassification, Int)
+  {
+    let recordID = record.id
+    var classification = UploadFailureClassification.classify(cause, at: stage)
+    let rejectedComplete = classification == .invalidParts || cause is VideoUploadCompleteConflict
+    var delayIndex = record.uploadRetryCount
+    if classification == .invalidParts {
+      record.transfer.invalidPartsRetries += 1
+      delayIndex = record.transfer.invalidPartsRetries
+      if delayIndex > 3 {
+        classification = .invalidSession
+      } else {
+        let delays = retryScheduler.backoffSeconds
+        record.transfer.retryCompleteAfter = now().addingTimeInterval(
+          delays[min(delayIndex, delays.count) - 1])
+      }
+    }
+    if classification == .invalidSession {
+      if activeUploads[recordID] == nil { await service.cancelParts(recordID: recordID) }
+      guard isLiveRetryContext(recordID: recordID, generation: generation),
+        await abandonRemoteSession(record: &record),
+        isLiveRetryContext(recordID: recordID, generation: generation)
+      else { throw CancellationError() }
+      record.transfer.invalidPartsRetries = 0
+      record.transfer.sessionPartSize = nil
+      let completeRestarts = rejectedComplete ? record.transfer.completeSessionRestarts ?? 0 : 0
+      if max(record.transfer.sessionRestarts, completeRestarts) >= 3 {
+        classification = .actionable
+      } else {
+        record.transfer.completeSessionRestarts = rejectedComplete ? completeRestarts + 1 : nil
+        record.transfer.sessionRestarts += 1
+        reportUpload("video.upload.session_restart", record: &record)
+      }
+    }
+    return (classification, delayIndex)
+  }
+
+  private func recover(
+    _ classification: UploadFailureClassification, record: VideoAttachment,
+    failure: UploadStageFailure,
+    generation: Int, delayIndex: Int
+  ) async {
+    let recordID = record.id
+    switch classification {
+    case .actionable:
+      await transitionToTerminalFailure(
+        record, abandonsRemoteSession: false, generation: generation)
+    case .invalidSession:
+      let next = advanceUploadGeneration(recordID: recordID)
+      guard let fresh = try? await persistUploadGeneration(next, recordID: recordID) else { return }
+      if await service.isBackgroundWakeActive() {
+        await continueDuringBackgroundWake(fresh)
+      } else {
+        startUploadTask(recordID: recordID, sourceURL: nil, previousGeneration: next)
+      }
+    case .network, .invalidParts:
+      if failure.cause as? VideoPartUploadFailure == .cancelled,
+        await !service.isBackgroundWakeActive()
+      {
+        await service.cancelParts(recordID: record.id)
+        guard isLiveRetryContext(recordID: record.id, generation: generation) else { return }
+        startUploadTask(recordID: record.id, sourceURL: nil, previousGeneration: generation)
+      } else if record.transfer.retryPartAfter != nil && failure.stage == .part {
+        await backOffParts(record, failure: failure, generation: generation)
+      } else if failure.cause as? VideoPartUploadFailure == .cancelled {
+        await continueDuringBackgroundWake(record)
+      } else {
+        if failure.stage == .initiate { await flushPendingRemoteCleanups() }
+        let delays = retryScheduler.backoffSeconds
+        await requestNetworkWake(
+          for: record.studentID, after: delays[min(max(1, delayIndex), delays.count) - 1])
+        scheduleRetry(
+          record: record, firstFailureAt: record.firstUploadFailureAt ?? now(),
+          networkState: .available, generation: generation, delayIndex: delayIndex)
+      }
+    }
   }
 
   @discardableResult
@@ -147,16 +239,21 @@ extension VideoUploadManager {
     record: VideoAttachment,
     firstFailureAt: Date,
     networkState: UploadRetryScheduler.NetworkState,
-    generation: Int
+    generation: Int, delayIndex: Int? = nil, minimumDelay: TimeInterval? = nil
   ) -> Task<Void, Never>? {
     guard isLiveRetryContext(recordID: record.id, generation: generation) else { return nil }
-    let decision = retryScheduler.decision(
-      failure: .transient,
-      retryCount: record.uploadRetryCount,
-      firstFailureAt: firstFailureAt,
-      now: now(),
-      networkState: networkState
-    )
+    let deadline = record.transfer.retryCompleteAfter?.timeIntervalSince(now()) ?? 0
+    let delay = minimumDelay ?? deadline
+    let decision: UploadRetryScheduler.Decision =
+      delay > 0
+      ? .retryAfter(delay)
+      : retryScheduler.decision(
+        failure: .transient,
+        retryCount: delayIndex ?? record.uploadRetryCount,
+        firstFailureAt: firstFailureAt,
+        now: now(),
+        networkState: networkState
+      )
     switch decision {
     case .retryNow:
       startRecoveredUpload(record, generation: generation)
@@ -183,17 +280,30 @@ extension VideoUploadManager {
     guard scheduledRetryGenerations[recordID] == generation,
       isLiveRetryContext(recordID: recordID, generation: generation)
     else { return }
-    scheduledRetries[recordID] = nil
-    scheduledRetryGenerations[recordID] = nil
-    guard isLiveRetryContext(recordID: recordID, generation: generation) else { return }
     guard let record = try? await repository.fetch(id: recordID),
-      record.status != .uploaded,
-      record.status != .failed,
-      let firstFailureAt = record.firstUploadFailureAt
+      record.status != .uploaded, record.status != .failed, record.firstUploadFailureAt != nil,
+      scheduledRetryGenerations[recordID] == generation,
+      isLiveRetryContext(recordID: recordID, generation: generation)
     else { return }
-    guard isLiveRetryContext(recordID: recordID, generation: generation) else { return }
-    if now().timeIntervalSince(firstFailureAt) >= retryScheduler.timeBoxSeconds {
-      await transitionToTerminalFailure(record, generation: generation)
+    if let deadline = record.transfer.retryDeadline, deadline > now() {
+      scheduleRetry(
+        record: record, firstFailureAt: record.firstUploadFailureAt ?? now(),
+        networkState: .available, generation: generation,
+        minimumDelay: deadline.timeIntervalSince(now()))
+      return
+    }
+    if let active = activeUploads[recordID] {
+      await active.value
+      guard scheduledRetryGenerations[recordID] == generation,
+        isLiveRetryContext(recordID: recordID, generation: generation)
+      else { return }
+    }
+    scheduledRetries.removeValue(forKey: recordID)?.cancel()
+    scheduledRetryGenerations[recordID] = nil
+    if record.transfer.retryPartAfter != nil,
+      await shouldResumeBackgroundParts(recordID: recordID, generation: generation)
+    {
+      await continueDuringBackgroundWake(record)
     } else {
       startRecoveredUpload(record, generation: generation)
     }
@@ -262,8 +372,6 @@ extension VideoUploadManager {
     if abandonsRemoteSession {
       _ = await abandonRemoteSession(record: &record)
       guard isLiveRetryContext(recordID: record.id, generation: generation) else { return nil }
-    } else {
-      resetRemoteSession(on: &record)
     }
     return record
   }
@@ -279,49 +387,13 @@ extension VideoUploadManager {
     )
   }
 
-  static func requiresFreshRemoteSession(for error: any Error) -> Bool {
-    (error as? VideoPartUploadFailure) == .httpStatus(403)
-  }
-
   static func failureKind(for error: any Error) -> UploadRetryScheduler.FailureKind {
-    if let partFailure = error as? VideoPartUploadFailure {
-      switch partFailure {
-      case .httpStatus(let statusCode):
-        return statusCode == 403 || statusCode >= 500 ? .transient : .deterministic
-      case .network, .invalidResponse, .missingETag, .unknown:
-        return .transient
-      case .cancelled:
-        return .transient
-      }
-    }
-    if let apiError = error as? APIError {
-      switch apiError {
-      case .httpStatus(let statusCode, _):
-        return (400..<500).contains(statusCode) ? .deterministic : .transient
-      case .authInvalid:
-        return .deterministic
-      case .invalidResponse:
-        return .transient
-      }
-    }
-    if let uploadError = error as? VideoUploadError {
-      // Every VideoUploadError is deterministic, including .exportFailed: the
-      // exporter also throws it for structurally bad assets (track count,
-      // invalid dimensions), so auto-retry would keep the row silently
-      // "pending" through the whole backoff window. Failing terminally
-      // surfaces the row immediately; the retained source makes the manual
-      // 重试 button re-export, so recoverable encoder hiccups still recover.
-      switch uploadError {
-      case .durationExceedsLimit, .exportFailed, .emptyFile, .fileUnreadable,
-        .localFileMissing, .invalidPartURL, .partURLCountMismatch, .remoteTerminalState:
-        return .deterministic
-      }
-    }
-    return .transient
+    UploadFailureClassification.classify(error, at: .part) == .actionable
+      ? .deterministic : .transient
   }
 
   private func recoveredSourceURL(for record: VideoAttachment) -> URL? {
-    guard !hasCommittedExport(for: record) else { return nil }
+    guard !hasTransferFile(record) else { return nil }
     return retainedSourceURL(recordID: record.id)
   }
 }

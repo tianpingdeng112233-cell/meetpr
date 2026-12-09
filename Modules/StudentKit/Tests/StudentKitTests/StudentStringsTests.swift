@@ -50,6 +50,28 @@ struct StudentStringsTests {
     return object.values.flatMap { catalogValues(in: $0) }
   }
 
+  @Test(arguments: [("zh-Hans", "没传上"), ("zh-Hant", "沒傳上"), ("en", "Not uploaded")])
+  func actionableVideoFailureCopy(language: String, expected: String) {
+    let locale = Locale(identifier: language)
+    for key: StudentStrings.Key in [.todayWorkoutView004, .setVideoUploadIndicator003] {
+      #expect(StudentStrings.localized(key, locale: locale) == expected)
+    }
+  }
+
+  @Test(arguments: [
+    ("zh-Hans", "训练视频没传上", "条视频没传上"),
+    ("zh-Hant", "訓練影片沒傳上", "條影片沒傳上"),
+    ("en", "Training video not uploaded", "not uploaded"),
+  ])
+  func videoFailureNoticeAndBanner(language: String, title: String, bannerSuffix: String) {
+    let locale = Locale(identifier: language)
+    #expect(StudentStrings.localized(.uploadFailureNotifier001, locale: locale) == title)
+    for count in ["1", "2"] {
+      let banner = StudentStrings.replacing(.videoFailureBanner, values: [count], locale: locale)
+      #expect(banner == "\(count) \(bannerSuffix)")
+    }
+  }
+
   @Test("Critical Chinese copy remains byte-identical")
   func criticalChineseCopy() {
     #expect(

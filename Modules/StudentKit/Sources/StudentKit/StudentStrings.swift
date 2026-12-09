@@ -63,14 +63,8 @@ enum StudentStrings {
     static let restRingNotification = Key("student.restRingNotification")
 
     static let handoffPlanWeeks = Key("student.handoffPlanWeeks")
-    static let handoffStartsAfterCurrent = Key("student.handoffStartsAfterCurrent")
-    static let handoffStarted = Key("student.handoffStarted")
-    static let handoffDismiss = Key("student.handoffDismiss")
     static let handoffNewCycle = Key("student.handoffNewCycle")
-    static let handoffPreviewOnly = Key("student.handoffPreviewOnly")
-    static let handoffRemaining = Key("student.handoffRemaining")
     static let handoffReturn = Key("student.handoffReturn")
-    static let handoffExerciseCount = Key("student.handoffExerciseCount")
 
     static let coachAttachments = Key("student.coachAttachments")
     static let coachComposerPlaceholder = Key("student.coachComposerPlaceholder")
@@ -130,25 +124,6 @@ enum StudentStrings {
     static let allDaySummary = Key(
       "student.allDaySummary", one: "student.allDaySummary.one", countIndex: 1)
     static let allDayToday = Key("student.allDayToday")
-    static let resumeAlreadyFinished = Key("student.workoutResumeAlreadyFinished")
-    static let resumeTitle = Key("student.workoutResumeTitle")
-    static let resumeDetail = Key("student.workoutResumeDetail")
-    static let resumeEmpty = Key("student.workoutResumeEmpty")
-    static let resumeCount = Key("student.workoutResumeCount")
-    static let resumeDate = Key("student.workoutResumeDate")
-    static let resumeChange = Key("student.workoutResumeChange")
-    static let resumeCollapse = Key("student.workoutResumeCollapse")
-    static let resumeFirst = Key("student.workoutResumeFirst")
-    static let resumeToday = Key("student.workoutResumeToday")
-    static let resumeYesterday = Key("student.workoutResumeYesterday")
-    static let resumeEffect = Key("student.workoutResumeEffect")
-    static let resumeDone = Key("student.workoutResumeDone")
-    static let resumeContinue = Key("student.workoutResumeContinue")
-    static let resumeAdvanced = Key("student.workoutResumeAdvanced")
-    static let resumeFinished = Key("student.workoutResumeFinished")
-    static let resumeWaiting = Key("student.workoutResumeWaiting")
-    static let resumeDateLocked = Key("student.workoutResumeDateLocked")
-    static let resumeRetry = Key("student.workoutResumeRetry")
     static let allDaySetCount = Key("student.allDaySetCount")
     static let allDayLastSet = Key("student.allDayLastSet")
     static let allDayOriginal = Key("student.allDayOriginal")
@@ -765,7 +740,6 @@ enum StudentStrings {
     static let myProfileView005 = Key("student.myProfileView.copy005")
     static let myProfileView006 = Key("student.myProfileView.copy006")
     static let myProfileView007 = Key("student.myProfileView.copy007")
-    static let myProfileView008 = Key("student.myProfileView.copy008")
     static let myProfileView009 = Key("student.myProfileView.copy009")
     static let myProfileView010 = Key("student.myProfileView.copy010")
     static let myProfileView011 = Key("student.myProfileView.copy011")
@@ -863,8 +837,6 @@ enum StudentStrings {
     static let onboardingSummaryFormatter011 = Key("student.onboardingSummaryFormatter.copy011")
     static let onboardingSummaryFormatter012 = Key("student.onboardingSummaryFormatter.copy012")
     static let onboardingSummaryFormatter013 = Key("student.onboardingSummaryFormatter.copy013")
-    static let onboardingSummaryFormatter014 = Key("student.onboardingSummaryFormatter.copy014")
-    static let onboardingSummaryFormatter015 = Key("student.onboardingSummaryFormatter.copy015")
     static let onboardingSummaryFormatter016 = Key("student.onboardingSummaryFormatter.copy016")
     static let onboardingSummaryFormatter017 = Key("student.onboardingSummaryFormatter.copy017")
     static let onboardingWizardView001 = Key("student.onboardingWizardView.copy001")
@@ -917,7 +889,6 @@ enum StudentStrings {
     static let profileCardsSection004 = Key("student.profileCardsSection.copy004")
     static let profileCardsSection005 = Key("student.profileCardsSection.copy005")
     static let profileCardsSection006 = Key("student.profileCardsSection.copy006")
-    static let profileCardsSection007 = Key("student.profileCardsSection.copy007")
     static let profileCardsSection008 = Key("student.profileCardsSection.copy008")
     static let profileCardsSection009 = Key("student.profileCardsSection.copy009")
     static let profileCardsSection010 = Key("student.profileCardsSection.copy010")
@@ -1613,5 +1584,11 @@ enum StudentStrings {
       }
     }()
   #endif
+}
+
+func meetText(_ key: MeetCopy, _ values: String...) -> String {
+  StudentStrings.replacing(
+    .init(String.LocalizationValue(stringLiteral: "student.meetResult.\(key.rawValue)")),
+    values: values)
 }
 // swiftlint:enable file_length

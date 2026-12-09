@@ -40,23 +40,6 @@ private let now = DateOnly.date(from: "2026-06-11") ?? Date()
   #expect(OnboardingSummaryFormatter.oneRM(fullProfile()) == "S 180 · B 120 · D 220 (kg)")
 }
 
-@Test func competitionSummaryShowsDateAndClassOrOptOut() {
-  let profile = fullProfile()
-  #expect(
-    OnboardingSummaryFormatter.competition(profile)
-      == "\(profile.competitionDate ?? "") · IPF 83kg")
-
-  var draft = OnboardingDraft.from(profile)
-  draft.isCompeting = false
-  draft.competitionDate = nil
-  let optedOut = InMemoryOnboardingRepository.applied(
-    draft.patch(forStep: 4),
-    to: profile,
-    updatedAt: now
-  )
-  #expect(OnboardingSummaryFormatter.competition(optedOut) == "未填写")
-}
-
 @Test func injuriesSummaryCombinesNotesAndAreas() {
   #expect(OnboardingSummaryFormatter.injuries(fullProfile()) == "左肩撞击综合征 (肩)")
   #expect(OnboardingSummaryFormatter.injuries(emptyProfile()) == "无伤病记录")
@@ -68,24 +51,16 @@ private let now = DateOnly.date(from: "2026-06-11") ?? Date()
   #expect(OnboardingSummaryFormatter.oneRM(profile) == "未填写")
 }
 
-@Test func spec085ProfileMeetAndNoteHaveIndependentSummaries() {
+@Test func profileNoteSummaryPreservesMultilineDraft() {
   let profile = OnboardingProfile(
     userId: UUID(), weightKg: 83.5, isCompeting: true,
     competitionDate: "2026-11-01", targetWeightClass: "83kg",
     noteToCoach: "Original note\nKeep this second line",
     createdAt: now, updatedAt: now)
-  #expect(OnboardingSummaryFormatter.competition(profile) == "2026-11-01 · 83kg")
   #expect(OnboardingSummaryFormatter.note(profile) == "Original note")
   #expect(OnboardingDraft.from(profile).noteToCoach == "Original note\nKeep this second line")
   #expect(OnboardingSummaryFormatter.basics(profile, now: now) == "83.50kg")
   let presentation = MyProfileV3Presentation.make(
     profile: profile, readiness: nil, restTimer: .automatic)
   #expect(presentation.heightAndWeight == "83.50 kg")
-  for competing: Bool? in [nil, false, true] {
-    let withoutDate = OnboardingProfile(
-      userId: UUID(), isCompeting: competing, targetWeightClass: "83kg",
-      noteToCoach: "Original note", createdAt: now, updatedAt: now)
-    #expect(OnboardingSummaryFormatter.competition(withoutDate) == "未填写")
-    #expect(OnboardingSummaryFormatter.note(withoutDate) == "Original note")
-  }
 }

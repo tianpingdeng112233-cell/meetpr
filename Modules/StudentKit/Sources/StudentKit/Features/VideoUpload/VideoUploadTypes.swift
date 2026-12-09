@@ -99,6 +99,14 @@ public protocol VideoExporting: Sendable {
   /// Re-encodes the source into a bitrate-capped, fast-start H.264 MP4
   /// sized for upload (long edge ≤1280, spec 065).
   func export(from sourceURL: URL, to destinationURL: URL) async throws
+  /// Carries native failure details to the upload manager's diagnostics boundary.
+  func exportForUpload(from sourceURL: URL, to destinationURL: URL) async throws
+}
+
+extension VideoExporting {
+  public func exportForUpload(from sourceURL: URL, to destinationURL: URL) async throws {
+    try await export(from: sourceURL, to: destinationURL)
+  }
 }
 
 /// Wire boundary of the upload pipeline: backend `/uploads/*` endpoints plus

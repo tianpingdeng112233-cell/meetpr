@@ -9,7 +9,6 @@ struct TrainingWeekStrip: View {
 
   var previousPlan: (() -> Void)?
   var nextPlan: (() -> Void)?
-  var isPlanPreview = false
 
   var body: some View {
     let page = TrainingSequenceLayout.page(days: days, selectedDayID: selectedDayID)
@@ -22,7 +21,6 @@ struct TrainingWeekStrip: View {
           cells: week.calendarCells, today: today, onSelect: select,
           onSwipe: { forward in turnPage(page, forward: forward) }
         )
-        .environment(\.planHandoffPreview, isPlanPreview)
         TrainingWeekArrow(
           systemImage: "chevron.right", label: .trainingWeekNext,
           selection: page.nextWeekSelection, onSelect: select, boundaryAction: nextPlan)

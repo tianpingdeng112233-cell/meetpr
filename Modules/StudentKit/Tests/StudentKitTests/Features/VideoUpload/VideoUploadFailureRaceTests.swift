@@ -20,6 +20,9 @@ import Testing
   )
   let record = try makeFailureRaceRecord(remoteID: service.remoteAttachmentID)
   try await repository.save(record)
+  try FileManager.default.createDirectory(at: filesDirectory, withIntermediateDirectories: true)
+  try Data(repeating: 1, count: Int(record.sizeBytes)).write(
+    to: filesDirectory.appending(path: "failed.mp4"))
   await repository.pauseNextFailureSave()
   await manager.activateBackgroundHandling()
   let counter = FailureRaceCounter()
@@ -42,9 +45,10 @@ import Testing
   await repository.releaseFailureSave()
   try await waitUntil { counter.value == 1 }
   let failed = try #require(await repository.fetch(id: record.id))
-  #expect(failed.status == .pending)
+  #expect(failed.status == .uploading)
   #expect(failed.uploadRetryCount == 1)
-  #expect(failed.remoteAttachmentID == nil)
+  #expect(failed.remoteAttachmentID != nil)
+  #expect(await service.scheduledPartIdentifiers.count == 1)
   #expect(await service.abortCount == 1)
 }
 

@@ -33,7 +33,10 @@
               .string()
               == StudentStrings.localized(.videoNotDelivered))
         } else {
-          #expect(size(indicator) == .zero)
+          let camera = try indicator.inspect().find(ViewType.Image.self)
+          #expect(try camera.actualImage().name() == "video.fill")
+          #expect(try camera.foregroundStyleShapeStyle(Color.self) == Color.MeetPR.textMuted)
+          #expect(try indicator.inspect().findAll(ViewType.Button.self).isEmpty)
         }
       }
     }

@@ -53,11 +53,7 @@ extension VideoUploadManager {
     if record.status != .uploaded {
       guard await abandonRemoteSession(record: &record) else { return }
     }
-    guard await removeLocalFileOrPersistCleanupIntent(record) else { return }
-    guard await removeRetainedSourceFilesOrPersistCleanupIntent(recordID: attachmentID) else {
-      return
-    }
-    guard await removeChunkFiles(recordID: attachmentID).isDurable else { return }
+    guard await removeOwnedFiles(record) else { return }
     do {
       try await repository.delete(id: attachmentID)
     } catch {
@@ -68,6 +64,14 @@ extension VideoUploadManager {
     // never pass snapshot validation or reseed the in-memory authority.
     advanceUploadGeneration(recordID: attachmentID)
     broadcast(.removed(setLogID: record.setLogID, attachmentID: attachmentID))
+  }
+
+  private func removeOwnedFiles(_ record: VideoAttachment) async -> Bool {
+    guard await removeLocalFileOrPersistCleanupIntent(at: lowURL(for: record)),
+      await removeLocalFileOrPersistCleanupIntent(record),
+      await removeRetainedSourceFilesOrPersistCleanupIntent(recordID: record.id)
+    else { return false }
+    return await removeChunkFiles(recordID: record.id).isDurable
   }
 
   func fileURL(for record: VideoAttachment) -> URL {
@@ -142,7 +146,7 @@ extension VideoUploadManager {
     return true
   }
 
-  private func removeLocalFileOrPersistCleanupIntent(at url: URL) async -> Bool {
+  func removeLocalFileOrPersistCleanupIntent(at url: URL) async -> Bool {
     guard FileManager.default.fileExists(atPath: url.path) else { return true }
     let fileName = url.lastPathComponent
 
@@ -182,6 +186,9 @@ extension VideoUploadManager {
   func cleanRetainedVideos(studentID: UUID) async {
     let records = (try? await repository.fetchAll(studentID: studentID)) ?? []
     await cleanTerminalAndOrphanSourceFiles()
+    for record in records where record.status == .uploaded && record.transfer.usesLowRendition {
+      _ = await removeLocalFileOrPersistCleanupIntent(at: lowURL(for: record))
+    }
 
     let removals = RetainedVideoCleanupPolicy.attachmentIDsToRemove(
       from: records.map(retainedVideoFile),
@@ -217,6 +224,7 @@ extension VideoUploadManager {
       record.localFileName.map {
         localFileSize(at: filesDirectory.appending(path: $0))
       } ?? 0
+    let lowSize = localFileSize(at: lowURL(for: record))
     let sourceSize = retainedSourceFileURLs(recordID: record.id).reduce(into: Int64.zero) {
       $0 += localFileSize(at: $1)
     }
@@ -225,7 +233,7 @@ extension VideoUploadManager {
       status: record.pendingDraftID == nil ? record.status : .pending,
       trainingDate: record.trainingDate,
       recordedAt: record.recordedAt,
-      sizeBytes: exportedSize + sourceSize
+      sizeBytes: exportedSize + sourceSize + lowSize
     )
   }
 
@@ -234,6 +242,7 @@ extension VideoUploadManager {
     attachmentIDs: Set<UUID>
   ) async {
     for record in records where attachmentIDs.contains(record.id) {
+      guard await removeLocalFileOrPersistCleanupIntent(at: lowURL(for: record)) else { continue }
       if let localFileName = record.localFileName {
         let url = filesDirectory.appending(path: localFileName)
         do {
@@ -277,56 +286,15 @@ extension VideoUploadManager {
   }
 
   func resetRemoteSession(on record: inout VideoAttachment) {
+    record.transfer.resetSpeedSample()
+    record.transfer.retryRequestAfter = nil
+    record.transfer.retryCompleteAfter = nil
+    record.transfer.sessionPartSize = nil
+    record.transfer.invalidPartsRetries = 0
     record.remoteAttachmentID = nil
     record.uploadPartCount = 0
     record.uploadPartTargets = []
     record.uploadedParts = []
   }
 
-  /// Persists cleanup intent before the local attachment forgets the remote
-  /// identifier. If both queue persistence and the immediate abort fail, the
-  /// caller retains the identifier and can try again later.
-  @discardableResult
-  func abandonRemoteSession(record: inout VideoAttachment) async -> Bool {
-    guard let remoteID = record.remoteAttachmentID else {
-      resetRemoteSession(on: &record)
-      return true
-    }
-    do {
-      try await cleanupStore.enqueue(remoteID)
-    } catch {
-      do {
-        try await service.abort(attachmentID: remoteID)
-        resetRemoteSession(on: &record)
-        return true
-      } catch {
-        return false
-      }
-    }
-    do {
-      try await service.abort(attachmentID: remoteID)
-      try? await cleanupStore.remove(remoteID)
-    } catch {}
-    resetRemoteSession(on: &record)
-    return true
-  }
-
-  func flushPendingRemoteCleanups() async {
-    let identifiers = (try? await cleanupStore.pendingAttachmentIDs()) ?? []
-    for identifier in identifiers {
-      do {
-        try await service.abort(attachmentID: identifier)
-        try await cleanupStore.remove(identifier)
-      } catch let error as APIError where Self.isRemoteCleanupTerminal(error) {
-        try? await cleanupStore.remove(identifier)
-      } catch {}
-    }
-  }
-
-  static func isRemoteCleanupTerminal(_ error: APIError) -> Bool {
-    if case .httpStatus(let statusCode, _) = error {
-      return statusCode == 404 || statusCode == 409
-    }
-    return false
-  }
 }

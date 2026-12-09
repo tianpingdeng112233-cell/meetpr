@@ -52,7 +52,7 @@ struct VideoExportFixture: Sendable {
     input.markAsFinished()
 
     if let audioInput, let channelCount = configuration.audioChannelCount {
-      try await FixtureAudio.append(
+      try await FixtureAudio(sampleRate: configuration.audioSampleRate).append(
         to: audioInput,
         writer: writer,
         channelCount: channelCount,
@@ -106,10 +106,15 @@ struct VideoExportFixture: Sendable {
     configuration: VideoFixtureConfiguration
   ) throws -> AVAssetWriterInput? {
     guard let channelCount = configuration.audioChannelCount else { return nil }
-    let input = AVAssetWriterInput(
-      mediaType: .audio,
-      outputSettings: configuration.audioEncoding.outputSettings(channelCount: channelCount)
-    )
+    var settings = configuration.audioEncoding.outputSettings(
+      channelCount: channelCount, sampleRate: configuration.audioSampleRate)
+    if channelCount == 4 || channelCount == 6 {
+      var layout = AudioChannelLayout()
+      layout.mChannelLayoutTag =
+        channelCount == 4 ? kAudioChannelLayoutTag_Quadraphonic : kAudioChannelLayoutTag_MPEG_5_1_A
+      settings[AVChannelLayoutKey] = withUnsafeBytes(of: &layout) { Data($0) }
+    }
+    let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
     guard writer.canAdd(input) else {
       throw FixtureError.unavailable("Unable to add fixture audio input")
     }
@@ -185,17 +190,17 @@ struct VideoExportFixture: Sendable {
   }
 }
 
-enum FixtureAudio {
-  static let sampleRate = 44_100.0
+struct FixtureAudio {
+  let sampleRate: Double
 
-  static func append(
+  func append(
     to input: AVAssetWriterInput,
     writer: AVAssetWriter,
     channelCount: Int,
     seconds: Double
   ) async throws {
     let formatDescription = try makeFormatDescription(channelCount: channelCount)
-    let chunkFrames = 4_410
+    let chunkFrames = Int(sampleRate / 10)
     let totalFrames = Int(seconds * sampleRate)
     var startFrame = 0
     while startFrame < totalFrames {
@@ -218,7 +223,7 @@ enum FixtureAudio {
     }
   }
 
-  private static func makeFormatDescription(
+  private func makeFormatDescription(
     channelCount: Int
   ) throws -> CMAudioFormatDescription {
     var basicDescription = AudioStreamBasicDescription(
@@ -249,7 +254,7 @@ enum FixtureAudio {
     return formatDescription
   }
 
-  private static func makeSampleBuffer(
+  private func makeSampleBuffer(
     formatDescription: CMAudioFormatDescription,
     frameCount: Int,
     channelCount: Int,
@@ -279,7 +284,7 @@ enum FixtureAudio {
     return sampleBuffer
   }
 
-  private static func makeToneBlockBuffer(
+  private func makeToneBlockBuffer(
     frameCount: Int,
     channelCount: Int,
     startFrame: Int
@@ -336,6 +341,7 @@ struct VideoFixtureConfiguration: Sendable {
   var sourceBitRate = 400_000
   var highEntropy = false
   var audioChannelCount: Int?
+  var audioSampleRate = 44_100.0
   var audioDurationSeconds: Double?
   var audioEncoding: FixtureAudioEncoding = .pcm
 }
@@ -344,12 +350,12 @@ enum FixtureAudioEncoding: Sendable {
   case pcm
   case aac
 
-  func outputSettings(channelCount: Int) -> [String: Any] {
+  func outputSettings(channelCount: Int, sampleRate: Double) -> [String: Any] {
     switch self {
     case .pcm:
       [
         AVFormatIDKey: kAudioFormatLinearPCM,
-        AVSampleRateKey: FixtureAudio.sampleRate,
+        AVSampleRateKey: sampleRate,
         AVNumberOfChannelsKey: channelCount,
         AVLinearPCMBitDepthKey: 16,
         AVLinearPCMIsFloatKey: false,
@@ -360,7 +366,7 @@ enum FixtureAudioEncoding: Sendable {
       [
         AVFormatIDKey: kAudioFormatMPEG4AAC,
         AVEncoderBitRateKey: 96_000,
-        AVSampleRateKey: FixtureAudio.sampleRate,
+        AVSampleRateKey: sampleRate,
         AVNumberOfChannelsKey: channelCount,
       ]
     }

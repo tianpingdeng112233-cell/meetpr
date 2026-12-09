@@ -3,13 +3,13 @@ import SwiftUI
 
 struct MeetWeightStrip: View {
   let model: BodyWeightEntryModel
-  let onEditMeet: () -> Void
+  @Binding var showsTargetEditor: Bool
   @Environment(\.locale) private var locale
   @AppStorage private var settingOn: Bool
 
-  init(studentID: UUID, model: BodyWeightEntryModel, onEditMeet: @escaping () -> Void) {
+  init(studentID: UUID, model: BodyWeightEntryModel, showsTargetEditor: Binding<Bool>) {
     self.model = model
-    self.onEditMeet = onEditMeet
+    self._showsTargetEditor = showsTargetEditor
     _settingOn = AppStorage(
       wrappedValue: false, DailyBodyWeightPreference.key(studentID: studentID))
   }
@@ -20,7 +20,9 @@ struct MeetWeightStrip: View {
     if presentation.isVisible {
       HStack(spacing: 0) {
         if let competitionText = presentation.competitionText(locale: locale) {
-          Button(action: onEditMeet) {
+          Button {
+            showsTargetEditor = true
+          } label: {
             HStack(spacing: MeetPRSpacing.space2) {
               Image(systemName: "flag").font(.body)
               Text(competitionText)
@@ -30,6 +32,7 @@ struct MeetWeightStrip: View {
             .frame(maxWidth: .infinity, minHeight: 48)
             .contentShape(.rect)
           }
+          .accessibilityIdentifier("training.editMeet")
           Rectangle().fill(Color.MeetPR.borderSubtle).frame(width: 1, height: 28)
         }
         Button(action: model.open) {
