@@ -7,7 +7,7 @@ struct TrainingEmptyStateView: View {
   let showsCoach: Bool
   let onCoach: () -> Void
   let onProfile: () -> Void
-  let onMeet: () -> Void
+  @Binding var showsTargetEditor: Bool
 
   var body: some View {
     VStack(spacing: MeetPRSpacing.space4) {
@@ -43,7 +43,7 @@ struct TrainingEmptyStateView: View {
         VStack(spacing: 0) {
           TrainingWaitingLink(title: .trainingCompleteProfile, action: onProfile)
           Divider()
-          TrainingWaitingLink(title: .trainingCompleteMeet, action: onMeet)
+          TrainingWaitingLink(title: .trainingCompleteMeet) { showsTargetEditor = true }
         }
         .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 14))
       }

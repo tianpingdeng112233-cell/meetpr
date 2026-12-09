@@ -57,7 +57,8 @@ struct MeetResultBestTests {
     for items in [[equipped, raw], [equipped], [missing], []] {
       var opened: [UUID] = []
       let list = MeetResultList(items: items)
-      let page = MeetResultsPage(list: list, setNext: {}, add: {}, open: { opened.append($0) })
+      let page = MeetResultsPage(
+        list: list, showsTargetEditor: .constant(false), add: {}, open: { opened.append($0) })
       let buttons = try page.inspect().findAll(ViewType.Button.self)
       for button in buttons where (try? button.labelView().find(text: "PR")) != nil {
         try button.tap()

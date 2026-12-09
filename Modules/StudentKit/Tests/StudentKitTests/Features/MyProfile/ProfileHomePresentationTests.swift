@@ -31,13 +31,11 @@ import Testing
   let values = ProfileMenuValues.make(profile: profile, locale: Locale(identifier: "en"))
   #expect(values.about == "178 cm · 83.00 kg")
   #expect(values.health == "1 injury")
-  #expect(values.meet == OnboardingSummaryFormatter.competition(profile))
   #expect(values.note == "Added")
   let empty = OnboardingProfile(userId: UUID(), createdAt: Date(), updatedAt: Date())
   let blank = ProfileMenuValues.make(profile: empty, locale: Locale(identifier: "en"))
   #expect(blank.about == "—")
   #expect(blank.health == "No injuries")
-  #expect(blank.meet == "—")
   #expect(blank.note == "—")
   let partial = OnboardingProfile(
     userId: UUID(), heightCm: 170, injuryAreas: [.other], createdAt: Date(), updatedAt: Date())

@@ -216,12 +216,7 @@ public struct StudentRootView: View {
 
   public var body: some View {
     studentTabs
-      .modifier(
-        MeetResultHost(
-          store: meetResults,
-          setNext: { profileNavigation.destination = .meet },
-          finish: { selectedTab = .growth })
-      )
+      .modifier(MeetResultHost(store: meetResults, finish: { selectedTab = .growth }))
       .task(id: selectedTab) {
         if selectedTab == .training || selectedTab == .growth { await meetResults.load() }
       }
