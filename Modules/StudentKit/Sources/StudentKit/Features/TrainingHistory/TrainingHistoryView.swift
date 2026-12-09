@@ -8,6 +8,7 @@ import SwiftUI
 /// Progress is a menu; each destination owns its charts or statistics.
 @available(iOS 17.0, macOS 14.0, *)
 public struct TrainingHistoryView: View {
+  @Environment(MeetResultStore.self) private var meets: MeetResultStore?
   private let studentID: UUID
   private let onboarding: (any OnboardingRepository)?
   private let importedHistoryRefreshToken: Int
@@ -65,6 +66,7 @@ public struct TrainingHistoryView: View {
             showsChat: notifications != nil,
             unreadCount: notifications?.totalUnreadCount ?? 0,
             onOpenChat: { showsNotifications = true })
+          MeetEntryCard()
           ProgressMenuContent(
             values: model.menuValues, bodyWeightValue: weights.menuValue, isFailed: model.isFailed,
             onOpen: { path.append($0) }, onRetry: { Task { await reload() } })
@@ -94,6 +96,12 @@ public struct TrainingHistoryView: View {
       }
 
       .refreshable { await reload() }
+    }
+    .onChange(of: meets?.returnToGrowthHome, initial: true) { _, requested in
+      if requested == true {
+        path = []
+        meets?.returnToGrowthHome = false
+      }
     }
     .task { await weights.load() }
     .onReceive(BodyWeightChanges.publisher) { notification in

@@ -28,11 +28,6 @@ struct ProfileCardsSection: View {
         OnboardingSummaryFormatter.background(profile)
       }
       oneRMRow
-      editableRow(
-        .competition, icon: "target", title: StudentStrings.localized(.meetTitle)
-      ) {
-        OnboardingSummaryFormatter.competition(profile)
-      }
       editableRow(.note, icon: "text.bubble", title: StudentStrings.localized(.profileNote)) {
         OnboardingSummaryFormatter.note(profile)
       }
@@ -165,19 +160,24 @@ struct ProfileCardEditView: View {
   let kind: ProfileCardKind
   let viewModel: MyProfileViewModel
   @State private var draft: OnboardingDraft
-  @State private var isSaving = false
   @State private var showsValidation = false
   @State private var confirmsRemoval = false
   private let hasMeet: Bool
   @State private var originalWeight: Decimal?
   @Environment(\.dismiss) private var dismiss
 
-  init(kind: ProfileCardKind, profile: OnboardingProfile, viewModel: MyProfileViewModel) {
+  private let onSaved: () -> Void
+
+  init(
+    kind: ProfileCardKind, profile: OnboardingProfile?, viewModel: MyProfileViewModel,
+    onSaved: @escaping () -> Void = {}
+  ) {
+    self.onSaved = onSaved
     self.kind = kind
-    self._originalWeight = State(initialValue: profile.weightKg)
+    self._originalWeight = State(initialValue: profile?.weightKg)
     self.viewModel = viewModel
-    self.hasMeet = profile.isCompeting == true && profile.competitionDate != nil
-    var initial = OnboardingDraft.from(profile)
+    self.hasMeet = profile?.isCompeting == true && profile?.competitionDate != nil
+    var initial = profile.map(OnboardingDraft.from) ?? OnboardingDraft()
     if kind == .competition {
       if !hasMeet { initial.competitionDate = DateOnly.string(from: Date()) }
       initial.isCompeting = true
@@ -207,7 +207,7 @@ struct ProfileCardEditView: View {
           StudentStrings.localized(.profileCardsSection013),
           sub: nil,
           icon: .none,
-          isLoading: isSaving
+          isLoading: viewModel.isSaving
         ) {
           Task { await save() }
         }
@@ -219,7 +219,7 @@ struct ProfileCardEditView: View {
               .foregroundStyle(Color.MeetPR.dangerMuted)
           }
           .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.minimumHitTarget)
-          .disabled(isSaving)
+          .disabled(viewModel.isSaving)
         }
       }
       .padding(MeetPRSpacing.base)
@@ -257,18 +257,16 @@ struct ProfileCardEditView: View {
   }
 
   private func removeMeet() async {
-    guard !isSaving else { return }
-    isSaving = true
-    defer { isSaving = false }
+    guard !viewModel.isSaving else { return }
     var removed = draft
     removed.isCompeting = false
     removed.competitionDate = nil
     removed.targetWeightClass = ""
-    if await viewModel.save(removed.profilePatch(for: .competition)) { dismiss() }
+    if await viewModel.save(removed.profilePatch(for: .competition)) { finish() }
   }
 
   private func save() async {
-    guard !isSaving else { return }
+    guard !viewModel.isSaving else { return }
     if (kind == .competition && !draft.isStepComplete(4))
       || ((kind == .weight || kind == .basics) && draft.weightKg == nil)
     {
@@ -276,14 +274,17 @@ struct ProfileCardEditView: View {
       return
     }
     showsValidation = false
-    isSaving = true
-    defer { isSaving = false }
     // patchStep is never 3 → 1RM fields physically absent from every
     // card-edit PUT (spec 032 risk 6 + grep acceptance).
     if await viewModel.saveCard(
       draft.profilePatch(for: kind), kind: kind, originalWeight: originalWeight)
     {
-      dismiss()
+      finish()
     }
+  }
+
+  private func finish() {
+    onSaved()
+    dismiss()
   }
 }

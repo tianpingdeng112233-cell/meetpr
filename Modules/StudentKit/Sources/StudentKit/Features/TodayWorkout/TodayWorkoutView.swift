@@ -27,6 +27,8 @@ public struct TodayWorkoutView: View {
   private let notifications: StudentNotificationsCoordinator?
   private let onOpenPlanNotification: () -> Void
   private let onPlanChanged: (StudentPlanView) -> Void
+  @Environment(MeetResultStore.self) private var meetResults: MeetResultStore?
+  @State private var showsTargetEditor = false
   @Environment(BodyWeightEntryModel.self) private var weightEntry: BodyWeightEntryModel?
   @Environment(ProfileNavigation.self) private var profileNavigation: ProfileNavigation?
   @Environment(\.isStudentPresentationBlocked) private var ancestorPresentationBlocked
@@ -179,6 +181,9 @@ public struct TodayWorkoutView: View {
 
   public var body: some View {
     workoutContent
+      .sheet(isPresented: $showsTargetEditor, onDismiss: workoutModalDidDismiss) {
+        if let meetResults { TargetMeetEditorSheet(store: meetResults) }
+      }
       .alert(StudentStrings.localized(.cameraRecorderView013), isPresented: $albumSaveFailed) {
         Button(DesignSystemStrings.done) {}
       }
@@ -303,7 +308,7 @@ public struct TodayWorkoutView: View {
       onExerciseNote: openExerciseNote,
       onRefreshAsync: { await reloadCurrentDay() },
       weightEntry: weightEntry, studentID: studentID,
-      onEditMeet: { profileNavigation?.destination = .meet },
+      showsTargetEditor: meetResults == nil ? .constant(false) : $showsTargetEditor,
       emptyState: trainingEmptyState,
       showsCoach: notifications != nil,
       onEditProfile: { profileNavigation?.destination = .about },
@@ -1128,7 +1133,7 @@ public struct TodayWorkoutView: View {
   }
 
   private var safeHandoffBoundary: Bool {
-    !showingCycleOutlook && editing == nil && quickLogRoute == nil
+    !showsTargetEditor && !showingCycleOutlook && editing == nil && quickLogRoute == nil
       && directCameraTarget == nil
       && pendingDirectCameraTarget == nil && preparingVideoSetID == nil
       && weightEntry?.isPresented != true
@@ -1139,7 +1144,7 @@ public struct TodayWorkoutView: View {
   private func workoutModalDidDismiss() { workoutModalIsPresented = false }
 
   private var hasRequestedWorkoutModal: Bool {
-    editing != nil || quickLogRoute != nil
+    showsTargetEditor || editing != nil || quickLogRoute != nil
       || viewModel.completionPhase != nil
       || showingCycleOutlook || showingReadinessSheet || setRefPickerRoute != nil
       || directCameraTarget != nil
