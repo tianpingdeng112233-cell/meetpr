@@ -11,7 +11,12 @@ extension VideoUploadManager {
         stored.pendingDraftID == nil
       else { return }
       var record = try await persistUploadGeneration(generation, recordID: recordID)
+      // Timer, network-wake and session restarts pass no source; an
+      // uncommitted export must still be rebuilt from the retained original.
+      let sourceURL =
+        sourceURL ?? (hasTransferFile(record) ? nil : retainedSourceURL(recordID: recordID))
       if let sourceURL {
+        record = try await invalidatePriorExport(record, generation: generation)
         record = try await export(record, from: sourceURL)
       }
       record = try await prepareRendition(record, generation: generation)
@@ -82,9 +87,7 @@ extension VideoUploadManager {
 
   func upload(_ record: VideoAttachment, generation: Int) async throws -> Int? {
     let fileLocation = transferURL(for: record)
-    guard FileManager.default.fileExists(atPath: fileLocation.path) else {
-      throw VideoUploadError.localFileMissing
-    }
+    try requireUploadableFile(record, at: fileLocation)
 
     var uploading = record
     uploading.transfer.retryRequestAfter = nil
@@ -135,6 +138,14 @@ extension VideoUploadManager {
     )
     return try await complete(
       uploading, remoteID: remoteID, etags: etags, wakeGeneration: generation)
+  }
+
+  /// Only a committed export (or a session whose parts are all on the server) may upload.
+  private func requireUploadableFile(_ record: VideoAttachment, at location: URL) throws {
+    guard
+      Self.hasConfirmedAllParts(record)
+        || (record.sizeBytes > 0 && Self.existingFileSize(location) == record.sizeBytes)
+    else { throw VideoUploadError.localFileMissing }
   }
 
   func initiate(

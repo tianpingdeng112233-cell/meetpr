@@ -216,6 +216,8 @@ extension VideoUploadManager {
         received: record.uploadPartTargets.count
       )
     }
+    // Never open a remote session for bytes an interrupted export left behind.
+    guard hasTransferFile(record) else { throw VideoUploadError.localFileMissing }
 
     record.status = .uploading
     try requireLiveWakeContext(recordID: record.id, generation: generation)
@@ -268,6 +270,7 @@ extension VideoUploadManager {
       }
       return completedGeneration
     case .scheduleParts(let partNumbers):
+      guard hasTransferFile(record) else { throw VideoUploadError.localFileMissing }
       try await scheduleBackgroundParts(
         partNumbers,
         record: record,

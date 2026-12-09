@@ -100,7 +100,7 @@ extension VideoUploadManager {
       if await holdsUploadBackoff(record) { continue }
       scheduledRetries.removeValue(forKey: record.id)?.cancel()
       scheduledRetryGenerations[record.id] = nil
-      if record.sizeBytes == 0, let source = retainedSourceURL(recordID: record.id) {
+      if !hasTransferFile(record), let source = retainedSourceURL(recordID: record.id) {
         let task = startUploadTask(
           recordID: record.id, sourceURL: source, previousGeneration: record.uploadGeneration)
         if inBackground { await task.value }
