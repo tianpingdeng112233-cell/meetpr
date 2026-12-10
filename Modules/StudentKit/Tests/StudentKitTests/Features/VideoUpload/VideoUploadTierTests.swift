@@ -206,3 +206,41 @@ func backgroundSpeedSampleExcludesPausedTime(elapsed: Int) async throws {
   #expect(restored.failure == .httpStatus(403))
   #expect(restored.failures.count == 3)
 }
+
+@Test(arguments: [false, true])
+func failedLowExportSchedulesNormalPartsInSameWake(interrupted: Bool) async throws {
+  let harness = VideoUploadHarness()
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  let now = Date()
+  let manager = VideoUploadManager(
+    service: harness.service, exporter: MockVideoExporter(),
+    lowExporter: FailedLowExporter(interrupted: interrupted), repository: harness.repository,
+    configuration: VideoUploadHarness.testConfiguration(), filesDirectory: harness.filesDirectory,
+    now: { now })
+  var record = try makeRestoredRecord(
+    id: UUID(), remoteID: harness.service.remoteAttachmentID, fileName: "normal.mp4")
+  record.transfer.sessionPartSize = 1024
+  record.transfer.sampleStartedAt = now.addingTimeInterval(-15)
+  record.transfer.sampleBytes = 1023
+  try writeVideoFixture(fileName: "normal.mp4", harness: harness)
+  try await harness.repository.save(record)
+
+  await manager.continueDuringBackgroundWake(recordID: record.id)
+
+  let resumed = try #require(try await harness.repository.fetch(id: record.id))
+  #expect(await harness.service.cancelPartsCount == 1)
+  #expect(await harness.service.scheduledPartIdentifiers.map(\.partNumber) == [2])
+  #expect(resumed.remoteAttachmentID == record.remoteAttachmentID)
+  #expect(resumed.uploadedParts == record.uploadedParts)
+  #expect(!resumed.transfer.usesLowRendition)
+  #expect(resumed.transfer.lowUnavailable == !interrupted)
+}
+
+private struct FailedLowExporter: VideoExporting {
+  let interrupted: Bool
+  func durationSeconds(of sourceURL: URL) async throws -> Double { 30 }
+  func export(from sourceURL: URL, to destinationURL: URL) async throws {
+    if interrupted { throw VideoExportInterruption() }
+    throw LowVideoExportError.frameRateUnavailable
+  }
+}

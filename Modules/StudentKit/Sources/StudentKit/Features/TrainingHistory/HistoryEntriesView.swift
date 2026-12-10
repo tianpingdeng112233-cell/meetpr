@@ -85,7 +85,13 @@ struct HistoryEntriesView: View {
       }
       if !failures.isEmpty {
         VideoFailureBanner(count: failures.count, historical: true) {
-          Task { for record in failures { await uploads?.retry(setLogID: record.setLogID) } }
+          Task {
+            for record in failures {
+              await uploads?.retry(setLogID: record.setLogID) { attachment in
+                pendingSetLogID(for: attachment, day: day)
+              }
+            }
+          }
         }
       }
       HistoryDayHeader(day: day, progress: progress)
@@ -105,6 +111,18 @@ struct HistoryEntriesView: View {
         .stroke(Color.MeetPR.borderDefault, lineWidth: 1)
     }
     .clipShape(.rect(cornerRadius: MeetPRRadius.md))
+  }
+
+  private func pendingSetLogID(for record: VideoAttachment, day: StudentPlanDay) -> UUID? {
+    let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: logs)
+    if let draft = drafts.first(where: {
+      record.awaitsSet(draftID: $0.id, trainingDate: day.scheduledDate, slot: $0.pendingVideoSlot)
+    }) {
+      return draft.loggedSetID
+    }
+    return addedLogs.first {
+      $0.planDayID == day.id && $0.id == record.pendingDraftID
+    }?.id
   }
 
   private func exerciseBlock(_ exercise: StudentPlanExercise, logs: [StudentSetLog]) -> some View {

@@ -2,37 +2,38 @@ import CoreModels
 import Foundation
 
 extension VideoAttachmentViewModel {
-  func retryFailures(studentID: UUID, workout: TodayWorkoutViewModel, trainingDate: Date? = nil)
-    async
-  {
+  func retryFailures(
+    studentID: UUID, workout: TodayWorkoutViewModel, trainingDate: Date? = nil,
+    afterReplacement: Bool = false
+  ) async {
     let records = await manager.attachments(studentID: studentID)
-    for record in records where VideoDeliveryPresentation.hasFailure(record) {
-      if let trainingDate, record.trainingDate != trainingDate { continue }
-      if await manager.needsReplacement(attachmentID: record.id) {
+    let selected: [VideoAttachment]
+    if afterReplacement, let trainingDate, workout.currentDrafts == nil {
+      // The replacement sheet can finish before the workout has loaded its rows.
+      selected = records.filter { $0.trainingDate == trainingDate }
+    } else if let trainingDate {
+      var seen = Set<UUID>()
+      selected = (workout.currentDrafts ?? []).compactMap {
+        VideoDeliveryPresentation.attachment(for: $0, trainingDate: trainingDate, in: records)
+      }.filter { seen.insert($0.id).inserted }
+    } else {
+      selected = records
+    }
+    for record in selected where VideoDeliveryPresentation.hasFailure(record) {
+      let needsReplacement = await manager.needsReplacement(attachmentID: record.id)
+      if record.pendingDraftID != nil,
+        matchingDraft(for: record, in: workout) == nil
+      {
+        continue
+      }
+      if needsReplacement {
         if missingAttachment == nil { missingAttachment = record }
         continue
       }
-      if let draftID = record.pendingDraftID {
-        let draft = workout.currentDrafts?.first {
-          $0.id == draftID
-            || (record.pendingSetSlot != nil && $0.pendingVideoSlot == record.pendingSetSlot)
-        }
-        guard let draft else { continue }
-        if let queue = workout.setSyncQueue,
-          let pending = queue.records.first(where: {
-            $0.isPending && $0.draft.id == draft.id && $0.trainingDate == record.trainingDate
-          })
-        {
-          // The sender binds the retained video after its canonical set receipt arrives.
-          clearProcessingFailure()
-          queue.retryNow(dayID: pending.dayID)
-          continue
-        }
-        await retryPending(setLogID: record.setLogID) {
-          await workout.resolveVideoSetLogID(draftID: draft.id, trainingDate: record.trainingDate)
-        }
+      if record.pendingDraftID != nil {
+        await retryPending(record, workout: workout)
       } else {
-        await retry(setLogID: record.setLogID)
+        await manager.retry(attachmentID: record.id)
       }
     }
   }

@@ -53,7 +53,7 @@ extension VideoUploadManager {
           generation: generation
         )
       } catch {
-        failure = .unknown
+        failure = UploadFailureClassification.isDiskFull(error) ? .diskFull : .unknown
       }
     case .failure(let cause): failure = cause
     }
@@ -95,6 +95,7 @@ extension VideoUploadManager {
     _ storedRecord: VideoAttachment,
     initialGeneration: Int
   ) async {
+    let foregroundAtStart = lastForegroundResume?.token
     let recordID = storedRecord.id
     var record = storedRecord
     var wakeGeneration: Int?
@@ -141,7 +142,7 @@ extension VideoUploadManager {
       await handleUploadFailure(
         recordID: recordID,
         error: error,
-        generation: wakeGeneration
+        generation: wakeGeneration, foregroundAtStart: foregroundAtStart
       )
     }
   }

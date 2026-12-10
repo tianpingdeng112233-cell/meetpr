@@ -11,6 +11,7 @@ public actor VideoUploadManager {
   // VideoUploadManager+Pipeline.swift and needs these.
   let service: any VideoUploadService
   let exportDiagnostics: VideoProcessingDiagnostics
+  let lowExporter: any VideoExporting
   let exporter: any VideoExporting
   let repository: any VideoAttachmentRepository
   nonisolated let configuration: VideoUploadConfiguration
@@ -21,6 +22,7 @@ public actor VideoUploadManager {
   var abortDiagnostics: VideoAbortDiagnostics?
   let cleanupStore: any RemoteAttachmentCleanupStoring
   let localCleanupStore: any LocalVideoCleanupStoring
+  let writeParts: @Sendable (VideoFileChunker, URL, URL) throws -> Void
   let removeLocalFile: @Sendable (URL) throws -> Void
   private let networkMonitor: UploadNetworkMonitor?
 
@@ -28,6 +30,7 @@ public actor VideoUploadManager {
     var faults = VideoUploadDebugFaults()
   #endif
   var abortRetry: Task<Void, Never>?
+  var lastForegroundResume: (studentID: UUID, token: UUID)?
   var activeUploads: [UUID: Task<Void, Never>] = [:]
   var activeUploadOwnerships: [UUID: Int] = [:]
   var removingRecordIDs: Set<UUID> = []
@@ -67,6 +70,7 @@ public actor VideoUploadManager {
   public init(
     service: any VideoUploadService,
     exporter: any VideoExporting,
+    lowExporter: (any VideoExporting)? = nil,
     repository: any VideoAttachmentRepository,
     configuration: VideoUploadConfiguration = .default,
     filesDirectory: URL? = nil,
@@ -78,11 +82,15 @@ public actor VideoUploadManager {
     removeLocalFile: @escaping @Sendable (URL) throws -> Void = {
       try FileManager.default.removeItem(at: $0)
     },
+    writeParts: @escaping @Sendable (VideoFileChunker, URL, URL) throws -> Void = {
+      _ = try $0.writeParts(from: $1, to: $2)
+    },
     enableNetworkMonitoring: Bool = false,
     analytics: Analytics = .shared
   ) {
     self.service = service
     self.exportDiagnostics = VideoProcessingDiagnostics(analytics: analytics)
+    self.lowExporter = lowExporter ?? AVFoundationVideoExporter(low: LowVideoRendition())
     self.exporter = exporter
     self.repository = repository
     self.configuration = configuration
@@ -109,6 +117,7 @@ public actor VideoUploadManager {
       ?? LocalVideoCleanupStore(
         fileURL: self.filesDirectory.appending(path: "pending-local-cleanup.json")
       )
+    self.writeParts = writeParts
     self.removeLocalFile = removeLocalFile
     self.networkMonitor = enableNetworkMonitoring ? UploadNetworkMonitor() : nil
   }

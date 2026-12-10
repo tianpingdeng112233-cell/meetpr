@@ -345,7 +345,8 @@ public struct TodayWorkoutView: View {
         onDismiss: workoutModalDidDismiss,
         onRestored: {
           await videoViewModel.retryFailures(
-            studentID: studentID, workout: viewModel, trainingDate: selectedTrainingDate)
+            studentID: studentID, workout: viewModel, trainingDate: selectedTrainingDate,
+            afterReplacement: true)
         })
     )
     .modifier(CompletedVideoReplayHost(model: replay, onDismiss: workoutModalDidDismiss))
@@ -516,6 +517,7 @@ public struct TodayWorkoutView: View {
       gymDayToday = today
     }
     .task {
+      videoViewModel.workoutForRetries = viewModel
       gymDayToday = WorkoutDatePolicy.gymDayToday()
       let isFirstLoad = viewModel.state == .idle
       if isFirstLoad {
@@ -951,10 +953,11 @@ public struct TodayWorkoutView: View {
     for drafts: [TodayWorkoutViewModel.SetRowDraft]
   ) -> [UUID: SetRow.VideoState] {
     Dictionary(
-      uniqueKeysWithValues: drafts.compactMap { draft in
-        return (draft.loggedSetID ?? draft.id, setRowVideoState(for: draft))
+      drafts.map { ($0.loggedSetID ?? $0.id, $0) },
+      uniquingKeysWith: { first, second in
+        (first.recordedAt ?? .distantPast) > (second.recordedAt ?? .distantPast) ? first : second
       }
-    )
+    ).mapValues(setRowVideoState(for:))
   }
 
   private func setRowVideoState(

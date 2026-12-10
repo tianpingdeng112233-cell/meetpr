@@ -13,6 +13,7 @@ enum VideoProcessingStage: String, CaseIterable, Sendable {
 
 struct VideoProcessingDiagnostics: Sendable {
   enum Code: String {
+    case audioOmitted = "AUDIO_OMITTED"
     case noTransferable = "NO_TRANSFERABLE"
     case invalidSource = "INVALID_SOURCE"
     case tooLong = "TOO_LONG"
