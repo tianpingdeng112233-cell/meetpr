@@ -55,7 +55,7 @@ import ViewInspector
     onDelete: {}
   ).inspect()
 
-  #expect(try inspected.find(text: "处理中…").string() == "处理中…")
+  _ = try inspected.find(text: studentCopy("处理中…", traditional: "處理中…", english: "Processing…"))
   #expect(!inspected.findAll(ViewType.ProgressView.self).isEmpty)
   #expect(inspected.findAll(ViewType.Button.self).isEmpty)
 }

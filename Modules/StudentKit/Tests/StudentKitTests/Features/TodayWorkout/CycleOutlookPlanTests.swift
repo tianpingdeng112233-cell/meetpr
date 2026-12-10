@@ -76,7 +76,7 @@ struct CycleOutlookPlanTests {
       setIndex: 0, loggedAt: Date(), weightKg: 180, reps: 2, rpe: 8, completed: true)
     let result = CycleOutlook.make(
       plan: plan([first, second]), profile: nil, e1RM: [:], logs: [log],
-      isPreview: false, currentWeek: nil, locale: Locale(identifier: "en"))
+      isPreview: false, currentWeek: nil, locale: studentTestLocale)
     let cell = try #require(result.rows.first?.cells.first)
     #expect(cell.dayID == first.id)
     #expect(cell.main == "180")
@@ -129,9 +129,9 @@ extension CycleOutlookPlanTests {
     let rpe = day(lift, week: 2, set: .init(id: UUID(), setIndex: 0, intensity: .rpe(8), reps: 3))
     let result = CycleOutlook.make(
       plan: plan([rir, rpe], weeks: 2), profile: nil, e1RM: [lift.id: 250], logs: [],
-      isPreview: false, currentWeek: nil, locale: Locale(identifier: "zh-Hans"))
+      isPreview: false, currentWeek: nil, locale: studentTestLocale)
     let cells = try #require(result.rows.first?.cells)
-    #expect(cells[0].main == "约215")
+    #expect(cells[0].main == studentCopy("约215", traditional: "約215", english: "≈215"))
     #expect(cells[0].sub == "×3 @8")
     #expect(cells[0].score == cells[1].score)
   }
@@ -176,9 +176,10 @@ extension CycleOutlookPlanTests {
     let result = CycleOutlook.make(
       plan: plan(days, weeks: 5), profile: profile,
       e1RM: [lift.id: 250], logs: [], isPreview: false, currentWeek: 1,
-      locale: Locale(identifier: "zh-Hans"))
+      locale: studentTestLocale)
     let cells = try #require(result.rows.first?.cells)
-    #expect(cells.map(\.main) == ["160", "200", "80%", "150", "约215"])
+    #expect(cells.dropLast().map(\.main) == ["160", "200", "80%", "150"])
+    #expect(cells.last?.main == studentCopy("约215", traditional: "約215", english: "≈215"))
     #expect(cells[3].sub == "×5")
     #expect(cells[2].ratio == 0.6)
     #expect(!cells[2].isTop)
@@ -193,13 +194,14 @@ extension CycleOutlookPlanTests {
         state: .scheduled,
         plan: .init(weightKg: 110, reps: 3)), .init(state: .unscheduled), .init(state: .notTrained),
     ]
-    let kgCells = CycleOutlook.row(weeks: weeks, locale: Locale(identifier: "zh-Hans"))
-    let lbCells = CycleOutlook.row(weeks: weeks, unit: .lb, locale: Locale(identifier: "en"))
+    let kgCells = CycleOutlook.row(weeks: weeks, locale: studentTestLocale)
+    let lbCells = CycleOutlook.row(weeks: weeks, unit: .lb, locale: studentTestLocale)
     #expect(kgCells.map(\.ratio) == lbCells.map(\.ratio))
     #expect(kgCells.map(\.isTop) == lbCells.map(\.isTop))
     #expect(lbCells[0].main == "220.5")
-    #expect(lbCells[2].main == "Unplanned")
-    #expect(lbCells[3].main == "No lift")
-    #expect(StudentStrings.localized(.cycleTitle, locale: Locale(identifier: "zh-Hant")) == "整個週期")
+    #expect(lbCells[2].main == studentCopy("未排", traditional: "未排", english: "Unplanned"))
+    #expect(lbCells[3].main == studentCopy("没练", traditional: "沒練", english: "No lift"))
+    #expect(
+      StudentStrings.fixtureName(.cycleTitle, locale: Locale(identifier: "zh-Hant")) == "整個週期")
   }
 }

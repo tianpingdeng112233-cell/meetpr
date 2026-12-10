@@ -54,12 +54,13 @@ import Testing
   }
 
   #expect(
-    texts == [
-      "coach.shared.muscle.quadriceps", "coach.shared.muscle.hamstrings",
-      "coach.shared.muscle.glutes", "coach.shared.muscle.back", "coach.shared.muscle.chest",
-      "coach.shared.muscle.shoulder", "coach.shared.muscle.triceps",
-      "coach.shared.muscle.coreAndLowerBack",
-    ])
+    texts
+      == [
+        "coach.shared.muscle.quadriceps", "coach.shared.muscle.hamstrings",
+        "coach.shared.muscle.glutes", "coach.shared.muscle.back", "coach.shared.muscle.chest",
+        "coach.shared.muscle.shoulder", "coach.shared.muscle.triceps",
+        "coach.shared.muscle.coreAndLowerBack",
+      ].map { CoachLocalization.localized($0) })
 }
 
 @Test func localDayStringMatchesCheckinDateWireShape() {

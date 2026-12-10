@@ -15,7 +15,9 @@ func legacyMarkerBodyweightProjectionIgnoresCompatibilityRPE(note: String) throw
   #expect(set.weightKg == nil)
   #expect(set.intensity == nil)
   #expect(set.rpe == nil)
-  #expect(StudentFormatting.prescribed(set) == "自重 × 5")
+  #expect(
+    StudentFormatting.prescribed(set)
+      == studentCopy("自重 × 5", traditional: "自重 × 5", english: "Bodyweight × 5"))
   #expect(set.visibleCoachNote == (note == "自重 慢下放" ? "慢下放" : nil))
 }
 
@@ -68,7 +70,8 @@ func legacyRealPrescriptionKeepsLoadAndNote(mode: IntensityMode, note: String?) 
   #expect(set.rpe == nil)
   #expect(set.visibleCoachNote == nil)
   let header = LoadTypePrescriptionHeader(set: set, count: 3)
-  #expect(try header.inspect().find(text: "3 × 力竭").string() == "3 × 力竭")
+  _ = try header.inspect().find(
+    text: studentCopy("3 × 力竭", traditional: "3 × 力竭", english: "3 × Failure"))
 }
 
 @MainActor
@@ -82,16 +85,23 @@ func loadTypeLegacyProjectionDoesNotInventIntensity(
   let set = try #require(day.exercises.first?.prescribedSets.first)
   let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
   let draft = try #require(drafts.first)
-  let label = mode == .freeWeight ? "自选重量" : "自重"
+  let label = expectedLoadLabel(mode)
   let expected = targetRPE == nil ? "\(label) × 5" : "\(label) × 5 · RPE 8"
   #expect(StudentFormatting.prescribed(set) == expected)
   #expect(HistorySetRow(set: set, log: nil).result == expected)
   let header = LoadTypePrescriptionHeader(set: set, count: 1)
-  let summary = targetRPE == nil ? "1 × 5" : "1 × 5 · 目标 RPE 8"
+  let summary =
+    targetRPE == nil
+    ? "1 × 5"
+    : studentCopy(
+      "1 × 5 · 目标 RPE 8", traditional: "1 × 5 · 目標 RPE 8", english: "1 × 5 · Target RPE 8")
   #expect(try header.inspect().find(text: summary).string() == summary)
   let presentation = TodayWorkoutPresentation(
     day: day, drafts: drafts, references: [:], started: true)
-  #expect(presentation.exercises.first?.prescriptionSummary == "\(expected) · 1 组")
+  #expect(
+    presentation.exercises.first?.prescriptionSummary
+      == studentCopy(
+        "\(expected) · 1 组", traditional: "\(expected) · 1 組", english: "\(expected) · 1 set"))
   #expect(presentation.currentRow?.record.rpe == (targetRPE == nil ? 0 : 8))
   #expect(draft.actualRPE == targetRPE)
   let row = AccessoryRow(draft: draft, previous: nil, unit: .kg)
@@ -124,12 +134,16 @@ func loadTypeLegacyProjectionKeepsCanonicalIntensityRange(mode: PlanLoadMode?) t
   let plan = loadTypeProjection(
     mode: mode, rpeLow: 7, rpeHigh: 9, coachNote: mode == nil ? "自重" : nil)
   let set = try #require(plan.days.first?.exercises.first?.prescribedSets.first)
-  let label = mode == .freeWeight ? "自选重量" : "自重"
+  let label = expectedLoadLabel(mode)
   #expect(StudentFormatting.prescribed(set) == "\(label) × 5 · RPE 7–9")
   let header = LoadTypePrescriptionHeader(set: set, count: 1)
   #expect(
-    try header.inspect().find(text: "1 × 5 · 目标 RPE 7–9").string()
-      == "1 × 5 · 目标 RPE 7–9")
+    try header.inspect().find(
+      text: studentCopy(
+        "1 × 5 · 目标 RPE 7–9", traditional: "1 × 5 · 目標 RPE 7–9", english: "1 × 5 · Target RPE 7–9")
+    ).string()
+      == studentCopy(
+        "1 × 5 · 目标 RPE 7–9", traditional: "1 × 5 · 目標 RPE 7–9", english: "1 × 5 · Target RPE 7–9"))
   #expect(set.rpe == nil)
 }
 
@@ -180,7 +194,7 @@ func loadTypeLegacyProjectionKeepsRIRPercentageAndIncompleteRange(mode: PlanLoad
     loadTypeProjection(mode: mode, targetPct: 75, coachNote: note),
     loadTypeProjection(mode: mode, rpeLow: 7, coachNote: note),
   ]
-  let label = mode == .freeWeight ? "自选重量" : "自重"
+  let label = expectedLoadLabel(mode)
   let expected = ["\(label) × 5 · RIR 2", "\(label) × 5 · 75%", "\(label) × 5"]
   for (plan, text) in zip(plans, expected) {
     let set = try #require(plan.days.first?.exercises.first?.prescribedSets.first)
@@ -376,4 +390,10 @@ private func utcDate(year: Int, month: Int, day: Int) -> Date {
   let variation = try sets(.mainLiftVariation)
   #expect(main == variation)
   #expect(main.map(\.restSeconds) == [75, 180, 180, 180, 240, 180, 240, 180, nil, nil])
+}
+
+private func expectedLoadLabel(_ mode: PlanLoadMode?) -> String {
+  mode == .freeWeight
+    ? studentCopy("自选重量", traditional: "自選重量", english: "Free weight selection")
+    : studentCopy("自重", traditional: "自重", english: "Bodyweight")
 }

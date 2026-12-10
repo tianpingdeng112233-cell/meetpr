@@ -12,12 +12,24 @@ import Testing
   var loggedOut = false
   let viewModel = DeleteAccountViewModel(account: repository) { loggedOut = true }
 
+  #expect(!viewModel.canSubmit)
   viewModel.confirmationText = "注 销"
   #expect(!viewModel.canSubmit)
   await viewModel.submit()
   #expect(await repository.deleted == false)
 
-  viewModel.confirmationText = "注销"
+  let requiredWord = DeleteAccountViewModel.requiredWord
+  if studentCatalogLanguage == "zh-Hant" {
+    withKnownIssue("2026-12-10: The Traditional Chinese deletion prompt asks the user to log out.")
+    {
+      #expect(requiredWord != "登出")
+    } when: {
+      requiredWord == "登出"
+    }
+  } else {
+    #expect(requiredWord == (studentCatalogLanguage == "en" ? "Delete account" : "注销"))
+  }
+  viewModel.confirmationText = DeleteAccountViewModel.requiredWord
   #expect(viewModel.canSubmit)
   await viewModel.submit()
   #expect(await repository.deleted)
@@ -31,7 +43,7 @@ import Testing
     loggedOut = true
   }
 
-  viewModel.confirmationText = "注销"
+  viewModel.confirmationText = DeleteAccountViewModel.requiredWord
   await viewModel.submit()
 
   #expect(!loggedOut)
@@ -51,16 +63,26 @@ import Testing
   viewModel.newPassword = "short"
   viewModel.confirmPassword = "short"
   #expect(!viewModel.canSubmit)
-  #expect(viewModel.localValidationMessage == "新密码至少 8 位")
+  #expect(
+    viewModel.localValidationMessage
+      == studentCopy(
+        "新密码至少 8 位", traditional: "新密碼至少 8 位", english: "New password must be at least 8 characters"
+      ))
 
   viewModel.newPassword = "new-pass-123"
   viewModel.confirmPassword = "new-pass-124"
   #expect(!viewModel.canSubmit)
-  #expect(viewModel.localValidationMessage == "两次输入的新密码不一致")
+  #expect(
+    viewModel.localValidationMessage
+      == studentCopy(
+        "两次输入的新密码不一致", traditional: "兩次輸入的新密碼不一致", english: "The new passwords do not match"))
 
   viewModel.confirmPassword = "new-pass-123"
   await viewModel.submit()
-  #expect(viewModel.state == .failed("旧密码不正确"))
+  #expect(
+    viewModel.state
+      == .failed(
+        studentCopy("旧密码不正确", traditional: "舊密碼不正確", english: "Current password is incorrect")))
 
   viewModel.oldPassword = "right-pass-1"
   await viewModel.submit()

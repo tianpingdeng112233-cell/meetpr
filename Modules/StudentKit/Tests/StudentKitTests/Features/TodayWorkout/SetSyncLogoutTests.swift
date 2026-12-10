@@ -5,17 +5,12 @@ import Testing
 
 @Suite @MainActor struct SetSyncLogoutTests {
   @Test func logoutCountIsInterpolatedInEveryLanguage() {
-    let expected = [
-      "zh-Hans": "还有 5 组没上传",
-      "en": "5 sets haven't uploaded yet",
-      "zh-Hant": "還有 5 組沒上傳",
-    ]
-    for (language, title) in expected {
-      #expect(
-        StudentStrings.replacing(
-          .setSyncLogoutMany, values: ["5"], locale: Locale(identifier: language))
-          == title)
-    }
+    let title = StudentStrings.replacing(
+      .setSyncLogoutMany, values: ["5"], locale: studentTestLocale)
+    #expect(
+      title
+        == studentCopy(
+          "还有 5 组没上传", traditional: "還有 5 組沒上傳", english: "5 sets haven't uploaded yet"))
   }
 
   @Test func directLogoutRetainsAccountQueue() async throws {

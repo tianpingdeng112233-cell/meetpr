@@ -26,7 +26,7 @@ import Testing
     onboarding: onboarding
   )
 
-  #expect(title == "W1D1 · 深蹲")
+  #expect(title == studentCopy("W1D1 · 深蹲", traditional: "W1D1 · 深蹲", english: "W1D1 · Squat"))
 }
 
 @Test func mismatchedSquatStanceDoesNotClaimMainLiftInTitle() throws {

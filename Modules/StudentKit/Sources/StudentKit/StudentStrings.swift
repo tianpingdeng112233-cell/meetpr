@@ -1463,6 +1463,17 @@ enum StudentStrings {
     return String(localized: key.value, bundle: bundle, locale: locale)
   }
 
+  #if DEBUG && os(macOS)
+    // The SwiftPM test executable can negotiate a different resource language than Locale.current.
+    // Match implicit plural selection to the compiled bundle, as in a localized app launch.
+    static func replacing(_ key: Key, values: [String]) -> String {
+      guard let language = Bundle.module.preferredLocalizations.first,
+        Bundle.module.url(forResource: language, withExtension: "lproj") != nil
+      else { return replacing(key, values: values, locale: .current) }
+      return replacing(key, values: values, locale: Locale(identifier: language))
+    }
+  #endif
+
   static func replacing(
     _ key: Key,
     values: [String],

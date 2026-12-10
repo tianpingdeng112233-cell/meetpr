@@ -15,7 +15,7 @@ import Testing
 
   #expect(named.coachID == BindFixtures.coachId)
   #expect(named.coachDisplayName == "周教练")
-  #expect(fallback.coachDisplayName == "教练")
+  #expect(fallback.coachDisplayName == studentCopy("教练", traditional: "教練", english: "Coach"))
 }
 
 @MainActor
