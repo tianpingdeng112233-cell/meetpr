@@ -29,6 +29,8 @@ actor MockVideoUploadService: VideoUploadService {
 
   var onPartAttempt: (@Sendable (Int) throws -> Void)?
 
+  private var readPart: @Sendable (URL) async throws -> Void = { _ = try Data(contentsOf: $0) }
+
   func observeParts(_ operation: @escaping @Sendable (Int) throws -> Void) {
     onPartAttempt = operation
   }
@@ -221,7 +223,7 @@ actor MockVideoUploadService: VideoUploadService {
     from fileURL: URL,
     identifier: VideoUploadPartIdentifier
   ) async throws -> String {
-    _ = try Data(contentsOf: fileURL)
+    try await readPart(fileURL)
     let partNumber = Int(url.lastPathComponent) ?? 0
     calls.append("part:\(partNumber)")
     partAttempts[partNumber, default: 0] += 1
@@ -294,6 +296,10 @@ actor MockVideoUploadService: VideoUploadService {
 }
 
 extension MockVideoUploadService {
+  func setPartReader(_ read: @escaping @Sendable (URL) async throws -> Void) {
+    readPart = read
+  }
+
   func abort(attachmentID: UUID) async throws {
     calls.append("abort")
     abortCount += 1

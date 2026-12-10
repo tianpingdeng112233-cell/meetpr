@@ -33,13 +33,14 @@ extension VideoUploadManager {
       guard scheduledRetryGenerations[recordID] == generation,
         isLiveRetryContext(recordID: recordID, generation: generation)
       else { continue }
+      guard let record = try? await repository.fetch(id: recordID),
+        let firstFailureAt = record.firstUploadFailureAt,
+        record.transfer.consecutiveExportInterruptions == nil,
+        scheduledRetryGenerations[recordID] == generation
+      else { continue }
       scheduledRetries[recordID]?.cancel()
       scheduledRetries[recordID] = nil
       scheduledRetryGenerations[recordID] = nil
-      guard isLiveRetryContext(recordID: recordID, generation: generation) else { continue }
-      guard let record = try? await repository.fetch(id: recordID),
-        let firstFailureAt = record.firstUploadFailureAt
-      else { continue }
       guard isLiveRetryContext(recordID: recordID, generation: generation) else { continue }
       if record.transfer.retryPartAfter != nil {
         await resumePartBackoffEarly(record, generation: generation)

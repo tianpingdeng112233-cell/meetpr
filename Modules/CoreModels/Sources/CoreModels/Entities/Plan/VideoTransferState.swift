@@ -7,6 +7,7 @@ public struct VideoTransferState: Codable, Hashable, Sendable {
   public var sessionRestarts = 0
   /// Consecutive sessions rejected by complete despite acknowledged PUTs.
   public var completeSessionRestarts: Int?
+  public var consecutiveExportInterruptions: Int?
   public var invalidPartsRetries = 0
   public var retryRequestAfter: Date?
   public var retryPartAfter: Date?

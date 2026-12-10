@@ -53,6 +53,43 @@ extension VideoAttachmentViewModel {
     setLogID: UUID, resolveSetLogID: @MainActor () async -> UUID?
   ) async {
     guard let record = rowStates[setLogID]?.attachment else { return }
+    await retryPending(record, resolveSetLogID: resolveSetLogID)
+  }
+
+  func matchingDraft(for record: VideoAttachment, in workout: TodayWorkoutViewModel)
+    -> TodayWorkoutViewModel.SetRowDraft?
+  {
+    guard workout.currentDay?.scheduledDate == record.trainingDate else { return nil }
+    return workout.currentDrafts?.first {
+      record.awaitsSet(draftID: $0.id, trainingDate: record.trainingDate, slot: $0.pendingVideoSlot)
+    }
+  }
+
+  func retryPending(_ record: VideoAttachment, workout: TodayWorkoutViewModel?) async {
+    if let workout, let draft = matchingDraft(for: record, in: workout) {
+      if let queue = workout.setSyncQueue,
+        let pending = queue.records.first(where: {
+          $0.isPending && $0.draft.id == draft.id && $0.trainingDate == record.trainingDate
+        }), await !manager.needsReplacement(attachmentID: record.id)
+      {
+        queue.retryNow(dayID: pending.dayID)
+        return
+      }
+      await retryPending(record) {
+        if let id = workout.videoSetLogID(draftID: draft.id, trainingDate: record.trainingDate) {
+          return id
+        }
+        return await workout.resolveVideoSetLogID(
+          draftID: draft.id, trainingDate: record.trainingDate)
+      }
+    } else {
+      await retryPending(record) { nil }
+    }
+  }
+
+  func retryPending(
+    _ record: VideoAttachment, resolveSetLogID: @MainActor () async -> UUID?
+  ) async {
     if await manager.needsReplacement(attachmentID: record.id) {
       missingAttachment = record
       return
