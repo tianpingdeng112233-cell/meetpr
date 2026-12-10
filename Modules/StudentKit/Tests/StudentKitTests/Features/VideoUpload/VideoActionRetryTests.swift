@@ -174,3 +174,27 @@ func notificationSkipsUnrelatedPendingDraft(missingSource: Bool) async throws {
     }
   }
 }
+
+@Test @MainActor func replacementRetryWaitsForPendingSetDrafts() async throws {
+  let student = StudentDemoSeed.studentID
+  let plan = StudentAddedTestPlan.unsettledDemo()
+  let date = plan.days[0].scheduledDate
+  let workout = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+    logs: InMemoryStudentTrainingLogRepository())
+  #expect(workout.currentDrafts == nil)
+  let harness = VideoUploadHarness()
+  var pending = try await harness.manager.retainForSet(
+    sourceURL: harness.sourceURL, draftID: UUID(), studentID: student, trainingDate: date)
+  pending.status = .failed
+  try await harness.repository.save(pending)
+  let videos = VideoAttachmentViewModel(manager: harness.manager)
+  await videos.start(studentID: student)
+
+  await videos.retryFailures(
+    studentID: student, workout: workout, trainingDate: date, afterReplacement: true)
+
+  #expect(videos.lastErrorMessage == nil)
+  #expect(videos.missingAttachment == nil)
+  #expect(try await harness.repository.fetch(id: pending.id) == pending)
+}

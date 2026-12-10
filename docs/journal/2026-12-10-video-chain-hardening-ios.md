@@ -103,3 +103,17 @@ git diff --check
 - 学员把 App 留在后台，小档失败后，原会话的后续正常档分片是否继续发送，教练能否收到同一组的完整视频。
 - 跨日点通知时，昨日找不到草稿的待绑定视频保持静默，当天横幅计数与重试入口一致。
 - 试听有正常音轨的长片，并观察真正音轨损坏时仅保留画面的行为。长片音频探测的耗时与线程占用未做性能采样。
+
+## 换片后的批量重试与旧 transfer 解码（2026-12-10）
+
+日期页换片结束时，训练组仍在加载，按日期选出的另一条待绑定记录有原片却没有可用草稿。基线回归在 `videos.lastErrorMessage == nil` 处失败，实际为 “Could not process video. Try again”。批量重试读完本地文件状态后，按当前训练日匹配草稿，再决定是否弹出换片或执行绑定。这样等待读取期间切日也会重新核对。已绑定记录沿用原重试路径。新用例确认保留原记录且没有换片或处理失败提示。
+
+旧 JSON 固定样本包含完整的旧版 `transfer`，省略 `consecutiveExportInterruptions`。解码后该值为 nil，仍使用原有弱网标记、小档、重启数、诊断码和较晚的重试截止时间。兼容性用例在现有解码器上直接通过。
+
+```sh
+.build/verify/student-test --no-parallel --filter replacementRetryWaitsForPendingSetDrafts
+.build/verify/student-test --no-parallel --filter 'replacementRetryWaitsForPendingSetDrafts|notificationSkipsUnrelatedPendingDraft|dayRetryIncludesLegacyDateAndSkipsUnrelatedFailures|rowRetryBindsPendingVideoToCanonicalSet|restoringDayVideoDoesNotPromptForAnotherDaysMissingFile'
+CLANG_MODULE_CACHE_PATH="$PWD/.build/verify/cache" swift test --package-path Modules/CoreModels --disable-sandbox --scratch-path .build/CoreModels --filter videoAttachmentDecodes
+```
+
+第一条修前 1 项失败。修后第二条 5/5 通过，第三条 2/2 通过。

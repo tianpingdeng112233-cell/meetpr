@@ -20,12 +20,13 @@ extension VideoAttachmentViewModel {
       selected = records
     }
     for record in selected where VideoDeliveryPresentation.hasFailure(record) {
-      if trainingDate == nil, record.pendingDraftID != nil,
+      let needsReplacement = await manager.needsReplacement(attachmentID: record.id)
+      if record.pendingDraftID != nil,
         matchingDraft(for: record, in: workout) == nil
       {
         continue
       }
-      if await manager.needsReplacement(attachmentID: record.id) {
+      if needsReplacement {
         if missingAttachment == nil { missingAttachment = record }
         continue
       }
