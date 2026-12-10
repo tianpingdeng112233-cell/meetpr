@@ -103,7 +103,14 @@ struct StudentBlackGoldChatView: View {
   var body: some View {
     VStack(spacing: 0) {
       chatHeader
-      if didChooseInitialScrollPosition {
+      if didChooseInitialScrollPosition && isConversationEmpty {
+        // The first row starts with a fresh scroll view at the current keyboard height.
+        StudentEmptyConversationState(coachName: coachName)
+          .padding(.horizontal, MeetPRSpacing.point18)
+          // The previous bottom-anchored placeholder was centered one content inset higher.
+          .offset(y: -MeetPRSpacing.point18)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if didChooseInitialScrollPosition {
         ScrollViewReader { reader in
           timeline(reader)
             .opacity(isPositioningEntry ? 0 : 1)
@@ -380,10 +387,6 @@ struct StudentBlackGoldChatView: View {
       }
       .frame(maxWidth: .infinity)
       .containerRelativeFrame(.vertical)
-    } else if isConversationEmpty {
-      StudentEmptyConversationState(coachName: coachName)
-        .frame(maxWidth: .infinity)
-        .containerRelativeFrame(.vertical)
     } else if viewModel.hasMoreHistory {
       StudentChatHistoryLoadingSentinel(load: loadOlderPreservingPosition)
     }
