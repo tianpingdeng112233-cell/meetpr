@@ -107,7 +107,9 @@ import Testing
     for index in 0..<3 { fixture.drafts[index].completed = true }
     let partial = fixture.presentation().trainingFlow(isEditable: true)
     #expect(partial?.completed.map(\.stableIndex) == [0])
-    #expect(partial?.completed.first?.trainingCompletedText == "已完成 · 3 组")
+    #expect(
+      partial?.completed.first?.trainingCompletedText
+        == studentCopy("已完成 · 3 组", traditional: "已完成 · 3 組", english: "Completed · 3 sets"))
     #expect(partial?.hero?.stableIndex == 1)
     #expect(partial?.belowHero.map(\.stableIndex) == [2])
     for index in fixture.drafts.indices { fixture.drafts[index].completed = true }

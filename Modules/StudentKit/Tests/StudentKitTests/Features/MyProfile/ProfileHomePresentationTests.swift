@@ -28,18 +28,18 @@ import Testing
 
 @Test func profileMenuValuesKeepExistingSummariesAndExplicitEmptyValues() {
   let profile = StudentDemoSeed.makeOnboardingProfile(studentID: StudentDemoSeed.studentID)
-  let values = ProfileMenuValues.make(profile: profile, locale: Locale(identifier: "en"))
+  let values = ProfileMenuValues.make(profile: profile, locale: studentTestLocale)
   #expect(values.about == "178 cm · 83.00 kg")
-  #expect(values.health == "1 injury")
-  #expect(values.note == "Added")
+  #expect(values.health == studentCopy("1部伤病", traditional: "1部傷病", english: "1 injury"))
+  #expect(values.note == studentCopy("已填写", traditional: "已填寫", english: "Added"))
   let empty = OnboardingProfile(userId: UUID(), createdAt: Date(), updatedAt: Date())
-  let blank = ProfileMenuValues.make(profile: empty, locale: Locale(identifier: "en"))
+  let blank = ProfileMenuValues.make(profile: empty, locale: studentTestLocale)
   #expect(blank.about == "—")
-  #expect(blank.health == "No injuries")
+  #expect(blank.health == studentCopy("无伤病", traditional: "無傷病", english: "No injuries"))
   #expect(blank.note == "—")
   let partial = OnboardingProfile(
     userId: UUID(), heightCm: 170, injuryAreas: [.other], createdAt: Date(), updatedAt: Date())
-  let other = ProfileMenuValues.make(profile: partial, locale: Locale(identifier: "zh-Hans"))
+  let other = ProfileMenuValues.make(profile: partial, locale: studentTestLocale)
   #expect(other.about == "170 cm")
-  #expect(other.health == "其他伤病")
+  #expect(other.health == studentCopy("其他伤病", traditional: "其他傷病", english: "Other injury"))
 }

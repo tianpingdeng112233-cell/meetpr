@@ -194,9 +194,15 @@ private func activeStudent() -> CoachStudentSummary {
 
   let benchBases = viewModel.weightEntryBases(for: bench)
   #expect(benchBases.contains { $0.label.hasPrefix("1RM·") && $0.amount == 120 })
+  let prefix: String
+  switch Bundle.module.preferredLocalizations.first {
+  case "en": prefix = "Main Lift · "
+  case "zh-Hant": prefix = "主項·"
+  default: prefix = "主项·"
+  }
   #expect(
     benchBases.contains {
-      $0.label == CoachPlanningStrings.mainLiftBase("Competition Bench Press")
+      $0.label == prefix + planningFixtureMainLiftNames[0]
         && $0.amount == 140
     })
 

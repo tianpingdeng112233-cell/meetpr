@@ -49,7 +49,7 @@ struct InviteCodeEntryTests {
     let button = try view.inspect().find(ViewType.Button.self)
     #expect(
       try button.labelView().find(ViewType.Text.self).string()
-        == String(localized: "student.inviteCode.paste", bundle: .module)
+        == String(localized: .studentInviteCodePaste)
     )
     try button.tap()
     #expect(didPaste)

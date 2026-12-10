@@ -45,7 +45,11 @@ func allDayProjectionKeepsExplicitWeightAndEffort(mode: PlanLoadMode) throws {
     tree: tree, catalog: [fixture.catalogExercise], weekIndex: 1)
   let day = try #require(plan.days.first)
   let rows = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
-  let text = AllDayExerciseSummary.build(rows: rows, locale: Locale(identifier: "zh-Hans"))
+  let text = AllDayExerciseSummary.build(rows: rows, locale: studentTestLocale)
   #expect(text.segments.map(\.effort) == ["RPE 7"])
-  #expect(text.segments.map(\.load) == [mode == .bodyweight ? "自重+10" : "100"])
+  #expect(
+    text.segments.map(\.load) == [
+      mode == .bodyweight
+        ? studentCopy("自重+10", traditional: "自重+10", english: "Bodyweight+10") : "100"
+    ])
 }

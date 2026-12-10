@@ -19,13 +19,19 @@ import Testing
   await plans.waitUntilCompleteStarted()
   #expect(viewModel.completionPhase == .celebration)
   #expect(viewModel.isCompletionSending)
-  #expect(try receiptText(viewModel) == "正在发送给教练…")
+  #expect(
+    try receiptText(viewModel)
+      == studentCopy("正在发送给教练…", traditional: "正在傳送給教練…", english: "Sending to your coach…"))
 
   await plans.releaseComplete()
   #expect(await completion.value)
   #expect(viewModel.completionPhase == .celebration)
   #expect(!viewModel.isCompletionSending)
-  #expect(try receiptText(viewModel) == "教练已收到你的训练日志")
+  #expect(
+    try receiptText(viewModel)
+      == studentCopy(
+        "教练已收到你的训练日志", traditional: "教練已收到你的訓練日誌", english: "Your coach received your training log")
+  )
   #expect(viewModel.completionRevision == 1)
 }
 
@@ -66,17 +72,14 @@ func completionDoesNotReopenDismissedReward(failing: Bool) async throws {
 }
 
 @MainActor
-@Test func completionSendingReceiptIsLocalizedInBothLanguages() throws {
+@Test func completionSendingReceiptUsesTheInterfaceLanguage() throws {
   let day = try #require(StudentPlanSequence.cursorDay(in: StudentDemoSeed.makePlanView()))
-  for (locale, expected) in [
-    ("zh-Hans", "正在发送给教练…"), ("en", "Sending to your coach…"),
-  ] {
-    let presentation = WorkoutCompletionPresentation(
-      day: day, drafts: [], references: [:], weekCode: "W1D1", coachName: "Coach",
-      isSendingToCoach: true, locale: Locale(identifier: locale)
-    )
-    #expect(presentation.coachReceiptText == expected)
-  }
+  let presentation = WorkoutCompletionPresentation(
+    day: day, drafts: [], references: [:], weekCode: "W1D1", coachName: "Coach",
+    isSendingToCoach: true, locale: studentTestLocale)
+  #expect(
+    presentation.coachReceiptText
+      == studentCopy("正在发送给教练…", traditional: "正在傳送給教練…", english: "Sending to your coach…"))
 }
 
 @MainActor

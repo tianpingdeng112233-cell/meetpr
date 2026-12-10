@@ -18,7 +18,10 @@ import ViewInspector
     text: body, attachmentID: nil, imageURL: nil, imageExpiresIn: nil,
     exerciseRef: reference, clientID: "note", createdAt: .now)
   let card = try ExerciseNoteCard(message: message).inspect()
-  #expect(try card.find(text: "11/10 · 暂停卧推 · 学员留言").string() == "11/10 · 暂停卧推 · 学员留言")
+  _ = try card.find(
+    text: studentCopy(
+      "11/10 · 暂停卧推 · 学员留言", traditional: "11/10 · 暂停卧推 · 學員留言",
+      english: "11/10 · 暂停卧推 · Student message"))
   #expect(try card.find(text: "第二组感觉很重").string() == "第二组感觉很重")
 }
 

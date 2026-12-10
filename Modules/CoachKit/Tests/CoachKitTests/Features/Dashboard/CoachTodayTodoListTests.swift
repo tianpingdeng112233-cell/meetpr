@@ -37,7 +37,7 @@ struct CoachTodayTodoListTests {
       ],
       applications: [
         application(name: "新申请 A", submittedAt: now.addingTimeInterval(-900)),
-        application(name: "新申请 B", submittedAt: now.addingTimeInterval(-3_600)),
+        application(name: "新申请 B", submittedAt: now.addingTimeInterval(-7_200)),
       ],
       now: now
     )
@@ -52,7 +52,9 @@ struct CoachTodayTodoListTests {
         ]
     )
     #expect(items[0].title == CoachTodayStrings.pendingVideosTitle(2))
-    #expect(items[0].subtitle == CoachTodayStrings.earliestVideoSubtitle("2 小时前"))
+    let language = Bundle.module.preferredLocalizations.first
+    let expected = relativeTimeCopy(language)
+    #expect(items[0].subtitle == expected.video)
     #expect(items[1].title == CoachTodayStrings.unreadMessagesTitle(3))
     #expect(items[1].subtitle == "李嘉宁 · 王晨曦")
     #expect(
@@ -61,10 +63,11 @@ struct CoachTodayTodoListTests {
     )
     #expect(items[2].destination == .studentChat(attentionStudentID))
     #expect(items[3].title == CoachTodayStrings.multipleApplicationsTitle(2))
-    #expect(
-      items[3].subtitle
-        == CoachTodayStrings.earliestApplicationSubtitle("已等待 1 小时")
-    )
+    #expect(items[3].subtitle == expected.application)
+    let oneHour = CoachOnboardingDisplay.waitingText(
+      since: now.addingTimeInterval(-3600), now: now,
+      locale: Locale(identifier: language ?? "zh-Hans"))
+    #expect(oneHour == expected.oneHour)
   }
 
   @Test("returns no rows when every source is empty or non-actionable")
@@ -120,5 +123,24 @@ struct CoachTodayTodoListTests {
       expiredAt: submittedAt.addingTimeInterval(86_400),
       onboarding: CoachBindRequestOnboardingSummary(completed: false)
     )
+  }
+}
+
+private struct RelativeTimeCopy {
+  let video: String
+  let application: String
+  let oneHour: String
+}
+
+private func relativeTimeCopy(_ language: String?) -> RelativeTimeCopy {
+  switch language {
+  case "en":
+    .init(
+      video: "Earliest clip 2 hours ago", application: "Earliest: Waiting 2 hours",
+      oneHour: "Waiting 1 hour")
+  case "zh-Hant":
+    .init(video: "最早一段 2 小時前", application: "最早已等待 2 小時", oneHour: "已等待 1 小時")
+  default:
+    .init(video: "最早一段 2 小时前", application: "最早已等待 2 小时", oneHour: "已等待 1 小时")
   }
 }

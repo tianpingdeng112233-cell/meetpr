@@ -7,7 +7,11 @@ import Testing
 @Test func futureDayUnlockCopyUsesPreviousTrainingDayName() throws {
   let previous = try #require(StudentDemoSeed.makePlanView().days.first { $0.dayOfWeek == 3 })
 
-  #expect(TrainingSequenceText.unlockMessage(after: previous) == "练完 W1 · 硬拉日 后自动轮到这一节。")
+  #expect(
+    TrainingSequenceText.unlockMessage(after: previous)
+      == studentCopy(
+        "练完 W1 · 硬拉日 后自动轮到这一节。", traditional: "練完 W1 · 硬舉日 後自動輪到這一節。",
+        english: "This session unlocks after W1 · Deadlift day is completed."))
 }
 
 @Suite struct TrainingTabRedesignTests {
