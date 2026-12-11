@@ -3,13 +3,12 @@ import DesignSystem
 import SwiftUI
 
 enum ProfileMenuDestination: CaseIterable, Hashable, Sendable {
-  case about, health, meet, note, settings
+  case about, health, note, settings
 
   var title: String {
     switch self {
     case .about: StudentStrings.localized(.profileAbout)
     case .health: StudentStrings.localized(.profileHealth)
-    case .meet: StudentStrings.localized(.meetTitle)
     case .note: StudentStrings.localized(.profileNote)
     case .settings: StudentStrings.localized(.profileSettings)
     }
@@ -19,7 +18,6 @@ enum ProfileMenuDestination: CaseIterable, Hashable, Sendable {
     switch self {
     case .about: "person"
     case .health: "heart"
-    case .meet: "flag"
     case .note: "pencil"
     case .settings: "slider.horizontal.3"
     }
@@ -27,7 +25,6 @@ enum ProfileMenuDestination: CaseIterable, Hashable, Sendable {
 
   var editor: ProfileCardKind? {
     switch self {
-    case .meet: .competition
     case .note: .note
     default: nil
     }
@@ -37,7 +34,6 @@ enum ProfileMenuDestination: CaseIterable, Hashable, Sendable {
     switch self {
     case .about: values?.about
     case .health: values?.health
-    case .meet: values?.meet
     case .note: values?.note
     case .settings: nil
     }

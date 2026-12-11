@@ -28,6 +28,7 @@ struct MeetPRApp: App {
   #endif
   @State private var session: Session
   init() {
+    MeetResultFirstLaunch.record()
     let draftStore = DraftStore.shared
     self.draftStore = draftStore
     let restTimerActivityController = RestTimerLiveActivityController.shared
@@ -203,6 +204,7 @@ struct MeetPRApp: App {
           seedPoints: studentState.e1rmPoints,
           seedPRs: studentState.prEvents
         ),
+        studentVideoUploads: .demo(),
         restTimerActivityController: RestTimerLiveActivityController.shared,
         // Demo student: accepted bond + completed profile → the BindGate
         // falls straight through to the 5 tabs; no wizard, no enter-code

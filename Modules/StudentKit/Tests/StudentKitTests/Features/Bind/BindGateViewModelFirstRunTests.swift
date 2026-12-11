@@ -104,14 +104,32 @@ func firstRunMissingOrNullDoesNotOpenWelcome(explicitNull: Bool) async throws {
 }
 
 @Test(arguments: [
-  ("王教练", "zh-Hans", "你现在是王教练的学员了"),
-  ("王磊", "zh-Hans", "你现在是王磊教练的学员了"),
-  ("", "zh-Hans", "你现在是教练的学员了"),
-  ("Alex", "en", "You're now training with Alex"),
-  ("  ", "en", "You're now training with your coach"),
+  (
+    "王教练",
+    studentCopy("你现在是王教练的学员了", traditional: "你現在是王教练的學員了", english: "You're now training with 王教练")
+  ),
+  (
+    "王磊",
+    studentCopy("你现在是王磊教练的学员了", traditional: "你現在是王磊教練的學員了", english: "You're now training with 王磊")
+  ),
+  (
+    "",
+    studentCopy(
+      "你现在是教练的学员了", traditional: "你現在是教練的學員了", english: "You're now training with your coach")
+  ),
+  (
+    "Alex",
+    studentCopy(
+      "你现在是Alex教练的学员了", traditional: "你現在是Alex教練的學員了", english: "You're now training with Alex")
+  ),
+  (
+    "  ",
+    studentCopy(
+      "你现在是教练的学员了", traditional: "你現在是教練的學員了", english: "You're now training with your coach")
+  ),
 ])
-func firstRunWelcomeTitleUsesSpecifiedNameRule(name: String, language: String, expected: String) {
-  #expect(BindWelcomePresentation.title(name, locale: Locale(identifier: language)) == expected)
+func firstRunWelcomeTitleUsesSpecifiedNameRule(name: String, expected: String) {
+  #expect(BindWelcomePresentation.title(name, locale: studentTestLocale) == expected)
 }
 
 @MainActor

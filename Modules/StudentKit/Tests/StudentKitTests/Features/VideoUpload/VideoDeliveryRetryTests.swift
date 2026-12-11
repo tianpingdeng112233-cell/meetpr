@@ -126,3 +126,132 @@ import Testing
   #expect(await harness.service.calls.filter { $0.hasPrefix("initiate:") }.count == 1)
   #expect(await harness.service.partAttempts == [1: 1, 2: 1, 3: 2, 4: 1, 5: 1])
 }
+
+@Test(arguments: [Int64(0), 80])
+@MainActor func retryDeliversVideoAfterInterruptedExport(previousSize: Int64) async throws {
+  let harness = VideoUploadHarness(exporter: MockVideoExporter(exportedBytes: 150))
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  let record = VideoAttachment(
+    id: UUID(), setLogID: UUID(), studentID: UUID(), status: .failed,
+    contentType: "video/mp4", durationSeconds: 30, sizeBytes: previousSize, recordedAt: Date())
+  let source = await harness.manager.sourceFileURL(recordID: record.id, pathExtension: "mov")
+  try FileManager.default.copyItem(at: harness.sourceURL, to: source)
+  // The writer created its destination before the interrupted export committed its byte count.
+  try Data([0]).write(to: await harness.manager.fileURL(for: record))
+  try await harness.repository.save(record)
+  let videos = VideoAttachmentViewModel(manager: harness.manager)
+  await videos.start(studentID: record.studentID)
+
+  await videos.retry(setLogID: record.setLogID)
+
+  let result = try await waitForStatus(
+    harness.repository, id: record.id, oneOf: [.uploaded, .failed])
+  #expect(await harness.service.calls.filter { $0.hasPrefix("initiate:") }.count == 1)
+  #expect(result.status == .uploaded)
+  #expect(result.sizeBytes == 150)
+  #expect(result.setLogID == record.setLogID)
+}
+
+@Test func coldRecoveryReexportsWithoutReusingPriorParts() async throws {
+  let harness = VideoUploadHarness()
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  let record = try makeRestoredRecord(id: UUID(), remoteID: UUID(), fileName: "partial.mp4")
+  let source = await harness.manager.sourceFileURL(recordID: record.id, pathExtension: "mov")
+  try FileManager.default.copyItem(at: harness.sourceURL, to: source)
+  try Data([0]).write(to: harness.filesDirectory.appending(path: "partial.mp4"))
+  try await harness.repository.save(record)
+
+  await harness.manager.recoverInterruptedUploads(studentID: record.studentID)
+
+  let result = try await waitForStatus(
+    harness.repository, id: record.id, oneOf: [.uploaded, .failed])
+  #expect(result.status == .uploaded)
+  #expect(result.remoteAttachmentID != record.remoteAttachmentID)
+  #expect(await harness.service.abortCount == 1)
+}
+
+@Test func backgroundWakeCompletesConfirmedPartsEvenIfLocalExportIsTruncated() async throws {
+  let harness = VideoUploadHarness()
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  var record = try makeRestoredRecord(id: UUID(), remoteID: UUID(), fileName: "truncated.mp4")
+  record.uploadedParts = (1...3).map { VideoUploadedPart(partNumber: $0, etag: "etag-\($0)") }
+  try Data([0]).write(to: harness.filesDirectory.appending(path: "truncated.mp4"))
+  try await harness.repository.save(record)
+
+  await harness.manager.continueDuringBackgroundWake(recordID: record.id)
+
+  #expect(try await harness.repository.fetch(id: record.id)?.status == .uploaded)
+  #expect(await harness.service.abortCount == 0)
+}
+
+@Test func retryKeepsCommittedExportWhenOnlyTheLowRenditionIsMissing() async throws {
+  let harness = VideoUploadHarness(exporter: MockVideoExporter(exportedBytes: 150))
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  var record = VideoAttachment(
+    id: UUID(), setLogID: UUID(), studentID: UUID(), status: .failed,
+    contentType: "video/mp4", durationSeconds: 30, sizeBytes: 40, recordedAt: Date())
+  record.transfer.usesLowRendition = true
+  // The committed normal export survives; the low copy it produced was lost.
+  try Data(repeating: 1, count: 120).write(to: await harness.manager.fileURL(for: record))
+  try await harness.repository.save(record)
+
+  #expect(await !harness.manager.needsReplacement(attachmentID: record.id))
+}
+
+@Test func sourcelessRestartReexportsAnUncommittedExport() async throws {
+  let harness = VideoUploadHarness(exporter: MockVideoExporter(exportedBytes: 150))
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  // An older build left a stale byte count beside a truncated MP4.
+  let record = VideoAttachment(
+    id: UUID(), setLogID: UUID(), studentID: UUID(), status: .pending,
+    contentType: "video/mp4", durationSeconds: 30, sizeBytes: 80, recordedAt: Date())
+  let source = await harness.manager.sourceFileURL(recordID: record.id, pathExtension: "mov")
+  try FileManager.default.copyItem(at: harness.sourceURL, to: source)
+  try Data([0]).write(to: await harness.manager.fileURL(for: record))
+  try await harness.repository.save(record)
+
+  // Timer, network-wake and invalid-session restarts pass no source.
+  await harness.manager.startUploadTask(recordID: record.id, sourceURL: nil)
+
+  let result = try await waitForStatus(
+    harness.repository, id: record.id, oneOf: [.uploaded, .failed])
+  #expect(result.status == .uploaded)
+  #expect(result.sizeBytes == 150)
+}
+
+@Test func backgroundWakeOpensNoSessionForAnUncommittedExport() async throws {
+  let harness = VideoUploadHarness()
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  var record = try makeRestoredRecord(id: UUID(), remoteID: UUID(), fileName: "partial.mp4")
+  record.remoteAttachmentID = nil
+  record.uploadPartCount = 0
+  record.uploadPartTargets = []
+  record.uploadedParts = []
+  try Data([0]).write(to: harness.filesDirectory.appending(path: "partial.mp4"))
+  try await harness.repository.save(record)
+
+  await harness.manager.continueDuringBackgroundWake(recordID: record.id)
+
+  #expect(await harness.service.calls.filter { $0.hasPrefix("initiate:") }.isEmpty)
+  #expect(try await harness.repository.fetch(id: record.id)?.status != .uploaded)
+}
+
+@Test func manualRetryCompletesConfirmedPartsWithoutReexport() async throws {
+  let harness = VideoUploadHarness()
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  var record = try makeRestoredRecord(id: UUID(), remoteID: UUID(), fileName: "truncated.mp4")
+  record.status = .failed
+  record.uploadedParts = (1...3).map { VideoUploadedPart(partNumber: $0, etag: "etag-\($0)") }
+  let source = await harness.manager.sourceFileURL(recordID: record.id, pathExtension: "mov")
+  try FileManager.default.copyItem(at: harness.sourceURL, to: source)
+  try Data([0]).write(to: harness.filesDirectory.appending(path: "truncated.mp4"))
+  try await harness.repository.save(record)
+
+  await harness.manager.retry(attachmentID: record.id)
+
+  let result = try await waitForStatus(
+    harness.repository, id: record.id, oneOf: [.uploaded, .failed])
+  #expect(result.status == .uploaded)
+  #expect(await harness.service.abortCount == 0)
+  #expect(await harness.service.calls.filter { $0.hasPrefix("initiate:") }.isEmpty)
+}

@@ -18,6 +18,7 @@ public final class MyProfileViewModel {
 
   public private(set) var state: State = .idle
   public private(set) var isFailed = false
+  private(set) var isSaving = false
   public private(set) var saveError: String?
 
   private let repo: any OnboardingRepository
@@ -88,6 +89,9 @@ public final class MyProfileViewModel {
   }
 
   private func saveChanges(archivePatch: OnboardingPatch?, todaysWeight: Decimal?) async -> Bool {
+    guard !isSaving else { return false }
+    isSaving = true
+    defer { isSaving = false }
     saveError = nil
     do {
       if let archivePatch { _ = try await repo.upsert(archivePatch) }

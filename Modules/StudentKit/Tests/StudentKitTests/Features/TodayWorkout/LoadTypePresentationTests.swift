@@ -71,5 +71,6 @@ import ViewInspector
   }
   let captions = try card.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
   #expect(captions.contains("LB"))
-  #expect(captions.contains("额外负重 lb"))
+  #expect(
+    captions.contains(studentCopy("额外负重 lb", traditional: "額外負重 lb", english: "Extra weight lb")))
 }

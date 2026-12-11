@@ -25,10 +25,12 @@ extension AVFoundationVideoExporter {
     )
     let audioProperties: AudioTrackExportProperties?
     if let audioTrack {
-      audioProperties = AudioTrackExportProperties(
-        codecFourCCs: try await Self.codecFourCCs(for: audioTrack),
-        estimatedDataRate: Double(try await audioTrack.load(.estimatedDataRate))
-      )
+      do {
+        audioProperties = AudioTrackExportProperties(
+          codecFourCCs: try await audioFormats(audioTrack).map(CMFormatDescriptionGetMediaSubType),
+          estimatedDataRate: Double(try await audioTrack.load(.estimatedDataRate))
+        )
+      } catch { throw VideoExportFailure(step: .audioFormat, cause: error) }
     } else {
       audioProperties = nil
     }
@@ -40,7 +42,10 @@ extension AVFoundationVideoExporter {
         return .transcode
       }
       if let audioTrack, let audioProperties {
-        let formats = try await audioTrack.load(.formatDescriptions)
+        let formats: [CMFormatDescription]
+        do { formats = try await audioFormats(audioTrack) } catch {
+          throw VideoExportFailure(step: .audioFormat, cause: error)
+        }
         guard let format = formats.first,
           let description = CMAudioFormatDescriptionGetStreamBasicDescription(format),
           description.pointee.mChannelsPerFrame == 1,

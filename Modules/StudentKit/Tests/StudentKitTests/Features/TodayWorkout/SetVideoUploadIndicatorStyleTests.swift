@@ -38,7 +38,13 @@ import Testing
 }
 
 @Test func setVideoUploadIndicatorAccessibilityLabelsAreDistinct() {
-  #expect(SetVideoUploadIndicatorStyle.unattached.accessibilityLabel == "未附视频")
-  #expect(SetVideoUploadIndicatorStyle.attached.accessibilityLabel == "已附视频")
-  #expect(SetVideoUploadIndicatorStyle.failed.accessibilityLabel == "没传上")
+  #expect(
+    SetVideoUploadIndicatorStyle.unattached.accessibilityLabel
+      == studentCopy("未附视频", traditional: "未附影片", english: "No video attached"))
+  #expect(
+    SetVideoUploadIndicatorStyle.attached.accessibilityLabel
+      == studentCopy("已附视频", traditional: "已附影片", english: "Video attached"))
+  #expect(
+    SetVideoUploadIndicatorStyle.failed.accessibilityLabel
+      == studentCopy("没传上", traditional: "沒傳上", english: "Not uploaded"))
 }

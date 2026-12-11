@@ -53,7 +53,7 @@ extension VideoUploadManager {
           generation: generation
         )
       } catch {
-        failure = .unknown
+        failure = UploadFailureClassification.isDiskFull(error) ? .diskFull : .unknown
       }
     case .failure(let cause): failure = cause
     }
@@ -95,6 +95,7 @@ extension VideoUploadManager {
     _ storedRecord: VideoAttachment,
     initialGeneration: Int
   ) async {
+    let foregroundAtStart = lastForegroundResume?.token
     let recordID = storedRecord.id
     var record = storedRecord
     var wakeGeneration: Int?
@@ -141,7 +142,7 @@ extension VideoUploadManager {
       await handleUploadFailure(
         recordID: recordID,
         error: error,
-        generation: wakeGeneration
+        generation: wakeGeneration, foregroundAtStart: foregroundAtStart
       )
     }
   }
@@ -216,6 +217,8 @@ extension VideoUploadManager {
         received: record.uploadPartTargets.count
       )
     }
+    // Never open a remote session for bytes an interrupted export left behind.
+    guard hasTransferFile(record) else { throw VideoUploadError.localFileMissing }
 
     record.status = .uploading
     try requireLiveWakeContext(recordID: record.id, generation: generation)
@@ -268,6 +271,7 @@ extension VideoUploadManager {
       }
       return completedGeneration
     case .scheduleParts(let partNumbers):
+      guard hasTransferFile(record) else { throw VideoUploadError.localFileMissing }
       try await scheduleBackgroundParts(
         partNumbers,
         record: record,

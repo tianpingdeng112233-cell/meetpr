@@ -24,9 +24,11 @@ import Testing
   )
 
   #expect(presentation.sbdTotalKg == 520)
-  #expect(presentation.injuryChips == ["肩部伤病"])
-  #expect(presentation.restTimer == "自动 (按 RPE)")
-  #expect(presentation.competitionDate == profile.competitionDate)
+  #expect(presentation.injuryChips.count == 1)
+  expectShoulderInjury(presentation.injuryChips.first)
+  #expect(
+    presentation.restTimer
+      == studentCopy("自动 (按 RPE)", traditional: "自動 (按 RPE)", english: "Automatic (by RPE)"))
 }
 
 @Test func profileV3PresentationKeepsCustomTimerWithoutReadiness() {
@@ -38,5 +40,9 @@ import Testing
     restTimer: .custom(lowSeconds: 120, midSeconds: 180, highSeconds: 240)
   )
 
-  #expect(presentation.restTimer == "手动设置 2:00/3:00/4:00")
+  #expect(
+    presentation.restTimer
+      == studentCopy(
+        "手动设置 2:00/3:00/4:00", traditional: "手動設定 2:00/3:00/4:00",
+        english: "Set manually 2:00/3:00/4:00"))
 }

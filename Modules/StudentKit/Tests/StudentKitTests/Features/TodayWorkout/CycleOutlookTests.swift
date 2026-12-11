@@ -43,7 +43,7 @@ struct CycleOutlookTests {
       let cells = CycleOutlook.row(
         weeks: lift.input.weeks, e1RM: lift.input.e1rmKg,
         oneRM: lift.input.oneRmKg, currentWeekIndex: fixture.currentWeekIndex,
-        locale: Locale(identifier: "zh-Hans"))
+        locale: studentTestLocale)
       #expect(cells.count == lift.expected.count)
       for (cell, expected) in zip(cells, lift.expected) {
         #expect(cell.state.rawValue == expected.state)
@@ -51,7 +51,13 @@ struct CycleOutlookTests {
         #expect(cell.done == (expected.done ?? false))
         #expect(cell.short == (expected.short ?? false))
         #expect(cell.skipped == (expected.skipped ?? false))
-        if let main = expected.main { #expect(cell.main == main) }
+        if let main = expected.main {
+          let label =
+            main.hasPrefix("约")
+            ? studentCopy("约", traditional: "約", english: "≈") + main.dropFirst()
+            : (main == "没做" ? studentCopy("没做", traditional: "沒做", english: "Skipped") : main)
+          #expect(cell.main == label)
+        }
         if let sub = expected.sub { #expect(cell.sub == sub) }
         if let ratio = expected.ratio { #expect(abs(cell.ratio - ratio) <= 0.01) }
         #expect(cell.isTop == (expected.isTop ?? false))

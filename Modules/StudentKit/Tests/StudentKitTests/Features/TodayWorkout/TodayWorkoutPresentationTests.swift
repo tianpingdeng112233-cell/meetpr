@@ -51,8 +51,16 @@ import Testing
     #expect(presentation.progress.currentSetNumber == 2)
     #expect(presentation.progress.currentSetTotal == 2)
     #expect(presentation.progress.currentExerciseNumber == 1)
-    #expect(presentation.progress.positionText == "第 2 / 2 组 · 动作 1 / 2")
-    #expect(presentation.progress.remainingText == "还有 2 个动作 · 2 组未记录")
+    #expect(
+      presentation.progress.positionText
+        == studentCopy(
+          "第 2 / 2 组 · 动作 1 / 2", traditional: "第 2 / 2 組 · 動作 1 / 2",
+          english: "Set 2 of 2 · exercise 1 / 2"))
+    #expect(
+      presentation.progress.remainingText
+        == studentCopy(
+          "还有 2 个动作 · 2 组未记录", traditional: "還有 2 個動作 · 2 組未記錄",
+          english: "Exercises remaining: 2 · Sets unlogged: 2"))
     #expect(presentation.currentRow?.stableIndex == 1)
     #expect(presentation.currentRow?.record.index == 2)
   }

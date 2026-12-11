@@ -6,12 +6,18 @@ import RepositoryContracts
 
 extension VideoUploadManager {
   func run(recordID: UUID, sourceURL: URL?, generation: Int) async {
+    let foregroundAtStart = lastForegroundResume?.token
     do {
       guard let stored = try await repository.fetch(id: recordID),
         stored.pendingDraftID == nil
       else { return }
       var record = try await persistUploadGeneration(generation, recordID: recordID)
+      // Timer, network-wake and session restarts pass no source; an
+      // uncommitted export must still be rebuilt from the retained original.
+      let sourceURL =
+        sourceURL ?? (hasTransferFile(record) ? nil : retainedSourceURL(recordID: recordID))
       if let sourceURL {
+        record = try await invalidatePriorExport(record, generation: generation)
         record = try await export(record, from: sourceURL)
       }
       record = try await prepareRendition(record, generation: generation)
@@ -28,7 +34,9 @@ extension VideoUploadManager {
       // The background-session event consumer persisted this ETag and owns
       // scheduling the next bounded batch during the current wake window.
     } catch {
-      await handleUploadFailure(recordID: recordID, error: error, generation: generation)
+      await handleUploadFailure(
+        recordID: recordID, error: error, generation: generation,
+        foregroundAtStart: foregroundAtStart)
     }
   }
 
@@ -39,24 +47,25 @@ extension VideoUploadManager {
     do {
       try FileManager.default.createDirectory(at: filesDirectory, withIntermediateDirectories: true)
     } catch {
-      exportDiagnostics.report(
-        .export, error: VideoExportFailure(step: .directory, cause: error))
-      throw VideoExportFailure(step: .directory, cause: error).uploadError
+      throw metadataFailure(.directory, cause: error)
     }
     let destination = fileURL(for: record)
     let duration: Double
     do {
       duration = try await exporter.durationSeconds(of: sourceURL)
     } catch {
-      exportDiagnostics.report(
-        .export, error: VideoExportFailure(step: .duration, cause: error))
-      throw VideoExportFailure(step: .duration, cause: error).uploadError
+      throw metadataFailure(.duration, cause: error)
     }
     do {
       try await exporter.exportForUpload(from: sourceURL, to: destination)
     } catch {
       exportDiagnostics.report(.export, error: error)
       try? FileManager.default.removeItem(at: destination)
+      try Task.checkCancellation()
+      if UploadFailureClassification.isDiskFull(error) { throw error }
+      if error is CancellationError || VideoExportInterruption.matches(error) {
+        throw VideoExportInterruption()
+      }
       throw (error as? VideoExportFailure)?.uploadError ?? (error as? VideoUploadError)
         ?? VideoUploadError.exportFailed("Video export failed")
     }
@@ -67,24 +76,32 @@ extension VideoUploadManager {
       throw CancellationError()
     }
     var exported = record
+    exported.transfer.consecutiveExportInterruptions = nil
     exported.durationSeconds = duration
     do {
       exported.sizeBytes = try Self.fileSize(at: destination)
     } catch {
-      exportDiagnostics.report(
-        .export, error: VideoExportFailure(step: .outputSize, cause: error))
-      throw VideoExportFailure(step: .outputSize, cause: error).uploadError
+      throw metadataFailure(.outputSize, cause: error)
     }
     try await repository.save(exported)
     broadcast(.updated(exported, progress: nil))
     return exported
   }
 
+  private func metadataFailure(_ step: VideoExportStep, cause: any Error) -> any Error {
+    let failure = VideoExportFailure(step: step, cause: cause)
+    exportDiagnostics.report(.export, error: failure)
+    if Task.isCancelled { return CancellationError() }
+    if UploadFailureClassification.isDiskFull(cause) { return cause }
+    if cause is CancellationError || VideoExportInterruption.matches(cause) {
+      return VideoExportInterruption()
+    }
+    return failure.uploadError
+  }
+
   func upload(_ record: VideoAttachment, generation: Int) async throws -> Int? {
     let fileLocation = transferURL(for: record)
-    guard FileManager.default.fileExists(atPath: fileLocation.path) else {
-      throw VideoUploadError.localFileMissing
-    }
+    try requireUploadableFile(record, at: fileLocation)
 
     var uploading = record
     uploading.transfer.retryRequestAfter = nil
@@ -109,7 +126,7 @@ extension VideoUploadManager {
     let chunker = VideoFileChunker(partSizeBytes: partSize(for: uploading))
     let partCount = try chunker.partCount(totalBytes: uploading.sizeBytes)
     try requireCurrentUploadGeneration(generation, recordID: uploading.id)
-    _ = try chunker.writeParts(from: fileLocation, to: chunkDirectory(recordID: uploading.id))
+    try writeParts(chunker, fileLocation, chunkDirectory(recordID: uploading.id))
 
     if uploading.remoteAttachmentID == nil
       || uploading.uploadPartTargets.count != partCount
@@ -135,6 +152,14 @@ extension VideoUploadManager {
     )
     return try await complete(
       uploading, remoteID: remoteID, etags: etags, wakeGeneration: generation)
+  }
+
+  /// Only a committed export (or a session whose parts are all on the server) may upload.
+  private func requireUploadableFile(_ record: VideoAttachment, at location: URL) throws {
+    guard
+      Self.hasConfirmedAllParts(record)
+        || (record.sizeBytes > 0 && Self.existingFileSize(location) == record.sizeBytes)
+    else { throw VideoUploadError.localFileMissing }
   }
 
   func initiate(
@@ -306,7 +331,7 @@ extension VideoUploadManager {
     return map
   }
 
-  private static func fileSize(at url: URL) throws -> Int64 {
+  static func fileSize(at url: URL) throws -> Int64 {
     let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
     guard let size = attributes[.size] as? Int64, size > 0 else {
       throw VideoUploadError.emptyFile

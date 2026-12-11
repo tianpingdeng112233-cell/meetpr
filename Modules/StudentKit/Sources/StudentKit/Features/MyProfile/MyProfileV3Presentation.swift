@@ -10,8 +10,6 @@ struct MyProfileV3Presentation: Equatable, Sendable {
   let oneRepMaxima: [MyProfileOneRM]
   let injuryChips: [String]
   let restTimer: String
-  let competition: String
-  let competitionDate: String?
   let heightAndWeight: String
   let trainingBackground: String
 
@@ -34,8 +32,6 @@ struct MyProfileV3Presentation: Equatable, Sendable {
       ],
       injuryChips: injuryChips(profile),
       restTimer: restTimerText(restTimer),
-      competition: OnboardingSummaryFormatter.competition(profile),
-      competitionDate: profile.isCompeting == true ? profile.competitionDate : nil,
       heightAndWeight: heightAndWeight(profile),
       trainingBackground: OnboardingSummaryFormatter.background(profile)
     )

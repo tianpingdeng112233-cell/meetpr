@@ -5,8 +5,6 @@ import Testing
 
 @Suite("Training reminders")
 struct TrainingReminderTests {
-  private let chinese = Locale(identifier: "zh-Hans")
-  private let english = Locale(identifier: "en")
 
   @Test("Default settings are off with Monday Wednesday Friday at 20:00")
   func defaultSettings() {
@@ -27,7 +25,7 @@ struct TrainingReminderTests {
       minute: 5
     )
 
-    let requests = TrainingReminderSchedule.requests(for: settings, locale: chinese)
+    let requests = TrainingReminderSchedule.requests(for: settings, locale: studentTestLocale)
 
     #expect(
       requests.map(\.identifier) == [
@@ -35,8 +33,17 @@ struct TrainingReminderTests {
       ])
     #expect(requests.map(\.weekday) == [2, 4, 6])
     #expect(requests.allSatisfy { $0.hour == 20 && $0.minute == 5 })
-    #expect(requests.allSatisfy { $0.title == "训练日到了" })
-    #expect(requests.allSatisfy { $0.body == "该练了，今天的安排在等你" })
+    #expect(
+      requests.allSatisfy {
+        $0.title == studentCopy("训练日到了", traditional: "訓練日到了", english: "Training day is here")
+      })
+    #expect(
+      requests.allSatisfy {
+        $0.body
+          == studentCopy(
+            "该练了，今天的安排在等你", traditional: "該練了，今天的安排在等你",
+            english: "Time to train. Today's plan is waiting for you.")
+      })
   }
 
   @Test("A single Sunday uses Calendar weekday one")
@@ -49,15 +56,20 @@ struct TrainingReminderTests {
     )
 
     let request = try #require(
-      TrainingReminderSchedule.requests(for: settings, locale: english).first
+      TrainingReminderSchedule.requests(for: settings, locale: studentTestLocale).first
     )
 
     #expect(request.identifier == "training-reminder-1")
     #expect(request.weekday == 1)
     #expect(request.hour == 9)
     #expect(request.minute == 30)
-    #expect(request.title == "Training day is here")
-    #expect(request.body == "Time to train. Today's plan is waiting for you.")
+    #expect(
+      request.title == studentCopy("训练日到了", traditional: "訓練日到了", english: "Training day is here"))
+    #expect(
+      request.body
+        == studentCopy(
+          "该练了，今天的安排在等你", traditional: "該練了，今天的安排在等你",
+          english: "Time to train. Today's plan is waiting for you."))
   }
 
   @Test("An enabled reminder with no weekdays produces no requests")
@@ -131,7 +143,7 @@ struct TrainingReminderTests {
     #expect(snapshot.pendingIdentifiers == ["remote-push-1"])
   }
 
-  @Test("Summary is localized in Chinese and English")
+  @Test("Summary uses the interface language for weekdays and time")
   func localizedSummary() {
     let settings = TrainingReminderSettings(
       isEnabled: true,
@@ -140,12 +152,13 @@ struct TrainingReminderTests {
       minute: 5
     )
 
-    #expect(TrainingReminderCopy.summary(for: settings, locale: chinese) == "周一·三·五 08:05")
     #expect(
-      TrainingReminderCopy.summary(for: settings, locale: english) == "Mon · Wed · Fri 08:05"
-    )
+      TrainingReminderCopy.summary(for: settings, locale: studentTestLocale)
+        == studentCopy(
+          "周一·三·五 08:05", traditional: "週一·三·五 08:05", english: "Mon · Wed · Fri 08:05"))
     #expect(
-      TrainingReminderCopy.summary(for: .defaultValue, locale: chinese) == "关"
+      TrainingReminderCopy.summary(for: .defaultValue, locale: studentTestLocale)
+        == studentCopy("关", traditional: "關", english: "Off")
     )
   }
 

@@ -90,3 +90,24 @@ public actor BackendOnboardingRepository: OnboardingRepository, BodyWeightReposi
     )
   }
 }
+
+extension BackendOnboardingRepository: MeetResultRepository {
+  private var meetPath: String { "/students/me/meet-results" }
+
+  func meetResults() async throws -> MeetResultList {
+    try await api.get(path: meetPath, accessToken: session.accessToken())
+  }
+
+  func meetResult(id: UUID) async throws -> MeetResultDetail {
+    try await api.get(path: "\(meetPath)/\(id.uuidString)", accessToken: session.accessToken())
+  }
+
+  func saveMeet(_ request: MeetResultRequest, id: UUID?) async throws -> MeetResultDetail {
+    let token = try await session.accessToken()
+    if let id {
+      return try await api.put(
+        path: "\(meetPath)/\(id.uuidString)", body: request, accessToken: token)
+    }
+    return try await api.post(path: meetPath, body: request, accessToken: token)
+  }
+}

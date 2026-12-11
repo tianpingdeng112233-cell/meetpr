@@ -1,9 +1,12 @@
 import Foundation
 import Testing
 
+@testable import AppShell
+
 enum LocalizationCatalogTestSupport {
   static func simplifiedChineseSource(_ rendered: String, key: String) throws -> String {
-    guard rendered == key else { return rendered }
+    let expected = Bundle.module.localizedString(forKey: key, value: nil, table: nil)
+    try #require(rendered == expected)
     let catalog = loadCatalog()
     let strings = try #require(catalog["strings"] as? [String: Any])
     let entry = try #require(strings[key] as? [String: Any], "Missing catalog key: \(key)")

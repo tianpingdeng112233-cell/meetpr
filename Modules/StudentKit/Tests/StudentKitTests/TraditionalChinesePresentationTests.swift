@@ -29,7 +29,9 @@ import Testing
   #expect(StudentFormatting.weekday(date, locale: locale) == "週日")
   let settings = TrainingReminderSettings(
     isEnabled: true, weekdays: [.monday, .wednesday], hour: 20, minute: 0)
-  #expect(TrainingReminderCopy.summary(for: settings, locale: locale) == "週一·三 20:00")
+  #expect(
+    TrainingReminderCopy.summary(for: settings, locale: studentTestLocale)
+      == studentCopy("周一·三 20:00", traditional: "週一·三 20:00", english: "Mon · Wed 20:00"))
 }
 
 @MainActor

@@ -53,18 +53,6 @@ public enum OnboardingSummaryFormatter {
     return parts.joined(separator: " · ") + " (kg)"
   }
 
-  /// "备赛: 2026-07-25 · IPF 83kg" / "暂不备赛"
-  public static func competition(_ profile: OnboardingProfile) -> String {
-    guard profile.isCompeting == true, let date = profile.competitionDate else {
-      return placeholder
-    }
-    var parts = [date]
-    if let weightClass = profile.targetWeightClass, !weightClass.isEmpty {
-      parts.append(weightClass)
-    }
-    return joined(parts)
-  }
-
   public static func note(_ profile: OnboardingProfile) -> String {
     guard let note = profile.noteToCoach, !note.isEmpty else { return placeholder }
     let firstLine = note.components(separatedBy: .newlines).first ?? ""

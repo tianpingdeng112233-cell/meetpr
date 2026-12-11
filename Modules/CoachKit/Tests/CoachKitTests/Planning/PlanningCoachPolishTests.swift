@@ -121,10 +121,16 @@ private func profileFixture(
   // Default specs carry weight 0 → every exercise reports 未设重量.
   let issues = viewModel.planCompletionIssues()
   #expect(!issues.isEmpty)
-  #expect(
-    issues.allSatisfy {
-      $0 == CoachPlanningStrings.missingIntensity(day: "", exercise: "")
-    })
+  let suffix: String
+  switch Bundle.module.preferredLocalizations.first {
+  case "en": suffix = ": weight/intensity missing"
+  case "zh-Hant": suffix = ":未設重量/強度"
+  default: suffix = ":未设重量/强度"
+  }
+  let expected = zip([1, 3, 5], planningFixtureMainLiftNames).map { day, exercise in
+    "DAY \(day) · \(exercise)\(suffix)"
+  }
+  #expect(issues == expected)
 
   // Fill every exercise with a real weight → no issues.
   for exercise in viewModel.sortedDraftExercises {

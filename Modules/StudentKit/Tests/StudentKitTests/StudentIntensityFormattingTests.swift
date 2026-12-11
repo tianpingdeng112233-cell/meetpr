@@ -71,7 +71,10 @@ func legacyPrescriptionFormattingIsUnchanged(set: PrescribedSet, expected: Strin
   #expect(!row.heroShowsWeightUnit)
   #expect(row.heroSecondaryIntensityText == nil)
   #expect(row.draft.prescribed.rpe == nil)
-  #expect(presentation.exercises.first?.prescriptionSummary == "72.5% × 5 · 1 组")
+  #expect(
+    presentation.exercises.first?.prescriptionSummary
+      == studentCopy(
+        "72.5% × 5 · 1 组", traditional: "72.5% × 5 · 1 組", english: "72.5% × 5 · 1 set"))
 }
 
 @MainActor
@@ -102,12 +105,15 @@ func legacyPrescriptionFormattingIsUnchanged(set: PrescribedSet, expected: Strin
   #expect(row.record.prescriptionDisplay?.rpeText == "—")
   #expect(
     presentation.exercises.first?.cardSubtitle
-      == "% 处方 · 按你登记的 1RM 200 kg 换算"
+      == studentCopy(
+        "% 处方 · 按你登记的 1RM 200 kg 换算", traditional: "% 處方 · 按你登記的 1RM 200 kg 換算",
+        english: "% prescription · Calculated from your registered 1RM of 200 kg")
   )
   #expect(
     presentation.exercises.first?.prescriptionSummary
-      == "≈ 120 kg · 60% · 1RM × 5 · 1 组"
-  )
+      == studentCopy(
+        "≈ 120 kg · 60% · 1RM × 5 · 1 组", traditional: "≈ 120 kg · 60% · 1RM × 5 · 1 組",
+        english: "≈ 120 kg · 60% · 1RM × 5 · 1 set"))
 }
 
 @MainActor
@@ -125,11 +131,19 @@ func legacyPrescriptionFormattingIsUnchanged(set: PrescribedSet, expected: Strin
   )
   let row = try #require(presentation.currentRow)
 
-  #expect(row.heroPrimaryText == "85% × 顶组")
+  #expect(
+    row.heroPrimaryText
+      == studentCopy("85% × 顶组", traditional: "85% × 頂組", english: "85% × top set"))
   #expect(!row.heroShowsWeightUnit)
-  #expect(row.heroSecondaryIntensityText == "先完成顶组")
-  #expect(row.record.prescriptionDisplay?.weightPrimary == "85% × 顶组")
-  #expect(row.record.prescriptionDisplay?.weightSecondary == "先完成顶组")
+  #expect(
+    row.heroSecondaryIntensityText
+      == studentCopy("先完成顶组", traditional: "先完成頂組", english: "Complete the top set first"))
+  #expect(
+    row.record.prescriptionDisplay?.weightPrimary
+      == studentCopy("85% × 顶组", traditional: "85% × 頂組", english: "85% × top set"))
+  #expect(
+    row.record.prescriptionDisplay?.weightSecondary
+      == studentCopy("先完成顶组", traditional: "先完成頂組", english: "Complete the top set first"))
   #expect(row.record.prescriptionDisplay?.rpeText == "—")
 }
 
@@ -176,7 +190,11 @@ func legacyPrescriptionFormattingIsUnchanged(set: PrescribedSet, expected: Strin
     started: true
   )
 
-  #expect(presentation.exercises.first?.cardSubtitle == "辅助项 · 教练以 % 设定，不换算")
+  #expect(
+    presentation.exercises.first?.cardSubtitle
+      == studentCopy(
+        "辅助项 · 教练以 % 设定，不换算", traditional: "輔助項 · 教練以 % 設定，不換算",
+        english: "Accessory · Coach prescribed a percentage; no conversion"))
   #expect(presentation.currentRow?.record.prescriptionDisplay?.weightPrimary == "60%")
 }
 
@@ -212,12 +230,16 @@ func legacyPrescriptionFormattingIsUnchanged(set: PrescribedSet, expected: Strin
   #expect(e1RM.currentRow?.record.prescriptionDisplay?.weightSecondary == "60% · e1RM")
   #expect(
     e1RM.exercises.first?.cardSubtitle
-      == "% 处方 · 按当前 e1RM 196 kg 换算"
+      == studentCopy(
+        "% 处方 · 按当前 e1RM 196 kg 换算", traditional: "% 處方 · 按當前 e1RM 196 kg 換算",
+        english: "% prescription · Calculated from current e1RM of 196 kg")
   )
   #expect(fallback.currentRow?.record.prescriptionDisplay?.weightSecondary == "60% · 1RM")
   #expect(
     fallback.exercises.first?.cardSubtitle
-      == "% 处方 · 按你登记的 1RM 200 kg 换算"
+      == studentCopy(
+        "% 处方 · 按你登记的 1RM 200 kg 换算", traditional: "% 處方 · 按你登記的 1RM 200 kg 換算",
+        english: "% prescription · Calculated from your registered 1RM of 200 kg")
   )
 }
 
@@ -231,9 +253,7 @@ func legacyPrescriptionFormattingIsUnchanged(set: PrescribedSet, expected: Strin
   let day = intensityDay(prescribed: [topSet, backoff])
   var drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
   let waitingOutcome = SetWeightSuggestionOutcome(
-    suggestion: nil,
-    unavailableReason: .topSetNotCompleted
-  )
+    suggestion: nil, unavailableReason: .topSetNotCompleted)
   let waiting = TodayWorkoutPresentation(
     day: day,
     drafts: drafts,
@@ -242,21 +262,26 @@ func legacyPrescriptionFormattingIsUnchanged(set: PrescribedSet, expected: Strin
     started: true
   )
 
-  #expect(waiting.exercises.first?.cardSubtitle == "顶组 @8 · 退让组按当日顶组换算")
-  #expect(waiting.exercises.first?.rows[0].record.prescriptionDisplay?.weightPrimary == "当日顶组")
-  #expect(waiting.exercises.first?.rows[0].record.prescriptionDisplay?.weightSecondary == "自选 · @8")
-  #expect(waiting.exercises.first?.rows[1].record.prescriptionDisplay?.weightPrimary == "85% × 顶组")
+  #expect(
+    waiting.exercises.first?.cardSubtitle
+      == studentCopy(
+        "顶组 @8 · 退让组按当日顶组换算", traditional: "頂組 @8 · 回退組按當日頂組換算",
+        english: "Top set @8 · Back-off sets use today's top set"))
+  #expect(
+    waiting.exercises.first?.rows[0].record.prescriptionDisplay?.weightPrimary
+      == studentCopy("当日顶组", traditional: "當日頂組", english: "Today's top set"))
+  #expect(
+    waiting.exercises.first?.rows[0].record.prescriptionDisplay?.weightSecondary
+      == studentCopy("自选 · @8", traditional: "自選 · @8", english: "Self-selected · @8"))
+  #expect(
+    waiting.exercises.first?.rows[1].record.prescriptionDisplay?.weightPrimary
+      == studentCopy("85% × 顶组", traditional: "85% × 頂組", english: "85% × top set"))
 
   drafts[0].actualWeight = 150
   drafts[0].actualReps = 1
   drafts[0].completed = true
-  let resolvedOutcome = SetWeightSuggestionOutcome(
-    suggestion: SetWeightSuggestion(
-      weightKg: 127.5,
-      basis: .percentage(.topSet(anchorKg: 150))
-    ),
-    unavailableReason: nil
-  )
+  let suggestion = SetWeightSuggestion(weightKg: 127.5, basis: .percentage(.topSet(anchorKg: 150)))
+  let resolvedOutcome = SetWeightSuggestionOutcome(suggestion: suggestion, unavailableReason: nil)
   let resolved = TodayWorkoutPresentation(
     day: day,
     drafts: drafts,
@@ -268,7 +293,8 @@ func legacyPrescriptionFormattingIsUnchanged(set: PrescribedSet, expected: Strin
   #expect(resolved.exercises.first?.rows[1].id == waiting.exercises.first?.rows[1].id)
   #expect(resolved.exercises.first?.rows[1].record.prescriptionDisplay?.weightPrimary == "≈ 127.5")
   #expect(
-    resolved.exercises.first?.rows[1].record.prescriptionDisplay?.weightSecondary == "85% · 顶组")
+    resolved.exercises.first?.rows[1].record.prescriptionDisplay?.weightSecondary
+      == studentCopy("85% · 顶组", traditional: "85% · 頂組", english: "85% · top set"))
 }
 
 // The web editor keys load_mode per row, so a real plan carries the top set
@@ -276,16 +302,7 @@ func legacyPrescriptionFormattingIsUnchanged(set: PrescribedSet, expected: Strin
 // subtitle must cross that row boundary the same way PctAnchorResolver does.
 @MainActor
 @Test func topSetMarkingAndSubtitleResolveAcrossRowsOfTheSameExercise() throws {
-  let exercise = Exercise(
-    id: UUID(),
-    name: "传统硬拉",
-    exerciseType: .mainLift,
-    mainLiftFamily: .deadlift,
-    isCompetitionLift: true,
-    muscleGroups: [.back],
-    equipment: [.barbell],
-    createdAt: Date()
-  )
+  let exercise = competitionDeadlift()
   let topSet = PrescribedSet(
     id: UUID(), setIndex: 0, intensity: .rpe(8), loadMode: .rpe, reps: 1)
   let backoff = PrescribedSet(
@@ -315,10 +332,20 @@ func legacyPrescriptionFormattingIsUnchanged(set: PrescribedSet, expected: Strin
 
   let topSetCard = try #require(presentation.exercises.first)
   let backoffCard = try #require(presentation.exercises.last)
-  #expect(topSetCard.rows[0].record.prescriptionDisplay?.weightPrimary == "当日顶组")
-  #expect(topSetCard.rows[0].record.prescriptionDisplay?.weightSecondary == "自选 · @8")
-  #expect(backoffCard.cardSubtitle == "顶组 @8 · 退让组按当日顶组换算")
-  #expect(backoffCard.rows[0].record.prescriptionDisplay?.weightPrimary == "85% × 顶组")
+  #expect(
+    topSetCard.rows[0].record.prescriptionDisplay?.weightPrimary
+      == studentCopy("当日顶组", traditional: "當日頂組", english: "Today's top set"))
+  #expect(
+    topSetCard.rows[0].record.prescriptionDisplay?.weightSecondary
+      == studentCopy("自选 · @8", traditional: "自選 · @8", english: "Self-selected · @8"))
+  #expect(
+    backoffCard.cardSubtitle
+      == studentCopy(
+        "顶组 @8 · 退让组按当日顶组换算", traditional: "頂組 @8 · 回退組按當日頂組換算",
+        english: "Top set @8 · Back-off sets use today's top set"))
+  #expect(
+    backoffCard.rows[0].record.prescriptionDisplay?.weightPrimary
+      == studentCopy("85% × 顶组", traditional: "85% × 頂組", english: "85% × top set"))
 }
 
 @MainActor
@@ -420,7 +447,9 @@ private func intensityDay(
     id: UUID(), setIndex: 1, weightKg: 170, intensity: .rpe(9), loadMode: .rpe, reps: 5)
   let presentation = intensityPresentation(prescribed: [first, second])
 
-  #expect(presentation.exercises.first?.prescriptionSummary == "2 组")
+  #expect(
+    presentation.exercises.first?.prescriptionSummary
+      == studentCopy("2 组", traditional: "2 組", english: "2 sets"))
 }
 
 // A legacy first set with a new-form set behind it must not hide the exercise
@@ -432,7 +461,9 @@ private func intensityDay(
     id: UUID(), setIndex: 1, weightKg: 170, intensity: .rpe(9), loadMode: .rpe, reps: 5)
   let presentation = intensityPresentation(prescribed: [legacy, newForm])
 
-  #expect(presentation.exercises.first?.prescriptionSummary == "2 组")
+  #expect(
+    presentation.exercises.first?.prescriptionSummary
+      == studentCopy("2 组", traditional: "2 組", english: "2 sets"))
 }
 
 @MainActor
@@ -443,5 +474,21 @@ private func intensityDay(
     id: UUID(), setIndex: 1, weightKg: 150, loadMode: .fixedWeight, reps: 5)
   let presentation = intensityPresentation(prescribed: [set, second])
 
-  #expect(presentation.exercises.first?.prescriptionSummary == "150kg × 5 · 2 组")
+  #expect(
+    presentation.exercises.first?.prescriptionSummary
+      == studentCopy(
+        "150kg × 5 · 2 组", traditional: "150kg × 5 · 2 組", english: "150kg × 5 · 2 sets"))
+}
+
+private func competitionDeadlift() -> Exercise {
+  Exercise(
+    id: UUID(),
+    name: "传统硬拉",
+    exerciseType: .mainLift,
+    mainLiftFamily: .deadlift,
+    isCompetitionLift: true,
+    muscleGroups: [.back],
+    equipment: [.barbell],
+    createdAt: Date()
+  )
 }

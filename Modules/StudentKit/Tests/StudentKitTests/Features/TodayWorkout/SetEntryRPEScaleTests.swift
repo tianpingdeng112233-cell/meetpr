@@ -11,8 +11,8 @@ import Testing
     #expect(SetEntryRPE.snap(8.2) == 8.0)
     #expect(SetEntryRPE.snap(8.3) == 8.5)
     #expect(SetEntryRPE.snap(8.5) == 8.5)
-    #expect(SetEntryRPE.snap(4.0) == 5.0)  // clamp low
-    #expect(SetEntryRPE.snap(11.0) == 10.0)  // clamp high
+    #expect(SetEntryRPE.snap(4.0) == 5.0)
+    #expect(SetEntryRPE.snap(11.0) == 10.0)
   }
 
   /// Strip geometry on a 393pt phone: the set-entry sheet leaves the tick strip
@@ -171,25 +171,33 @@ import Testing
 
   @Test func descriptionMapsEveryHalfStepToRIRCopy() {
     let expected = [
-      "还剩 4–6 次",
-      "还剩 4–6 次",
-      "还剩 4–6 次",
-      "还剩 3–4 次",
-      "还剩 3 次",
-      "还剩 2–3 次",
-      "还剩 2 次",
-      "还剩 1–2 次",
-      "还剩 1 次",
-      "做不了下一次，但能再加点重",
-      "做不动了",
+      studentCopy("还剩 4–6 次", traditional: "還剩 4–6 下", english: "4–6 reps left"),
+      studentCopy("还剩 4–6 次", traditional: "還剩 4–6 下", english: "4–6 reps left"),
+      studentCopy("还剩 4–6 次", traditional: "還剩 4–6 下", english: "4–6 reps left"),
+      studentCopy("还剩 3–4 次", traditional: "還剩 3–4 下", english: "3–4 reps left"),
+      studentCopy("还剩 3 次", traditional: "還剩 3 下", english: "3 reps left"),
+      studentCopy("还剩 2–3 次", traditional: "還剩 2–3 下", english: "2–3 reps left"),
+      studentCopy("还剩 2 次", traditional: "還剩 2 下", english: "2 reps left"),
+      studentCopy("还剩 1–2 次", traditional: "還剩 1–2 下", english: "1–2 reps left"),
+      studentCopy("还剩 1 次", traditional: "還剩 1 下", english: "1 rep left"),
+      studentCopy(
+        "做不了下一次，但能再加点重", traditional: "做不了下一下，但能再加點重",
+        english: "No more reps, but could add a little weight"),
+      studentCopy("做不动了", traditional: "做不動了", english: "Couldn't do another rep"),
     ]
     #expect(SetEntryRPE.descriptions == expected)
     for (index, copy) in expected.enumerated() {
       #expect(SetEntryRPE.description(5 + Double(index) * 0.5) == copy)
     }
-    #expect(SetEntryRPE.description(8.2) == "还剩 2 次")  // snaps before describing
-    #expect(SetEntryRPE.description(4.0) == "还剩 4–6 次")  // clamp low
-    #expect(SetEntryRPE.description(11.0) == "做不动了")  // clamp high
+    #expect(
+      SetEntryRPE.description(8.2)
+        == studentCopy("还剩 2 次", traditional: "還剩 2 下", english: "2 reps left"))
+    #expect(
+      SetEntryRPE.description(4.0)
+        == studentCopy("还剩 4–6 次", traditional: "還剩 4–6 下", english: "4–6 reps left"))
+    #expect(
+      SetEntryRPE.description(11.0)
+        == studentCopy("做不动了", traditional: "做不動了", english: "Couldn't do another rep"))
   }
 
   @Test func tickHeightsAndLitRangeMatchV3Contract() {
@@ -203,8 +211,8 @@ import Testing
   @Test func rpeTextBridgeSnapsClampsAndRoundTrips() {
     #expect(SetEntryValue.rpeText(8.0) == "8")
     #expect(SetEntryValue.rpeText(8.5) == "8.5")
-    #expect(SetEntryValue.rpeText(11.0) == "10")  // clamp high
-    #expect(SetEntryValue.rpeText(4.0) == "5")  // clamp low
+    #expect(SetEntryValue.rpeText(11.0) == "10")
+    #expect(SetEntryValue.rpeText(4.0) == "5")
     // Round-trips back through the text parser the view saves from.
     #expect(SetEntryValue.rpe(from: SetEntryValue.rpeText(8.5)) == Decimal(string: "8.5"))
   }

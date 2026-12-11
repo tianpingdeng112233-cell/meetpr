@@ -30,16 +30,34 @@ import Testing
 
     #expect(presentation.completedSuccessfulSets == 2)
     #expect(presentation.totalPlannedSets == 3)
-    #expect(presentation.setCompletionLabel == "降重完成 1 组")
+    #expect(
+      presentation.setCompletionLabel
+        == studentCopy(
+          "降重完成 1 组", traditional: "降重完成 1 組", english: "Completed 1 set with reduced weight"))
     #expect(presentation.totalReps == 12)
     #expect(presentation.totalVolumeText == "1,755")
     #expect(presentation.mainRPEText == "8.3")
-    #expect(presentation.planComparisonText == "符合计划")
-    #expect(presentation.metaText == "12 次 · 主项 RPE 8.3 · 符合计划")
-    #expect(presentation.coachReceiptText == "李明已收到你的训练日志")
-    #expect(presentation.weekDayLabel == "本周第 4 练")
-    #expect(presentation.exercises[0].statusText == "2 组 · 1 失败")
-    #expect(presentation.exercises[1].statusText == "1 组 全部完成")
+    #expect(
+      presentation.planComparisonText
+        == studentCopy("符合计划", traditional: "符合課表", english: "On plan"))
+    #expect(
+      presentation.metaText
+        == studentCopy(
+          "12 次 · 主项 RPE 8.3 · 符合计划", traditional: "12 下 · 主項 RPE 8.3 · 符合課表",
+          english: "12 reps · Main-lift RPE 8.3 · On plan"))
+    #expect(
+      presentation.coachReceiptText
+        == studentCopy(
+          "李明已收到你的训练日志", traditional: "李明已收到你的訓練日誌", english: "李明 received your training log"))
+    #expect(
+      presentation.weekDayLabel
+        == studentCopy("本周第 4 练", traditional: "本週第 4 練", english: "Workout 4 this week"))
+    #expect(
+      presentation.exercises[0].statusText
+        == studentCopy("2 组 · 1 失败", traditional: "2 組 · 1 失敗", english: "Sets: 2 · Failed: 1"))
+    #expect(
+      presentation.exercises[1].statusText
+        == studentCopy("1 组 全部完成", traditional: "1 組 全部完成", english: "All 1 set completed"))
   }
 
   @Test func personalRecordRequiresMoreWeightOrEqualWeightWithMoreReps() {
@@ -72,7 +90,10 @@ import Testing
     #expect(presentation.exercises[0].isPersonalRecord)
     #expect(!presentation.exercises[1].isPersonalRecord)
     #expect(presentation.hasPersonalRecord)
-    #expect(presentation.personalRecordText == "深蹲 追平/刷新最佳纪录")
+    #expect(
+      presentation.personalRecordText
+        == studentCopy("深蹲 追平/刷新最佳纪录", traditional: "深蹲 追平/重新整理個人紀錄", english: "深蹲 matched/new PRs")
+    )
   }
 
   @Test func missingStreakStaysHiddenAtThePresentationBoundary() {
@@ -86,7 +107,11 @@ import Testing
     )
 
     #expect(presentation.streak == nil)
-    #expect(presentation.coachReceiptText == "教练已收到你的训练日志")
+    #expect(
+      presentation.coachReceiptText
+        == studentCopy(
+          "教练已收到你的训练日志", traditional: "教練已收到你的訓練日誌",
+          english: "Your coach received your training log"))
   }
 
   @Test(arguments: ["周教练", "演示教练"])
@@ -100,7 +125,11 @@ import Testing
       coachName: coachName
     )
 
-    #expect(presentation.coachReceiptText == "\(coachName)已收到你的训练日志")
+    #expect(
+      presentation.coachReceiptText
+        == studentCopy(
+          "\(coachName)已收到你的训练日志", traditional: "\(coachName)已收到你的訓練日誌",
+          english: "\(coachName) received your training log"))
   }
 
   @Test func rpeUsesOneDecimalWithRoundHalfUpSemantics() {
@@ -139,7 +168,11 @@ import Testing
 
     #expect(presentation.mainRPEText == "8")
     #expect(presentation.averageRPEText == "8.0")
-    #expect(presentation.metaText == "11 次 · 主项 RPE 8 · 符合计划")
+    #expect(
+      presentation.metaText
+        == studentCopy(
+          "11 次 · 主项 RPE 8 · 符合计划", traditional: "11 下 · 主項 RPE 8 · 符合課表",
+          english: "11 reps · Main-lift RPE 8 · On plan"))
   }
 
   @Test func fractionalSetsAveragingToAnExactWholeStillDropTheDecimal() {
@@ -182,12 +215,23 @@ import Testing
   @Test func planComparisonIncludesBoundariesAboveAndBelow() {
     let fixture = makeFixture()
 
-    #expect(planComparison(fixture: fixture, actualRPE: 8.5) == "符合计划")
-    #expect(planComparison(fixture: fixture, actualRPE: 7.5) == "符合计划")
-    #expect(planComparison(fixture: fixture, actualRPE: 8.51) == "高于计划")
-    #expect(planComparison(fixture: fixture, actualRPE: 7.49) == "低于计划")
+    #expect(
+      planComparison(fixture: fixture, actualRPE: 8.5)
+        == studentCopy("符合计划", traditional: "符合課表", english: "On plan"))
+    #expect(
+      planComparison(fixture: fixture, actualRPE: 7.5)
+        == studentCopy("符合计划", traditional: "符合課表", english: "On plan"))
+    #expect(
+      planComparison(fixture: fixture, actualRPE: 8.51)
+        == studentCopy("高于计划", traditional: "高於課表", english: "Above plan"))
+    #expect(
+      planComparison(fixture: fixture, actualRPE: 7.49)
+        == studentCopy("低于计划", traditional: "低於課表", english: "Below plan"))
   }
 
+}
+
+extension WorkoutCompletionPresentationTests {
   private func makeFixture() -> Fixture {
     let squatExerciseID = UUID()
     let benchExerciseID = UUID()

@@ -166,6 +166,7 @@ extension VideoUploadManager {
   }
 
   func uploadChoosingTier(_ record: VideoAttachment, generation: Int) async throws -> Int? {
+    let foregroundAtStart = lastForegroundResume?.token
     do {
       return try await upload(record, generation: generation)
     } catch is SlowTransferDetected {
@@ -178,12 +179,14 @@ extension VideoUploadManager {
       rememberWeakNetwork(detectedAt, for: latest.studentID)
       let nextGeneration = advanceUploadGeneration(recordID: record.id)
       latest.uploadGeneration = nextGeneration
-      try await repository.save(latest)
       do {
+        try await repository.save(latest)
         let selected = try await switchRendition(latest, generation: nextGeneration)
         return try await upload(selected, generation: nextGeneration)
       } catch {
-        await handleUploadFailure(recordID: record.id, error: error, generation: nextGeneration)
+        await handleUploadFailure(
+          recordID: record.id, error: error, generation: nextGeneration,
+          foregroundAtStart: foregroundAtStart)
         return nil
       }
     }

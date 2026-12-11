@@ -29,7 +29,8 @@ struct SetNumberSurfaceTests {
 
     let inspected = try FeedbackDetailView(item: feedback).inspect()
 
-    #expect(try inspected.find(text: "深蹲 · 第1组").string() == "深蹲 · 第1组")
+    _ = try inspected.find(
+      text: studentCopy("深蹲 · 第1组", traditional: "深蹲 · 第1組", english: "深蹲 · Set 1"))
   }
 
   @Test("v3 set row renders source index zero as set one")
@@ -94,7 +95,8 @@ struct SetNumberSurfaceTests {
       viewModel: viewModel
     ).inspect()
 
-    #expect(try inspected.find(text: "深蹲 · 第 1 组").string() == "深蹲 · 第 1 组")
+    _ = try inspected.find(
+      text: studentCopy("深蹲 · 第 1 组", traditional: "深蹲 · 第 1 組", english: "深蹲 · Set 1"))
   }
 
   @Test("day detail renders source index zero as set one")
@@ -102,7 +104,7 @@ struct SetNumberSurfaceTests {
     let fixture = makeSurfaceFixture()
     let inspected = try DayDetailView(day: fixture.day, logs: []).inspect()
 
-    #expect(try inspected.find(text: "第 1 组").string() == "第 1 组")
+    _ = try inspected.find(text: studentCopy("第 1 组", traditional: "第 1 組", english: "Set 1"))
   }
 
   @Test("history entries render source index zero as set one")
@@ -114,7 +116,7 @@ struct SetNumberSurfaceTests {
       selectedExerciseName: .constant(nil)
     ).inspect()
 
-    #expect(try inspected.find(text: "第 1 组").string() == "第 1 组")
+    _ = try inspected.find(text: studentCopy("第 1 组", traditional: "第 1 組", english: "Set 1"))
   }
 
   @Test("history extra sets use the standard result format without a checkmark")
@@ -129,7 +131,7 @@ struct SetNumberSurfaceTests {
       selectedExerciseName: .constant(nil)
     ).inspect()
 
-    #expect(try inspected.find(text: "额外").string() == "额外")
+    _ = try inspected.find(text: studentCopy("额外", traditional: "額外", english: "Extra"))
     #expect(try inspected.find(text: "12kg × 10").string() == "12kg × 10")
     #expect(
       inspected.findAll(ViewType.Image.self).allSatisfy {
@@ -152,8 +154,8 @@ struct SetNumberSurfaceTests {
     #expect(
       try inspected.find(text: "深蹲").attributes().font()
         == Font.MeetPR.body(size: MeetPRFontMetrics.size13, weight: .bold))
-    #expect(try inspected.find(text: "自加").string() == "自加")
-    #expect(try inspected.find(text: "第 1 组").string() == "第 1 组")
+    _ = try inspected.find(text: studentCopy("自加", traditional: "自加", english: "Added by you"))
+    _ = try inspected.find(text: studentCopy("第 1 组", traditional: "第 1 組", english: "Set 1"))
     #expect(try inspected.find(text: "10kg × 2 @ RPE 8").string() == "10kg × 2 @ RPE 8")
     #expect(inspected.findAll(ViewType.Image.self).isEmpty)
   }

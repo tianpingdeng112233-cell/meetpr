@@ -24,6 +24,7 @@ public final class VideoAttachmentViewModel {
   public private(set) var retryErrorMessage: String?
   var missingAttachment: VideoAttachment?
 
+  weak var workoutForRetries: TodayWorkoutViewModel?
   let manager: VideoUploadManager
   private let consentDefaults: UserDefaults
   // nonisolated(unsafe) + ObservationIgnored: written only on the main actor;
@@ -150,13 +151,30 @@ public final class VideoAttachmentViewModel {
   }
 
   public func retry(setLogID: UUID) async {
-    lastErrorMessage = nil
-    retryErrorMessage = nil
+    await retry(setLogID: setLogID, resolvePendingSet: nil)
+  }
+
+  func retry(
+    setLogID: UUID, resolvePendingSet: ((VideoAttachment) -> UUID?)?
+  ) async {
+    let record: VideoAttachment?
     if let state = rowStates[setLogID] {
-      await manager.retry(attachmentID: state.attachment.id)
+      record = state.attachment
     } else {
-      await manager.retry(setLogID: setLogID)
+      record = try? await manager.repository.fetch(setLogID: setLogID)
+        .filter(VideoDeliveryPresentation.hasFailure).max { $0.recordedAt < $1.recordedAt }
     }
+    guard let record else { return }
+    if record.pendingDraftID != nil {
+      if let resolvePendingSet {
+        await retryPending(record) { resolvePendingSet(record) }
+      } else {
+        await retryPending(record, workout: workoutForRetries)
+      }
+      return
+    }
+    clearProcessingFailure()
+    await manager.retry(attachmentID: record.id)
   }
 
   public func remove(setLogID: UUID) async {

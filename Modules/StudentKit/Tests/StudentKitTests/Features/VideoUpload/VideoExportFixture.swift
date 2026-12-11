@@ -106,11 +106,15 @@ struct VideoExportFixture: Sendable {
     configuration: VideoFixtureConfiguration
   ) throws -> AVAssetWriterInput? {
     guard let channelCount = configuration.audioChannelCount else { return nil }
-    let input = AVAssetWriterInput(
-      mediaType: .audio,
-      outputSettings: configuration.audioEncoding.outputSettings(
-        channelCount: channelCount, sampleRate: configuration.audioSampleRate)
-    )
+    var settings = configuration.audioEncoding.outputSettings(
+      channelCount: channelCount, sampleRate: configuration.audioSampleRate)
+    if channelCount == 4 || channelCount == 6 {
+      var layout = AudioChannelLayout()
+      layout.mChannelLayoutTag =
+        channelCount == 4 ? kAudioChannelLayoutTag_Quadraphonic : kAudioChannelLayoutTag_MPEG_5_1_A
+      settings[AVChannelLayoutKey] = withUnsafeBytes(of: &layout) { Data($0) }
+    }
+    let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
     guard writer.canAdd(input) else {
       throw FixtureError.unavailable("Unable to add fixture audio input")
     }

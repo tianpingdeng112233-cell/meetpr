@@ -89,9 +89,47 @@ extension VideoUploadManager {
       to: weakNetworkMarker(studentID: studentID), options: .atomic)
   }
 
+  /// The exporter creates its MP4 before the byte count is committed, so a file
+  /// left by an interrupted export must not be uploaded as a finished video.
   func hasTransferFile(_ record: VideoAttachment) -> Bool {
-    FileManager.default.fileExists(atPath: transferURL(for: record).path)
-      || FileManager.default.fileExists(atPath: fileURL(for: record).path)
+    // Every part is already on the server; only `complete` remains.
+    if Self.hasConfirmedAllParts(record) { return true }
+    guard record.sizeBytes > 0 else { return false }
+    if Self.existingFileSize(transferURL(for: record)) == record.sizeBytes { return true }
+    // A lost low rendition is rebuilt from the committed normal export.
+    return record.transfer.usesLowRendition
+      && Self.existingFileSize(lowURL(for: record)) == nil
+      && (Self.existingFileSize(fileURL(for: record)) ?? 0) > 0
+  }
+
+  static func hasConfirmedAllParts(_ record: VideoAttachment) -> Bool {
+    record.remoteAttachmentID != nil && record.uploadPartCount > 0
+      && record.uploadedParts.count == record.uploadPartCount
+  }
+
+  static func existingFileSize(_ url: URL) -> Int64? {
+    (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+  }
+
+  /// Remote parts, ETags and the low rendition all belong to the previous
+  /// encoded bytes; a fresh export from the retained source must not reuse them.
+  func invalidatePriorExport(_ stored: VideoAttachment, generation: Int) async throws
+    -> VideoAttachment
+  {
+    var record = stored
+    guard
+      record.remoteAttachmentID != nil || record.sizeBytes > 0
+        || record.transfer.usesLowRendition
+    else { return record }
+    guard await abandonRemoteSession(record: &record) else { throw URLError(.cannotConnectToHost) }
+    try requireLiveWakeContext(recordID: record.id, generation: generation)
+    try? FileManager.default.removeItem(at: lowURL(for: record))
+    record.sizeBytes = 0
+    record.transfer.usesLowRendition = false
+    record.transfer.lowUnavailable = false
+    try await repository.save(record)
+    try requireLiveWakeContext(recordID: record.id, generation: generation)
+    return record
   }
 
   func sampleElapsed(since start: Date?, at end: Date) -> TimeInterval? {
@@ -128,8 +166,16 @@ extension VideoUploadManager {
       record.uploadGeneration = next
       record.transfer.weakNetworkDetectedAt = date
       rememberWeakNetwork(date, for: record.studentID)
-      try await repository.save(record)
-      return (try await switchRendition(record, generation: next), next)
+      let foregroundAtStart = lastForegroundResume?.token
+      do {
+        try await repository.save(record)
+        return (try await switchRendition(record, generation: next), next)
+      } catch is CancellationError { throw CancellationError() } catch {
+        // The outer wake still owns the old generation until this call returns.
+        await handleUploadFailure(
+          recordID: record.id, error: error, generation: next, foregroundAtStart: foregroundAtStart)
+        throw CancellationError()
+      }
     }
     try await repository.save(record)
     return (record, generation)
@@ -138,14 +184,23 @@ extension VideoUploadManager {
   func switchRendition(_ stored: VideoAttachment, generation: Int) async throws -> VideoAttachment {
     var record = stored
     try requireLiveWakeContext(recordID: record.id, generation: generation)
+    let size: Int64
     do {
       #if DEBUG
         try faults.checkExport()
       #endif
-      try await AVFoundationVideoExporter(low: LowVideoRendition()).exportForUpload(
+      try await lowExporter.exportForUpload(
         from: fileURL(for: record), to: lowURL(for: record))
-    } catch is CancellationError { throw CancellationError() } catch {
+      size = try Self.fileSize(at: lowURL(for: record))
+    } catch {
+      try Task.checkCancellation()
       try requireLiveWakeContext(recordID: record.id, generation: generation)
+      // The normal rendition and its session remain valid until the low export succeeds.
+      if error is CancellationError || VideoExportInterruption.matches(error)
+        || UploadFailureClassification.isDiskFull(error)
+      {
+        return record
+      }
       record.transfer.lowUnavailable = true
       reportUpload(
         error is LowVideoExportError
@@ -154,14 +209,12 @@ extension VideoUploadManager {
       return record
     }
     try requireLiveWakeContext(recordID: record.id, generation: generation)
-    let size = try lowURL(for: record).resourceValues(forKeys: [.fileSizeKey]).fileSize
-    guard let size, size > 0 else { throw VideoUploadError.emptyFile }
     guard await abandonRemoteSession(record: &record) else { throw URLError(.cannotConnectToHost) }
     try requireLiveWakeContext(recordID: record.id, generation: generation)
     record.transfer.usesLowRendition = true
     record.transfer.sessionPartSize = nil
     record.transfer.invalidPartsRetries = 0
-    record.sizeBytes = Int64(size)
+    record.sizeBytes = size
     reportUpload("video.upload.tier_low", record: &record)
     try await repository.save(record)
     return record
