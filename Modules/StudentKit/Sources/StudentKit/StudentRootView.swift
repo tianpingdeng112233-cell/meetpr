@@ -12,6 +12,7 @@ public struct StudentRootView: View {
   @Environment(StudentSetSyncSession.self) private var setSyncSession: StudentSetSyncSession?
   @Environment(\.isStudentPresentationBlocked) private var ancestorPresentationBlocked
   @Environment(\.bindFirstRun) private var bindFirstRun
+  @Environment(\.submitStudentAppFeedback) private var submitAppFeedback
   private let loginIdentifier: String
   private let profileCoach: ActiveCoachContext?
   @State private var profileNavigation = ProfileNavigation()
@@ -326,6 +327,7 @@ extension StudentRootView {
         notifications: notifications,
         onOpenPlanNotification: openPlanNotification
       )
+      .environment(\.submitStudentAppFeedback, submitAppFeedback)
       .environment(meetResults)
       .environment(profileNavigation)
       .studentTabLayer(shell.layer(for: .profile), store: tabHostStore)

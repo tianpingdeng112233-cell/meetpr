@@ -131,6 +131,15 @@ import ViewInspector
     try rows.map { try $0.actualView().value } == [
       TrainingReminderCopy.summary(for: .defaultValue)
     ])
+  let complianceRows = inspected.findAll(ViewType.Button.self).compactMap {
+    try? $0.accessibilityIdentifier()
+  }
+  .filter { $0.hasPrefix("compliance.") }
+  #expect(
+    complianceRows == [
+      "compliance.help", "compliance.terms", "compliance.privacy", "compliance.permissions",
+      "compliance.about",
+    ])
   let account = try inspected.find(AccountSecuritySection.self)
   let buttons = try account.findAll(ViewType.Button.self)
   #expect(

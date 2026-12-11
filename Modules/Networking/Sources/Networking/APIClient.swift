@@ -233,7 +233,7 @@ public final class APIClient: Sendable {
     return baseURL.appending(path: path)
   }
 
-  private func url(path: String, queryItems: [URLQueryItem] = []) -> URL {
+  func url(path: String, queryItems: [URLQueryItem] = []) -> URL {
     var url = baseURL
     let normalizedPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
     for component in normalizedPath.split(separator: "/") {
@@ -255,7 +255,7 @@ public final class APIClient: Sendable {
     return resolvedURL
   }
 
-  private func authorize(_ request: inout URLRequest, accessToken: String) {
+  func authorize(_ request: inout URLRequest, accessToken: String) {
     request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "authorization")
   }
 
@@ -272,7 +272,7 @@ public final class APIClient: Sendable {
 }
 
 extension APIClient {
-  private func performResponse(
+  func performResponse(
     _ request: URLRequest,
     unauthorizedAccessToken: String? = nil,
     additionalAcceptedStatusCodes: Set<Int> = []

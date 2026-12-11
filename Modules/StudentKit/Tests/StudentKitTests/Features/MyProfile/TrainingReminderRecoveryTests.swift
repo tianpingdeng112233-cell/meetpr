@@ -48,7 +48,7 @@ struct TrainingReminderRecoveryTests {
     )
     let fixture = try makeViewModel(center: center)
 
-    await fixture.viewModel.setEnabled(true)
+    await fixture.viewModel.setEnabled(true) { true }
 
     let snapshot = await center.snapshot()
     #expect(!fixture.viewModel.settings.isEnabled)
@@ -125,7 +125,7 @@ struct TrainingReminderRecoveryTests {
       authorizationResult: false
     )
     let fixture = try makeViewModel(center: center)
-    await fixture.viewModel.setEnabled(true)
+    await fixture.viewModel.setEnabled(true) { true }
     #expect(fixture.viewModel.showsPermissionDenied)
 
     await center.setAuthorizationStatus(.authorized)
@@ -139,7 +139,7 @@ struct TrainingReminderRecoveryTests {
   func refreshAuthorizationRollsBackRevocation() async throws {
     let center = FakeTrainingReminderNotificationCenter()
     let fixture = try makeViewModel(center: center)
-    await fixture.viewModel.setEnabled(true)
+    await fixture.viewModel.setEnabled(true) { true }
     #expect(fixture.viewModel.settings.isEnabled)
 
     await center.setAuthorizationStatus(.denied)

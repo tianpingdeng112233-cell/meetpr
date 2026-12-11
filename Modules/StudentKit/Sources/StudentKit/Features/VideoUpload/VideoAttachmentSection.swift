@@ -29,6 +29,7 @@ struct VideoAttachmentSection: View {
   @State private var resolvedSetLogID: UUID?
   @State private var showingConsent = false
   @State private var showingPhotosPicker = false
+  @State private var permissionPrompt = PermissionNoticePrompt()
   @State private var showingCamera = false
   @State private var pickedItem: PhotosPickerItem?
   @State private var libraryVideoToTrim: VideoTrimSession?
@@ -182,6 +183,7 @@ struct VideoAttachmentSection: View {
       .alert(StudentStrings.localized(.cameraRecorderView013), isPresented: $albumSaveFailed) {
         Button(DesignSystemStrings.done) {}
       }
+      .permissionNotices(permissionPrompt)
       .fullScreenCover(isPresented: $showingCamera) {
         CameraRecorderView(
           maxDurationSeconds: videoViewModel.maxDurationSeconds,
@@ -282,7 +284,14 @@ extension VideoAttachmentSection {
   private func present(_ source: PendingSource) {
     switch source {
     case .camera:
-      showingCamera = true
+      #if os(iOS)
+        Task {
+          guard await PermissionNotice.record.authorize(using: permissionPrompt) != nil else {
+            return
+          }
+          showingCamera = true
+        }
+      #endif
     case .library:
       showingPhotosPicker = true
     }
@@ -346,6 +355,10 @@ extension VideoAttachmentSection {
     // controls explicitly so the error remains actionable.
     if videoViewModel.processingFailureMessage(forDraftID: draftID) != nil {
       isPreparing = false
+    } else {
+      #if os(iOS)
+        _ = await PermissionNotice.upload.authorize(using: permissionPrompt)
+      #endif
     }
   }
 

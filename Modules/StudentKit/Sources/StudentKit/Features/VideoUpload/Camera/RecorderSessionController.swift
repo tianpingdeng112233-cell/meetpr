@@ -54,7 +54,7 @@
         phase = .unavailable
         return
       }
-      guard await requestCapturePermissions() else {
+      guard capturePermissionsGranted else {
         machine.denyPermission()
         phase = .permissionDenied
         return
@@ -216,23 +216,6 @@
     private var capturePermissionsGranted: Bool {
       AVCaptureDevice.authorizationStatus(for: .video) == .authorized
         && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-    }
-
-    private func requestCapturePermissions() async -> Bool {
-      let cameraGranted = await requestPermission(for: .video)
-      guard cameraGranted else { return false }
-      return await requestPermission(for: .audio)
-    }
-
-    private func requestPermission(for mediaType: AVMediaType) async -> Bool {
-      switch AVCaptureDevice.authorizationStatus(for: mediaType) {
-      case .authorized:
-        true
-      case .notDetermined:
-        await AVCaptureDevice.requestAccess(for: mediaType)
-      default:
-        false
-      }
     }
 
     private func observeInterruptions() {

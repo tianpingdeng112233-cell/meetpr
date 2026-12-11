@@ -38,7 +38,12 @@ struct AnalyticsPrivacyNotice: View {
       }
       .frame(maxHeight: bodyHeight > 0 ? bodyHeight : nil)
       VStack(alignment: .leading, spacing: 20) {
-        Link(AppShellStrings.privacyPolicy, destination: Self.privacyPolicyURL)
+        Link(
+          AppShellStrings.privacyPolicy,
+          destination: buildTrack == .china
+            ? LegalLinks.privacy(for: .china) : Self.globalPrivacyURL
+        )
+        .inAppWebLinks()
         Button(AppShellStrings.acknowledge, action: onConfirm)
           .buttonStyle(.borderedProminent)
           .frame(maxWidth: .infinity, alignment: .trailing)
@@ -59,6 +64,10 @@ struct AnalyticsPrivacyNotice: View {
     ])
   }
 
-  static let privacyPolicyURL =
+  static var privacyPolicyURL: URL {
+    BuildConfig.buildTrack == .china ? LegalLinks.privacy(for: .china) : globalPrivacyURL
+  }
+
+  private static let globalPrivacyURL =
     URL(string: "https://meetpr.app/privacy") ?? URL(fileURLWithPath: "/")
 }

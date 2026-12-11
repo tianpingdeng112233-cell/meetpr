@@ -120,16 +120,18 @@ public struct GlobalLoginView: View {
           HStack(spacing: MeetPRSpacing.space1) {
             Text(text("auth.consent"))
               .foregroundStyle(Color.MeetPR.textMuted)
+            if buildTrack == .china {
+              Link(AppShellStrings.serviceTerms, destination: LegalLinks.terms(for: .china))
+                .foregroundStyle(Color.MeetPR.goldText).underline()
+            }
             Link(
               text("auth.privacy"),
-              destination: URL(
-                string: buildTrack == .china
-                  ? "https://meetpr.app/privacy/zh" : "https://meetpr.app/privacy/en")
-                ?? AnalyticsPrivacyNotice.privacyPolicyURL
+              destination: LegalLinks.privacy(for: buildTrack)
             )
             .foregroundStyle(Color.MeetPR.goldText)
             .underline()
           }
+          .inAppWebLinks()
           .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
           .frame(maxWidth: .infinity)
         }

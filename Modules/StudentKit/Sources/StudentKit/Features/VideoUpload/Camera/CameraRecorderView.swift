@@ -1,12 +1,11 @@
 #if os(iOS)
   import ChatUI
+  import DesignSystem
   import PhotosUI
   import SwiftUI
   import UIKit
 
   struct CameraRecorderView: View {
-    private static let savePreferenceKey = "videoRecorder.saveToPhotoLibrary"
-
     let maxDurationSeconds: TimeInterval
     @Binding var isPresented: Bool
     let onPicked: (URL) -> Void
@@ -21,8 +20,10 @@
     @State private var albumTrimFailed = false
 
     @Environment(\.scenePhase) private var scenePhase
+    @State private var permissionPrompt = PermissionNoticePrompt()
     @State private var controller: RecorderSessionController
-    @State private var saveToPhotoLibrary: Bool
+    @State private var trimPermissionPrompt = PermissionNoticePrompt()
+    @AppStorage("videoRecorder.saveToPhotoLibrary") private var saveToPhotoLibrary = true
     @State private var toastMessage: String?
     @State private var isUsingRecording = false
     @State private var isApplyingTrim = false
@@ -48,11 +49,7 @@
       self.onAlbumSaveFailure = onAlbumSaveFailure
       self.allDayFlow = allDayFlow
       _controller = State(
-        initialValue: RecorderSessionController(maximumDuration: maxDurationSeconds)
-      )
-      _saveToPhotoLibrary = State(
-        initialValue: UserDefaults.standard.object(forKey: Self.savePreferenceKey) as? Bool ?? true
-      )
+        initialValue: RecorderSessionController(maximumDuration: maxDurationSeconds))
       _trimSuggestionState = State(
         initialValue: RecorderTrimSuggestionState(
           isPermanentlyDisabled:
@@ -86,7 +83,7 @@
                 url: url,
                 badge: badge(),
                 duration: controller.recordedDuration,
-                saveToPhotoLibrary: saveToggleBinding,
+                saveToPhotoLibrary: saveToggleBinding(using: permissionPrompt),
                 isBusy: isUsingRecording || isApplyingTrim,
                 showsTrimSuggestion: trimSuggestionState.shouldShow,
                 onRetake: { Task { await controller.retake() } },
@@ -152,6 +149,7 @@
             .padding(.bottom, 32)
         }
       }
+      .permissionNotices(permissionPrompt)
       .onChange(of: pickedAlbumVideo) { _, item in
         guard let item, !isImportingAlbumVideo else { return }
         pickedAlbumVideo = nil
@@ -180,13 +178,13 @@
         VideoTrimView(
           session: session, uploadsOnSave: allDayFlow,
           recordingBadge: controller.phase == .review ? badge() : nil,
-          albumPreference: controller.phase == .review && allDayFlow ? saveToggleBinding : nil)
+          albumPreference: controller.phase == .review && allDayFlow
+            ? saveToggleBinding(using: trimPermissionPrompt) : nil
+        )
+        .permissionNotices(trimPermissionPrompt)
       }
       .task {
-        // Students frame the shot, walk to the bar, and never touch the
-        // screen mid-set: the idle timer must not blank the display while
-        // the recorder is up. (UIImagePickerController did this for us;
-        // a custom AVCaptureSession does not.)
+        // Keep the screen awake while the student steps back to perform the set.
         UIApplication.shared.isIdleTimerDisabled = true
         if controller.phase == .preparing {
           await controller.prepare()
@@ -215,23 +213,24 @@
         }
       }
     }
-
   }
 
   extension CameraRecorderView {
-    private var saveToggleBinding: Binding<Bool> {
+    private func saveToggleBinding(using prompt: PermissionNoticePrompt) -> Binding<Bool> {
       Binding(
         get: { saveToPhotoLibrary },
         set: { newValue in
           if !newValue {
-            setSavePreference(false)
+            saveToPhotoLibrary = false
             return
           }
           Task {
-            if await VideoLibrarySaver.requestAuthorization() {
-              setSavePreference(true)
+            guard let allowed = await PermissionNotice.album.authorize(using: prompt)
+            else { return }
+            if allowed {
+              saveToPhotoLibrary = true
             } else {
-              setSavePreference(false)
+              saveToPhotoLibrary = false
               showToast(StudentStrings.localized(.cameraRecorderView010))
             }
           }
@@ -327,13 +326,23 @@
     }
 
     private func useRecording(_ url: URL) {
-      guard !isUsingRecording else { return }
+      guard isPresented, !isUsingRecording else { return }
       isUsingRecording = true
-      controller.relinquishReviewFile()
-      RecordingAlbumSave.accept(
-        url, badge: badge(), saveToAlbum: saveToPhotoLibrary,
-        onPicked: onPicked, onFailure: onAlbumSaveFailure)
-      isPresented = false
+      Task {
+        let accepted = await RecordingAlbumSave.authorizeAndUse(
+          saveToAlbum: saveToPhotoLibrary,
+          authorize: { await PermissionNotice.album.authorize(using: permissionPrompt) },
+          isPresented: { isPresented },
+          accept: { save in
+            controller.relinquishReviewFile()
+            RecordingAlbumSave.accept(
+              url, badge: badge(), saveToAlbum: save,
+              onPicked: onPicked, onFailure: onAlbumSaveFailure)
+          },
+          onDenied: onAlbumSaveFailure)
+        if accepted { isPresented = false }
+        isUsingRecording = false
+      }
     }
 
     private func close() {
@@ -342,13 +351,9 @@
     }
 
     private func openSettings() {
-      guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-      UIApplication.shared.open(url)
-    }
-
-    private func setSavePreference(_ enabled: Bool) {
-      saveToPhotoLibrary = enabled
-      UserDefaults.standard.set(enabled, forKey: Self.savePreferenceKey)
+      if let url = URL(string: UIApplication.openSettingsURLString) {
+        UIApplication.shared.open(url)
+      }
     }
 
     private func disableTrimSuggestion() {

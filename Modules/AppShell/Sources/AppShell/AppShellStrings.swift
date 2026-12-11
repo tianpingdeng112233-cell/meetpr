@@ -20,6 +20,7 @@ enum AppShellStrings {
   static let loginInstructions = localized("appShell.login.instructions")
   static let signIn = localized("appShell.login.signIn")
   static let consent = localized("appShell.login.consent")
+  static let serviceTerms = String(localized: "auth.serviceTerms", bundle: .module)
   static let privacyPolicy = localized("appShell.privacy.policy")
   static let analyticsPrivacyTitle = localized("appShell.privacy.analytics.title")
   static func analyticsPrivacyBodyKey(for track: MeetPRBuildTrack) -> String {

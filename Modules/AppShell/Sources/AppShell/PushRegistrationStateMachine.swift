@@ -26,11 +26,9 @@ struct PushRegistrationStateMachine: Sendable {
   private var authorizationRequestInFlight = false
   private var requestedRemoteRegistration = false
   private var uploadsInFlight: Set<PushRegistrationKey> = []
-  private var role: UserRole = .coach
 
-  mutating func beginAuthenticatedSession(role: UserRole = .coach) -> Bool {
+  mutating func beginAuthenticatedSession(role _: UserRole = .coach) -> Bool {
     guard activeSessionID == nil else { return false }
-    self.role = role
     nextSessionID &+= 1
     activeSessionID = nextSessionID
     authorizationRequestInFlight = false
@@ -50,17 +48,8 @@ struct PushRegistrationStateMachine: Sendable {
     authorization: PushAuthorizationState
   ) -> [PushRegistrationAction] {
     guard activeSessionID != nil else { return [] }
-    switch authorization {
-    case .notDetermined:
-      guard role != .coachedStudent else { return [] }
-      guard !authorizationRequestInFlight else { return [] }
-      authorizationRequestInFlight = true
-      return [.requestAuthorization]
-    case .allowed:
-      return allowedActions()
-    case .denied:
-      return []
-    }
+    guard authorization == .allowed else { return [] }
+    return allowedActions()
   }
 
   mutating func authorizationResolved(granted: Bool) -> [PushRegistrationAction] {

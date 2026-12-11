@@ -31,11 +31,12 @@ struct MyProfileFallbackRows: View {
       AccountSecuritySection(
         studentID: studentID, account: account, logs: logs, plans: plans, onLogout: onLogout)
     }
+    ComplianceSettingsGroup()
     if let onLogout { ProfileSignOutButton(onLogout: onLogout) }
   }
 }
 
-private struct ProfileSettingsHeading: View {
+struct ProfileSettingsHeading: View {
   let text: String
 
   var body: some View {

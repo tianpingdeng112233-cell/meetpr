@@ -5,12 +5,7 @@ import UserNotifications
 
 @testable import StudentKit
 
-@Test func uploadNotificationRequestsNormalAuthorizationAndUsesAggregateCopy() {
-  #expect(UploadFailureNotifier.authorizationOptions == [.alert, .sound, .badge])
-  #expect(UploadFailureNotifier.shouldRequestAuthorization(status: .notDetermined))
-  #expect(!UploadFailureNotifier.shouldRequestAuthorization(status: .authorized))
-  #expect(!UploadFailureNotifier.shouldRequestAuthorization(status: .denied))
-  #expect(UploadFailureNotifier.shouldRequestAuthorization(status: .provisional))
+@Test func uploadNotificationUsesAggregateCopy() {
   let destination = UploadFailureDestination(
     setLogID: UUID(), trainingDate: Date(timeIntervalSince1970: 1_794_000_000))
   let content = UploadFailureNotifier.content(count: 2, destination: destination)
@@ -26,7 +21,7 @@ import UserNotifications
   #expect(UploadFailureDestination(notificationUserInfo: content.userInfo) == destination)
 }
 
-@Test func recoveryChecksNormalAuthorizationOnceForExistingUploads() async throws {
+@Test func recoveryNeverRequestsNotificationAuthorization() async throws {
   let notifier = RecordingUploadFailureNotifier()
   let harness = VideoUploadHarness(failureNotifier: notifier)
   let studentID = UUID()
@@ -36,5 +31,5 @@ import UserNotifications
       contentType: "video/mp4", durationSeconds: 5, sizeBytes: 5, recordedAt: Date()))
   await harness.manager.recoverInterruptedUploads(studentID: studentID)
   await harness.manager.recoverInterruptedUploads(studentID: studentID)
-  #expect(await notifier.authorizationRequestCount == 1)
+  #expect(await notifier.authorizationRequestCount == 0)
 }

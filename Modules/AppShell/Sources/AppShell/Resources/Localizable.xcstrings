@@ -1979,6 +1979,29 @@
         }
       }
     },
+    "auth.serviceTerms": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terms of service"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用户服务协议"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用者服務協議"
+          }
+        }
+      }
+    },
     "appShell.accountSuspended": {
       "extractionState": "manual",
       "localizations": {

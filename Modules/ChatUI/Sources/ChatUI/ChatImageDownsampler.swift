@@ -11,7 +11,9 @@ public struct ChatImageDownsampler: Sendable {
   public static let maximumPixelDimension = 1_600
   public static let compressionQuality = 0.7
 
-  public init() {}
+  private let quality: Double
+
+  public init(quality: Double = Self.compressionQuality) { self.quality = quality }
 
   public func downsampleJPEG(_ imageData: Data) throws -> Data {
     guard let source = CGImageSourceCreateWithData(imageData as CFData, nil) else {
@@ -47,7 +49,7 @@ public struct ChatImageDownsampler: Sendable {
     }
 
     let destinationOptions: [CFString: Any] = [
-      kCGImageDestinationLossyCompressionQuality: Self.compressionQuality
+      kCGImageDestinationLossyCompressionQuality: quality
     ]
     CGImageDestinationAddImage(destination, thumbnail, destinationOptions as CFDictionary)
     guard CGImageDestinationFinalize(destination) else {

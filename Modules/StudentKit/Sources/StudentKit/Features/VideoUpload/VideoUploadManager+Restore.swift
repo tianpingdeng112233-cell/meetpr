@@ -23,7 +23,6 @@ extension VideoUploadManager {
         record.awaitsStudentLogin = false
         try? await repository.save(record)
       }
-      await prepareUploadHandling()
     }
     recoveringStudentIDs.insert(studentID)
     await flushPendingLocalCleanups()

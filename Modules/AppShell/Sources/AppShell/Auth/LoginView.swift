@@ -1,4 +1,5 @@
 import DesignSystem
+import Networking
 import SwiftUI
 
 @available(iOS 17.0, macOS 14.0, *)
@@ -122,13 +123,16 @@ public struct LoginView: View {
               Text(AppShellStrings.consent)
                 .foregroundStyle(Color.MeetPR.textMuted)
 
+              Link(AppShellStrings.serviceTerms, destination: LegalLinks.terms(for: .china))
+                .foregroundStyle(Color.MeetPR.goldText).underline()
               Link(
                 AppShellStrings.privacyPolicy,
-                destination: AnalyticsPrivacyNotice.privacyPolicyURL
+                destination: LegalLinks.privacy(for: .china)
               )
               .foregroundStyle(Color.MeetPR.goldText)
               .underline()
             }
+            .inAppWebLinks()
             .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
             .frame(maxWidth: .infinity)
           }

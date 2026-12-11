@@ -9,6 +9,7 @@ import SwiftUI
 struct TrainingReminderSettingsView: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.scenePhase) private var scenePhase
+  @State private var permissionPrompt = PermissionNoticePrompt()
   let viewModel: TrainingReminderSettingsViewModel
 
   var body: some View {
@@ -27,6 +28,7 @@ struct TrainingReminderSettingsView: View {
       .padding(.top, MeetPRSpacing.space4)
       .padding(.bottom, MeetPRSpacing.point32)
     }
+    .permissionNotices(permissionPrompt)
     .disabled(viewModel.isLoadingDefaults)
     .task { await viewModel.synchronize() }
     .scrollIndicators(.hidden)
@@ -166,7 +168,7 @@ struct TrainingReminderSettingsView: View {
     Binding(
       get: { viewModel.settings.isEnabled },
       set: { isEnabled in
-        Task { await viewModel.setEnabled(isEnabled) }
+        Task { await viewModel.setEnabled(isEnabled) { await permissionPrompt.explain(.reminder) } }
       }
     )
   }

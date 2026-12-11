@@ -171,8 +171,8 @@ struct TrainingReminderTests {
     )
     let fixture = try makeViewModel(center: center)
 
-    await fixture.viewModel.setEnabled(true)
-    await fixture.viewModel.setEnabled(true)
+    await fixture.viewModel.setEnabled(true) { true }
+    await fixture.viewModel.setEnabled(true) { true }
 
     let snapshot = await center.snapshot()
     #expect(!fixture.viewModel.settings.isEnabled)
@@ -190,7 +190,7 @@ struct TrainingReminderTests {
     )
     let fixture = try makeViewModel(center: center)
 
-    await fixture.viewModel.setEnabled(true)
+    await fixture.viewModel.setEnabled(true) { true }
 
     let snapshot = await center.snapshot()
     #expect(fixture.viewModel.settings.isEnabled)

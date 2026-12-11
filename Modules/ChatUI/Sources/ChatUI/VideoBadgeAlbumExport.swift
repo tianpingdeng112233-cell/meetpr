@@ -10,6 +10,8 @@ public final class VideoBadgeAlbumExport {
   fileprivate var showingSavedToast = false
   fileprivate var exportTask: Task<Void, Never>?
 
+  fileprivate let permissionPrompt = PermissionNoticePrompt()
+
   public init() {}
 
   public func start(sourceURL: URL, badge: VideoBadgeInfo) {
@@ -19,6 +21,11 @@ public final class VideoBadgeAlbumExport {
       showingSavedToast = false
       exportTask = Task { [self] in
         do {
+          guard let allowed = await PermissionNotice.album.authorize(using: permissionPrompt) else {
+            throw CancellationError()
+          }
+          guard allowed else { throw VideoBadgePhotoLibraryError.permissionDenied }
+          try Task.checkCancellation()
           let outputURL = try await VideoBadgeExporter().export(
             sourceURL: sourceURL,
             badge: badge
@@ -88,6 +95,7 @@ public struct VideoBadgeExportFeedback: ViewModifier {
 
   public func body(content: Content) -> some View {
     content
+      .permissionNotices(job.permissionPrompt)
       .overlay(alignment: .top) {
         if job.showingSavedToast {
           Text(ChatStrings.videoExportSaved)
