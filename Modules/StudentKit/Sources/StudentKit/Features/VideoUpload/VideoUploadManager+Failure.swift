@@ -1,5 +1,6 @@
 import CoreModels
 import Foundation
+import Networking
 
 extension VideoUploadManager {
   func handleUploadFailure(
@@ -11,12 +12,16 @@ extension VideoUploadManager {
     else { return }
     guard !Task.isCancelled,
       isLiveRetryContext(recordID: recordID, generation: generation),
-      record.status != .uploaded,
+      !record.awaitsStudentLogin, record.status != .uploaded,
       record.status != .failed
     else { return }
 
     let wrapped = error as? UploadStageFailure
     let cause = wrapped?.cause ?? error
+    if Self.requiresLogin(for: cause) {
+      await pauseUntilLogin(record)
+      return
+    }
     let stage = wrapped?.stage ?? .part
     if UploadFailureClassification.isDiskFull(cause) {
       await transitionToTerminalFailure(
@@ -31,6 +36,38 @@ extension VideoUploadManager {
     }
     await handleTransferFailure(
       record, cause: cause, stage: stage, wrapped: wrapped, generation: generation)
+  }
+
+  private func pauseUntilLogin(_ stored: VideoAttachment) async {
+    var record = stored
+    scheduledRetries.removeValue(forKey: record.id)?.cancel()
+    scheduledRetryGenerations[record.id] = nil
+    let generation = advanceUploadGeneration(recordID: record.id)
+    record.uploadGeneration = generation
+    record.awaitsStudentLogin = true
+    record.status = .pending
+    record.firstUploadFailureAt = nil
+    do {
+      try await repository.save(record)
+    } catch {
+      // Keep the persisted attempt recoverable at sign-in if storing the pause failed.
+      if uploadGenerations[record.id] == generation {
+        uploadGenerations[record.id] = stored.uploadGeneration
+      }
+      return
+    }
+    guard isLiveRetryContext(recordID: record.id, generation: generation) else { return }
+    await service.cancelParts(recordID: record.id)
+    guard isLiveRetryContext(recordID: record.id, generation: generation) else { return }
+    broadcast(.updated(record, progress: nil))
+  }
+
+  private static func requiresLogin(for error: any Error) -> Bool {
+    if error is SessionStateReaderError { return true }
+    switch error as? APIError {
+    case .accountSuspended, .authInvalid: return true
+    default: return false
+    }
   }
 
   private static let maximumExportInterruptions = 3

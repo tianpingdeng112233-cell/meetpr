@@ -25,6 +25,14 @@ public actor InMemoryChatRepository: ChatRepository {
     for url in videoCopies { try? FileManager.default.removeItem(at: url) }
   }
 
+  public func submitReport(
+    in conversationID: UUID, reason: ReportReason, explanation: String?, items: [ReportItem]
+  ) async throws {
+    guard conversations.contains(where: { $0.id == conversationID }) else {
+      throw ChatRepositoryError.conversationNotFound
+    }
+  }
+
   public func fetchConversations() async throws -> [ChatConversation] {
     conversations
       .map(conversationForCurrentUser)

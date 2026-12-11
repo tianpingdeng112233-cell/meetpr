@@ -17,6 +17,7 @@ extension Session {
       await tokenStore.clear()
       guard isCurrentSession(generation) else { throw error }
       state = .anonymous
+      noteSuspension(error)
       throw error
     }
   }
@@ -34,6 +35,7 @@ extension Session {
       await tokenStore.clear()
       guard isCurrentSession(generation) else { throw error }
       state = .anonymous
+      noteSuspension(error)
       throw error
     }
   }

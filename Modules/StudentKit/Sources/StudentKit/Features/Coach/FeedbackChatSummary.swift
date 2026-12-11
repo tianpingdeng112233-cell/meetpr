@@ -16,9 +16,9 @@ struct FeedbackChatSummary: View {
           .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
           .foregroundStyle(Color.MeetPR.textSecondary)
       }
-      Text(feedback.text)
+      Text(feedback.isRemoved ? StudentStrings.localized(.contentRemoved) : feedback.text)
         .font(.MeetPR.body(size: MeetPRFontMetrics.size15))
-        .foregroundStyle(Color.MeetPR.textPrimary)
+        .foregroundStyle(feedback.isRemoved ? Color.MeetPR.textMuted : Color.MeetPR.textPrimary)
     }
   }
 

@@ -103,6 +103,7 @@ public struct FeedbackDTO: Codable, Equatable, Sendable {
   public let planExerciseID: UUID?
   public let videoID: UUID?
   public let video: FeedbackVideoDTO?
+  public let removed: Bool?
   public let text: String
   public let postedAt: Date
   public let readAt: Date?
@@ -115,6 +116,7 @@ public struct FeedbackDTO: Codable, Equatable, Sendable {
     planExerciseID: UUID? = nil,
     videoID: UUID? = nil,
     video: FeedbackVideoDTO? = nil,
+    removed: Bool? = nil,
     text: String,
     postedAt: Date,
     readAt: Date? = nil
@@ -126,6 +128,7 @@ public struct FeedbackDTO: Codable, Equatable, Sendable {
     self.planExerciseID = planExerciseID
     self.videoID = videoID
     self.video = video
+    self.removed = removed
     self.text = text
     self.postedAt = postedAt
     self.readAt = readAt
@@ -139,6 +142,7 @@ public struct FeedbackDTO: Codable, Equatable, Sendable {
     case planExerciseID = "planExerciseId"
     case videoID = "videoId"
     case video
+    case removed
     case text
     case postedAt
     case readAt

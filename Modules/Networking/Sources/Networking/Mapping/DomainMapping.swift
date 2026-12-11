@@ -152,6 +152,7 @@ extension FeedbackDTO {
       planExerciseID: planExerciseID,
       videoID: videoID,
       video: video?.toDomain(),
+      removed: removed,
       text: text,
       postedAt: postedAt,
       readAt: readAt

@@ -25,3 +25,10 @@ extension APIClient {
     try await putNoContent(path: "/me/password", body: request, accessToken: accessToken)
   }
 }
+
+extension APIClient {
+  public func unbindStudent(accessToken: String) async throws {
+    struct EmptyBody: Encodable {}
+    try await postNoContent(path: "/student/unbind", body: EmptyBody(), accessToken: accessToken)
+  }
+}

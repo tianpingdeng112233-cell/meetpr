@@ -4,8 +4,8 @@ import OSLog
 import RepositoryContracts
 
 public actor NetworkChatRepository: ChatRepository {
-  private let apiClient: APIClient
-  private let session: any SessionStateReader
+  let apiClient: APIClient
+  let session: any SessionStateReader
   private let uploader: OSSPartUploader
 
   public init(
@@ -251,6 +251,7 @@ public actor NetworkChatRepository: ChatRepository {
       return error
     }
     switch (statusCode, BackendErrorEnvelope.machineCode(from: error)) {
+    case (422, "CONTENT_BLOCKED"): return ChatRepositoryError.contentBlocked
     case (403, "CHAT_BIND_REQUIRED"):
       return ChatRepositoryError.bindRequired
     case (404, "CONVERSATION_NOT_FOUND"):

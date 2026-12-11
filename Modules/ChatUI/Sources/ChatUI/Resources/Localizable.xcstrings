@@ -1,6 +1,29 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "chat.contentBlocked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This content violates our guidelines and cannot be sent."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内容含违规信息，无法发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "內容含違規資訊，無法傳送"
+          }
+        }
+      }
+    },
     "chat.addAttachment": {
       "extractionState": "manual",
       "localizations": {

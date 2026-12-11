@@ -8,6 +8,8 @@ import Foundation
 /// clean and the backend impl carries no no-op seed method (refines spec 024 §3.3).
 public protocol StudentFeedbackRepository: Sendable {
   func fetchInbox(studentID: UUID) async throws -> [CoachFeedback]
+  /// A report needs the current moderation result even when the inbox can display cached rows.
+  func fetchInbox(studentID: UUID, allowingCache: Bool) async throws -> [CoachFeedback]
   func postFeedback(
     studentID: UUID,
     dayDate: Date?,
@@ -31,6 +33,10 @@ public enum StudentFeedbackRepositoryError: Error, Equatable, Sendable {
 }
 
 extension StudentFeedbackRepository {
+  public func fetchInbox(studentID: UUID, allowingCache: Bool) async throws -> [CoachFeedback] {
+    try await fetchInbox(studentID: studentID)
+  }
+
   public func postFeedback(
     studentID: UUID,
     dayDate: Date?,

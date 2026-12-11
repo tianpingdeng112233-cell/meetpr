@@ -25,6 +25,7 @@ public struct APIResponse: Sendable, Equatable {
 
 public enum APIError: Error, Equatable, Sendable {
   case invalidResponse
+  case accountSuspended(rejectedToken: String)
   case authInvalid
   case httpStatus(Int, Data)
 }
@@ -268,6 +269,9 @@ public final class APIClient: Sendable {
     ).data
   }
 
+}
+
+extension APIClient {
   private func performResponse(
     _ request: URLRequest,
     unauthorizedAccessToken: String? = nil,
@@ -279,6 +283,7 @@ public final class APIClient: Sendable {
     request.setValue("set-weight-nullable", forHTTPHeaderField: "X-MeetPR-Caps")
     var response = try await transport(request)
 
+    try reportSuspension(response, token: unauthorizedAccessToken)
     if response.statusCode == 401,
       let rejectedAccessToken = unauthorizedAccessToken,
       let recover = unauthorizedRecoveryStore.recovery()
@@ -287,6 +292,7 @@ public final class APIClient: Sendable {
       var retryRequest = request
       authorize(&retryRequest, accessToken: recoveredAccessToken)
       response = try await transport(retryRequest)
+      try reportSuspension(response, token: recoveredAccessToken)
     }
 
     guard !(unauthorizedAccessToken != nil && response.statusCode == 401) else {
@@ -301,6 +307,15 @@ public final class APIClient: Sendable {
       throw APIError.httpStatus(response.statusCode, response.data)
     }
     return response
+  }
+
+  private func reportSuspension(_ response: APIResponse, token: String?) throws {
+    guard response.statusCode == 401, let token else { return }
+    let error = APIError.httpStatus(401, response.data)
+    guard BackendErrorEnvelope.machineCode(from: error) == "ACCOUNT_SUSPENDED" else { return }
+    errorContinuation.yield(.accountSuspended(rejectedToken: token))
+    // Pending writes can resume after this account signs in again.
+    throw SessionStateReaderError.authenticationExpired
   }
 
   private static func liveTransport(request: URLRequest) async throws -> APIResponse {

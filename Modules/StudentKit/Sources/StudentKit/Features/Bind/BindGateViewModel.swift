@@ -47,13 +47,17 @@ public final class BindGateViewModel {
 
   let firstRun: BindFirstRunExperience
 
+  private let defaults: UserDefaults
+  public private(set) var isUnbinding = false
+  /// Binding being self-ended now; a refresh before the POST reply must stay silent.
+  private var unbindingRequestID: UUID?
   private let bind: any BindRepository
   private let stash: any PendingBindCodeStoring
   private let isOnboardingComplete: @Sendable () async -> Bool
   private let studentId: UUID
   /// Evaluation routing source (spec 033 §11); nil keeps the pre-033
   /// behavior (accepted → straight to the 5 tabs).
-  private let evaluations: (any EvaluationRepository)?
+  let evaluations: (any EvaluationRepository)?
   private let willApplyBindingChange:
     @MainActor @Sendable (_ oldCoachID: UUID?, _ newCoachID: UUID?) async -> Void
   /// Orders overlapping `load()` / `refresh()` fetches so the newest wins,
@@ -78,6 +82,7 @@ public final class BindGateViewModel {
         _ oldCoachID: UUID?, _ newCoachID: UUID?
       ) async -> Void = { _, _ in }
   ) {
+    self.defaults = firstRunDefaults
     self.firstRun = BindFirstRunExperience(studentID: studentId, defaults: firstRunDefaults)
     self.studentId = studentId
     self.bind = bind
@@ -89,6 +94,35 @@ public final class BindGateViewModel {
       BindOfflineRecovery(studentID: studentId, defaults: firstRunDefaults, hasCachedTraining: $0)
     }
     self.willApplyBindingChange = willApplyBindingChange
+  }
+
+}
+
+extension BindGateViewModel {
+  private var selfUnboundKey: String { "meetpr.bind.selfUnbound.\(studentId.uuidString)" }
+
+  private func unboundNotice(for request: BindRequest?) -> BindNotice? {
+    if let request,
+      request.id == unbindingRequestID
+        || defaults.string(forKey: selfUnboundKey) == request.id.uuidString
+    {
+      return nil
+    }
+    return Self.notice(for: request)
+  }
+
+  public func unbind(requestID: UUID) async throws {
+    guard case .bound(let request) = state, request.id == requestID, !isUnbinding else { return }
+    isUnbinding = true
+    unbindingRequestID = requestID
+    defer { (isUnbinding, unbindingRequestID) = (false, nil) }
+    try await bind.unbind()
+    defaults.set(request.id.uuidString, forKey: selfUnboundKey)
+    guard case .bound(let current) = state, current.id == requestID else { return }
+    fetchGeneration &+= 1
+    offlineRecovery?.remember(nil)
+    stash.clear(studentId: studentId)
+    await apply(.needsCode(prefillDisplayName: nil, notice: nil), generation: fetchGeneration)
   }
 
   public func load() async {
@@ -123,38 +157,6 @@ public final class BindGateViewModel {
       return await resolveUnbound(latest: mine)
     }
     return .failed
-  }
-
-  /// 2026-07-13 (David): the evaluation period is sealed for beta — accepted
-  /// students route straight to the 5 tabs even when a legacy uncompleted
-  /// period exists (defer ≠ delete; spec 033 code stays dormant). Flip to
-  /// false to restore the spec 033 §11 evaluation sub-route below.
-  private static let evaluationSealed = true
-
-  /// Accepted → `.bound` while sealed (above). Unsealed behavior
-  /// (spec 033 §11): a live (uncompleted) evaluation period shows the
-  /// single-page state; no period / completed → the 5 tabs. A fetch failure
-  /// must NOT fold into `.bound` — that would let an in-evaluation student
-  /// through to the 5 tabs on a network blip (Codex review P1) — so it
-  /// lands on the full-screen retry like the `mine` fetch above.
-  private func boundState(for request: BindRequest) async -> BindGateState {
-    if Self.evaluationSealed {
-      return .bound(request)
-    }
-    guard !request.skipEvaluation, let evaluations else {
-      return .bound(request)
-    }
-    let evaluation: EvaluationPeriod?
-    do {
-      evaluation = try await evaluations.fetchMyEvaluation()
-    } catch {
-      if error.isTaskCancellation { return state }
-      return .failed
-    }
-    guard let evaluation, evaluation.completedAt == nil else {
-      return .bound(request)
-    }
-    return .evaluationActive(request, evaluation)
   }
 
   /// Soft refresh for the pending page (pull-to-refresh / scenePhase): only
@@ -263,7 +265,7 @@ public final class BindGateViewModel {
 
   private func resolveUnbound(latest: BindRequest?) async -> BindGateState {
     guard let pending = stash.peek(studentId: studentId) else {
-      return .needsCode(prefillDisplayName: nil, notice: Self.notice(for: latest))
+      return .needsCode(prefillDisplayName: nil, notice: unboundNotice(for: latest))
     }
 
     guard await isOnboardingComplete() else {
@@ -324,7 +326,7 @@ public final class BindGateViewModel {
         return .pendingAcceptance(mine)
       }
     case .none, .rejected, .expired, .cancelled:
-      return .needsCode(prefillDisplayName: nil, notice: Self.notice(for: mine))
+      return .needsCode(prefillDisplayName: nil, notice: unboundNotice(for: mine))
     }
     return .failed
   }

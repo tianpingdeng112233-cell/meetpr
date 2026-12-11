@@ -46,6 +46,12 @@ public protocol BindRepository: Sendable {
   /// expiry before reading — the client never self-judges expiry). nil when
   /// the student never submitted one.
   func myBindRequest() async throws -> BindRequest?
+  /// Ends the student’s current accepted binding.
+  func unbind() async throws
   /// own + pending → cancelled; non-pending throws `BindRequestError.notPending`.
   func cancelBindRequest(id: UUID) async throws
+}
+
+extension BindRepository {
+  public func unbind() async throws { throw URLError(.unsupportedURL) }
 }

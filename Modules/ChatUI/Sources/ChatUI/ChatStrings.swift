@@ -51,6 +51,7 @@ enum ChatStrings {
   static let image = localized("chat.image")
   static let imageUnavailable = localized("chat.imageUnavailable")
   static let sending = localized("chat.sending")
+  static let contentBlocked = localized("chat.contentBlocked")
   static let sendFailed = localized("chat.sendFailed")
   static let retry = localized("chat.retry")
   static let delivered = localized("chat.delivered")

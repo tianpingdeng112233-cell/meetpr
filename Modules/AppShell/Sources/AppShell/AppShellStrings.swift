@@ -33,6 +33,9 @@ enum AppShellStrings {
     localized(String.LocalizationValue(analyticsPrivacyBodyKey(for: track)))
   }
 
+  static let accountSuspended = localized("appShell.accountSuspended")
+  static let suspensionContact = localized("appShell.suspensionContact")
+  static let leaveMessage = localized("appShell.leaveMessage")
   static let acknowledge = localized("appShell.acknowledge")
   static let demoCoach = localized("appShell.demo.coach")
   static let demoStudent = localized("appShell.demo.student")

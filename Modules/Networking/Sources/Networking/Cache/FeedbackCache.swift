@@ -9,7 +9,14 @@ public actor FeedbackCache {
   }
 
   public func save(feedback: [CoachFeedback], studentID: UUID) async throws {
-    try await store.save(feedback, fileName: "student-\(studentID.uuidString)-feedback.json")
+    let fileName = "student-\(studentID.uuidString)-feedback.json"
+    // Platform removal is one-way. A response that was in flight before the removal
+    // must not write the original text back for offline reads.
+    let removed = Dictionary(
+      ((await store.load(fileName: fileName)) ?? []).filter(\.isRemoved).map { ($0.id, $0) },
+      uniquingKeysWith: { first, _ in first })
+    let merged = feedback.map { item in item.isRemoved ? item : removed[item.id] ?? item }
+    try await store.save(merged, fileName: fileName)
   }
 
   public func loadFeedback(studentID: UUID) async -> [CoachFeedback]? {

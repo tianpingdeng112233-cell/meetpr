@@ -38,7 +38,9 @@ struct StudentBlackGoldChatView: View {
   private let sendCoordinator: ChatSendCoordinator
 
   @State private var viewModel: ConversationViewModel
-  @State private var draft = ""
+  @State private var drafts = ChatComposerDrafts()
+  @State private var showsReportMenu = false
+  @State private var notice: String?
   @State private var showsVideoPicker = false
   @State private var videoPlaybackUnavailable = false
   @State private var showsCamera = false
@@ -51,6 +53,8 @@ struct StudentBlackGoldChatView: View {
   @State private var selectedImage: StudentChatImageSelection?
   @State private var showsSetRefPicker = false
   @State private var selectedVideo: StudentSelectedChatVideo?
+  @State private var reportReturnPosition: String?
+  @State private var isOnScreen = false
   @State private var scrollPosition: String?
   // Mockup 865 positions the target card's bottom near the viewport bottom;
   // history restoration (B4) needs a top anchor instead, so the anchor is
@@ -102,43 +106,86 @@ struct StudentBlackGoldChatView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      chatHeader
-      if didChooseInitialScrollPosition && isConversationEmpty {
-        // The first row starts with a fresh scroll view at the current keyboard height.
-        StudentEmptyConversationState(coachName: coachName)
-          .padding(.horizontal, MeetPRSpacing.point18)
-          // The previous bottom-anchored placeholder was centered one content inset higher.
-          .offset(y: -MeetPRSpacing.point18)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else if didChooseInitialScrollPosition {
-        ScrollViewReader { reader in
-          timeline(reader)
-            .opacity(isPositioningEntry ? 0 : 1)
-            .accessibilityHidden(isPositioningEntry)
-            .allowsHitTesting(!isPositioningEntry)
-            .overlay { if isPositioningEntry { ProgressView() } }
-            .task(id: entryAnchor) {
-              guard let entryAnchor, !entryIsPositioned else { return }
-              reader.scrollTo(entryAnchor, anchor: .bottom)
-              // A removed target or a missing geometry callback must not block the conversation.
-              try? await Task.sleep(for: .seconds(1))
-              if !Task.isCancelled && !entryIsPositioned {
-                self.entryAnchor = nil
+      if viewModel.reportStep != nil {
+        StudentReportHeader(model: viewModel)
+      } else {
+        chatHeader
+      }
+      // One timeline view across report steps: rebuilding it lost the scroll position.
+      ZStack {
+        if didChooseInitialScrollPosition && isConversationEmpty {
+          // The first row starts with a fresh scroll view at the current keyboard height.
+          StudentEmptyConversationState(coachName: coachName)
+            .padding(.horizontal, MeetPRSpacing.point18)
+            // The previous bottom-anchored placeholder was centered one content inset higher.
+            .offset(y: -MeetPRSpacing.point18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if didChooseInitialScrollPosition {
+          ScrollViewReader { reader in
+            timeline(reader)
+              .opacity(isPositioningEntry || viewModel.reportStep == .reason ? 0 : 1)
+              .accessibilityHidden(isPositioningEntry || viewModel.reportStep == .reason)
+              .allowsHitTesting(!isPositioningEntry && viewModel.reportStep != .reason)
+              .overlay { if isPositioningEntry { ProgressView() } }
+              .task(id: entryAnchor) {
+                guard let entryAnchor, !entryIsPositioned else { return }
+                reader.scrollTo(entryAnchor, anchor: .bottom)
+                // A removed target or a missing geometry callback must not block the conversation.
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled && !entryIsPositioned {
+                  self.entryAnchor = nil
+                }
               }
+          }
+        } else {
+          ProgressView()
+            .tint(Color.MeetPR.gold500)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onChange(of: initialEntry, initial: true) { _, entry in
+              guard case .position(let target) = entry else { return }
+              entryAnchor = target
+              scrollPosition = target
+              didChooseInitialScrollPosition = true
             }
         }
+        if viewModel.reportStep == .reason { StudentReportReasons(model: viewModel) }
+      }
+      if viewModel.reportStep != nil {
+        StudentReportFooter(model: viewModel) { notice = StudentStrings.localized(.reportSuccess) }
       } else {
-        ProgressView()
-          .tint(Color.MeetPR.gold500)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .onChange(of: initialEntry, initial: true) { _, entry in
-            guard case .position(let target) = entry else { return }
-            entryAnchor = target
-            scrollPosition = target
-            didChooseInitialScrollPosition = true
+        composer
+      }
+    }
+    .overlayPreferenceValue(ReportMenuAnchor.self) { anchor in
+      if showsReportMenu, let anchor {
+        GeometryReader { proxy in
+          Color.clear.contentShape(Rectangle()).onTapGesture { showsReportMenu = false }
+          StudentReportMenu {
+            showsReportMenu = false
+            reportReturnPosition = scrollPosition ?? timelineItems.last?.id
+            let inbox = coordinator.feedbackViewModel
+            let studentID = viewModel.currentUserID
+            viewModel.beginReport {
+              await inbox.refresh(studentID: studentID, allowingCache: false)
+            }
+          }
+          .position(x: proxy[anchor].maxX - 84, y: proxy[anchor].maxY + 36)
+        }
+      }
+    }
+    .preference(key: ReportTabBarHiddenKey.self, value: isVisible && viewModel.reportStep != nil)
+    .overlay(alignment: .top) {
+      if let notice {
+        Text(notice).font(.subheadline.bold())
+          .padding().foregroundStyle(Color.MeetPR.bgBase)
+          .background(Color.MeetPR.textPrimary, in: .capsule)
+          .padding(.top, MeetPRSpacing.point64)
+          .allowsHitTesting(false)
+          .task(id: notice) {
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            self.notice = nil
           }
       }
-      composer
     }
     .modifier(
       StudentChatVideoPicker(
@@ -179,6 +226,7 @@ struct StudentBlackGoldChatView: View {
           scrollPosition = nil
         }
         entryAnchor = nil
+        showsReportMenu = false
         viewModel.isReadingActive = false
         feedbackPlayback.cancel()
       }
@@ -186,13 +234,29 @@ struct StudentBlackGoldChatView: View {
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { viewModel.isReadingActive = false }
     }
-    .onDisappear { viewModel.isReadingActive = false }
+    .onChange(of: coordinator.feedbackItems, initial: true) { _, feedback in
+      viewModel.updateReportedFeedback(feedback)
+    }
+    .onAppear { isOnScreen = true }
+    .onDisappear {
+      isOnScreen = false
+      viewModel.isReadingActive = false
+    }
+    .task(id: viewModel.reportStep == nil) {
+      guard viewModel.reportStep == nil, let position = reportReturnPosition else { return }
+      reportReturnPosition = nil
+      scrollPosition = nil
+      await Task.yield()
+      guard !Task.isCancelled else { return }
+      scrollPosition = position
+    }
     .sheet(isPresented: $showsSetRefPicker) {
       if let setRefSharing {
         SetRefSharePicker(
           context: setRefSharing,
           conversationID: viewModel.conversationID,
           coordinator: sendCoordinator,
+          onBlocked: { restoreBlockedDraft($0) },
           onStaged: { showsSetRefPicker = false }
         )
       }
@@ -276,7 +340,20 @@ struct StudentBlackGoldChatView: View {
   }
 
   private var chatHeader: some View {
-    StudentCoachHeader(coachName: coachName)
+    StudentCoachHeader(coachName: coachName) {
+      Button {
+        showsReportMenu.toggle()
+      } label: {
+        // Plain nav-bar glyph (David 2026-12-01): no fill, no inverted open state.
+        Image(systemName: "ellipsis")
+          .font(.system(size: MeetPRFontMetrics.size20, weight: .semibold))
+          .foregroundStyle(Color.MeetPR.textPrimary)
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
+      }
+      .accessibilityLabel(StudentStrings.localized(.more))
+      .anchorPreference(key: ReportMenuAnchor.self, value: .bounds) { $0 }
+    }
   }
 
   /// Mockup lines 637-645: one chronological scroll merging chat, plan, and
@@ -300,10 +377,11 @@ struct StudentBlackGoldChatView: View {
         }
 
       }
-      .padding(MeetPRSpacing.point18)
       .scrollTargetLayout()
+      .padding(.vertical, MeetPRSpacing.point18)
       .coordinateSpace(name: Self.contentCoordinateSpace)
     }
+    .padding(.horizontal, MeetPRSpacing.point18)
     .coordinateSpace(name: Self.viewportCoordinateSpace)
     .onGeometryChange(for: CGFloat.self) {
       $0.size.height
@@ -333,7 +411,11 @@ struct StudentBlackGoldChatView: View {
   ) -> some View {
     VStack(spacing: MeetPRSpacing.point10) {
       if let separator { ChatTimestampSeparator(separator) }
-      timelineRow(item)
+      if viewModel.reportStep == .selection {
+        StudentReportRow(model: viewModel, item: reportItem(item)) { timelineRow(item) }
+      } else {
+        timelineRow(item)
+      }
     }
     .id(item.id)
     .background {
@@ -372,19 +454,36 @@ struct StudentBlackGoldChatView: View {
     }
   }
 
+  private func reportItem(_ item: StudentChatTimelineItem) -> ReportItem? {
+    switch item {
+    case .chat(.message(let message, _)): viewModel.reportItem(for: message)
+    case .feedback(let feedback):
+      viewModel.reportItem(for: feedback, coachID: coordinator.activeCoach?.coachID)
+    case .chat(.pending), .plan: nil
+    }
+  }
+
   @ViewBuilder
   private func timelineRow(_ item: StudentChatTimelineItem) -> some View {
     switch item {
     case .chat(.pending(let pending)):
-      StudentPendingMessageRow(
-        item: pending, retry: { viewModel.retry(clientID: pending.clientID) })
+      StudentPendingMessageRow(item: pending) {
+        Task {
+          sendCoordinator.retry(in: pending.conversationID, clientID: pending.clientID)
+          guard
+            let rejected = await sendCoordinator.takeBlockedDraft(
+              in: pending.conversationID, clientID: pending.clientID)
+          else { return }
+          restoreBlockedDraft(rejected)
+        }
+      }
     case .chat(.message(let message, _)):
       chatMessageRow(message)
     case .plan(let notice):
       StudentPlanChatCard(notice: notice, action: openTraining)
     case .feedback(let feedback):
       StudentFeedbackChatCard(
-        feedback: feedback, model: coordinator.feedbackViewModel, isVisible: isVisible,
+        feedback: feedback, model: coordinator.feedbackViewModel, isVisible: isReadingTimeline,
         playback: feedbackPlayback
       )
       .background {
@@ -405,7 +504,15 @@ struct StudentBlackGoldChatView: View {
 
   @ViewBuilder
   private func chatMessageRow(_ message: ChatMessage) -> some View {
-    if message.exerciseRef?.version == 1 {
+    if message.isRemoved {
+      Text(StudentStrings.localized(.contentRemoved))
+        .foregroundStyle(Color.MeetPR.textMuted)
+        .padding(MeetPRSpacing.space3)
+        .background(Color.MeetPR.surfaceElevated, in: .rect(cornerRadius: MeetPRRadius.card))
+        .frame(
+          maxWidth: .infinity,
+          alignment: message.senderID == viewModel.currentUserID ? .trailing : .leading)
+    } else if message.exerciseRef?.version == 1 {
       ExerciseNoteCard(message: message)
         .padding(
           message.senderID == viewModel.currentUserID ? .leading : .trailing,
@@ -466,7 +573,14 @@ struct StudentBlackGoldChatView: View {
   /// upward-arrow send control. Sending stays on spec 058's coordinator path.
   private var composer: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
-      if let stagedSetRef = viewModel.stagedSetRef {
+      if let rejected = drafts.editing {
+        HStack {
+          Text(rejected.referenceLabel ?? StudentStrings.localized(.contentBlocked))
+            .lineLimit(1)
+          Spacer()
+          Button(StudentStrings.localized(.addedCancel)) { drafts.finishEditing() }
+        }.font(.footnote)
+      } else if let stagedSetRef = viewModel.stagedSetRef {
         HStack(spacing: MeetPRSpacing.space2) {
           Image(systemName: "dumbbell")
             .foregroundStyle(Color.MeetPR.gold500)
@@ -528,18 +642,18 @@ struct StudentBlackGoldChatView: View {
         .menuOrder(.fixed)
         .accessibilityIdentifier("coach.attachments")
         HStack(spacing: MeetPRSpacing.space2) {
-          TextField(composerPlaceholder, text: $draft, axis: .vertical)
+          TextField(composerPlaceholder, text: $drafts.text, axis: .vertical)
             .lineLimit(1...5)
             .font(.MeetPR.body(size: MeetPRFontMetrics.size14))
             .textFieldStyle(.plain)
             .foregroundStyle(Color.MeetPR.textPrimary)
             .padding(.vertical, MeetPRSpacing.point11)
-            .onChange(of: draft) { _, value in
+            .onChange(of: drafts.text) { _, value in
               viewModel.clearSetRefSendError()
-              if viewModel.stagedSetRef == nil,
+              if drafts.editing == nil, viewModel.stagedSetRef == nil,
                 value.count > ConversationViewModel.maximumTextLength
               {
-                draft = String(value.prefix(ConversationViewModel.maximumTextLength))
+                drafts.text = String(value.prefix(ConversationViewModel.maximumTextLength))
               }
             }
 
@@ -586,15 +700,16 @@ struct StudentBlackGoldChatView: View {
   }
 
   private var canSend: Bool {
+    if let editing = drafts.editing { return editing.allows(drafts.text) }
     if let setRefLength {
       return !setRefLength.isOverLimit
     }
-    return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      && draft.count <= ConversationViewModel.maximumTextLength
+    return !drafts.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && drafts.text.count <= ConversationViewModel.maximumTextLength
   }
 
   private var setRefLength: SetRefComposerLength? {
-    viewModel.stagedSetRefLength(note: draft)
+    drafts.editing == nil ? viewModel.stagedSetRefLength(note: drafts.text) : nil
   }
 
   private var composerPlaceholder: String {
@@ -637,12 +752,33 @@ struct StudentBlackGoldChatView: View {
   }
 
   private func send() {
-    let clientID =
-      viewModel.stagedSetRef == nil
-      ? viewModel.sendText(draft)
-      : viewModel.sendStagedSetRef(note: draft)
-    guard clientID != nil else { return }
-    draft = ""
+    let submitted = drafts.text
+    let clientID: String?
+    if let editing = drafts.editing {
+      clientID = try? sendCoordinator.sendEdited(editing, text: submitted)
+    } else if viewModel.stagedSetRef != nil {
+      clientID = viewModel.sendStagedSetRef(note: submitted)
+    } else {
+      clientID = viewModel.sendText(submitted)
+    }
+    guard let clientID else { return }
+    drafts.finishEditing()
+    Task {
+      if let rejected = await sendCoordinator.takeBlockedDraft(
+        in: viewModel.conversationID, clientID: clientID)
+      {
+        restoreBlockedDraft(rejected, submitted: submitted)
+      }
+    }
+  }
+
+  private func restoreBlockedDraft(_ rejected: BlockedChatDraft, submitted: String? = nil) {
+    let exceedsLimit = drafts.restore(rejected, submittedText: submitted)
+    notice = StudentStrings.localized(.contentBlocked)
+    if exceedsLimit {
+      notice = [notice, StudentStrings.localized(.separateDrafts)].compactMap { $0 }.joined(
+        separator: "\n")
+    }
   }
 
   private func openVideo(for message: ChatMessage) {
@@ -686,6 +822,7 @@ struct StudentBlackGoldChatView: View {
   }
 
   private func openTraining() {
+    guard isReadingTimeline else { return }
     coordinator.markCurrentPlanSeen()
     dismiss()
     Task { @MainActor in
@@ -698,8 +835,13 @@ struct StudentBlackGoldChatView: View {
     entryAnchor != nil && !entryIsPositioned
   }
 
+  /// The student can actually see the timeline: entry positioning is done, the reason
+  /// page is not covering it, and no menu, picker or media viewer sits on top.
   private var isReadingTimeline: Bool {
-    isVisible && scenePhase == .active && didChooseInitialScrollPosition && !isPositioningEntry
+    isOnScreen && isVisible && scenePhase == .active && didChooseInitialScrollPosition
+      && !isPositioningEntry && viewModel.reportStep != .reason && !showsReportMenu
+      && !showsSetRefPicker && !showsVideoPicker && !showsCamera && !showsPhotoPreview
+      && selectedImage == nil && selectedVideo == nil && feedbackPlayback.selection == nil
   }
 
   private var initialEntry: StudentChatTimeline.Entry {
@@ -726,7 +868,7 @@ struct StudentBlackGoldChatView: View {
   private func markFeedbackRead(_ feedback: CoachFeedback) {
     guard feedbackBeingMarkedRead.insert(feedback.id).inserted else { return }
     Task {
-      await coordinator.markFeedbackRead(feedback)
+      if isReadingTimeline { await coordinator.markFeedbackRead(feedback) }
       feedbackBeingMarkedRead.remove(feedback.id)
     }
   }

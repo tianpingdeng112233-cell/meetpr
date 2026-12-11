@@ -16,6 +16,13 @@ extension VideoUploadManager {
     await failureNotifier.cancelLegacyTimeouts()
     activateBackgroundHandling()
     if let records = try? await repository.fetchAll(studentID: studentID), !records.isEmpty {
+      for var record in records where record.awaitsStudentLogin && record.studentID == studentID {
+        guard !Task.isCancelled, (try? requireLiveSnapshotGeneration(from: record)) != nil else {
+          continue
+        }
+        record.awaitsStudentLogin = false
+        try? await repository.save(record)
+      }
       await prepareUploadHandling()
     }
     recoveringStudentIDs.insert(studentID)
@@ -46,7 +53,9 @@ extension VideoUploadManager {
     guard await !service.isBackgroundWakeActive() else { return }
     let records = (try? await repository.fetchAll(studentID: studentID)) ?? []
     for record in records
-    where record.status != .failed && record.status != .uploaded && record.pendingDraftID == nil {
+    where !record.awaitsStudentLogin && record.status != .failed && record.status != .uploaded
+      && record.pendingDraftID == nil
+    {
       if record.transfer.consecutiveExportInterruptions != nil,
         let generation = record.uploadGeneration, scheduledRetryGenerations[record.id] == generation
       {
@@ -73,7 +82,9 @@ extension VideoUploadManager {
     let records = (try? await repository.fetchAll(studentID: studentID)) ?? []
     var startedTasks: [Task<Void, Never>] = []
     for record in records
-    where record.status != .uploaded && record.status != .failed && record.pendingDraftID == nil {
+    where !record.awaitsStudentLogin && record.status != .uploaded && record.status != .failed
+      && record.pendingDraftID == nil
+    {
       if let task = await recoverDormantUpload(record) {
         startedTasks.append(task)
       }

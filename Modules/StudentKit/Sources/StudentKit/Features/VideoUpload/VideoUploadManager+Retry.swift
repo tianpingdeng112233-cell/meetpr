@@ -13,6 +13,7 @@ extension VideoUploadManager {
     guard !removingRecordIDs.contains(attachmentID),
       activeUploads[attachmentID] == nil,
       var record = try? await repository.fetch(id: attachmentID),
+      !record.awaitsStudentLogin,
       VideoDeliveryPresentation.hasFailure(record) || record.firstUploadFailureAt != nil
         || record.pendingDraftID != nil
     else { return }
@@ -136,7 +137,7 @@ extension VideoUploadManager {
       isLiveRetryContext(recordID: recordID, generation: generation)
     else { return }
     guard let record = try? await repository.fetch(id: recordID),
-      record.status != .uploaded, record.status != .failed,
+      !record.awaitsStudentLogin, record.status != .uploaded, record.status != .failed,
       record.firstUploadFailureAt != nil || record.transfer.consecutiveExportInterruptions != nil,
       scheduledRetryGenerations[recordID] == generation,
       isLiveRetryContext(recordID: recordID, generation: generation)
@@ -229,7 +230,7 @@ extension VideoUploadManager {
       return nil
     }
     guard var record = try? await repository.fetch(id: staleRecord.id),
-      record.status != .uploaded
+      !record.awaitsStudentLogin, record.status != .uploaded
     else { return nil }
     guard isLiveRetryContext(recordID: record.id, generation: generation) else { return nil }
     scheduledRetries[record.id]?.cancel()

@@ -214,10 +214,12 @@ public struct AuthValidationIssueDTO: Codable, Equatable, Sendable {
 }
 
 public struct AuthErrorEnvelopeDTO: Codable, Equatable, Sendable {
+  public let reason: String?
   public let error: String
   public let issues: [AuthValidationIssueDTO]?
 
-  public init(error: String, issues: [AuthValidationIssueDTO]? = nil) {
+  public init(error: String, reason: String? = nil, issues: [AuthValidationIssueDTO]? = nil) {
+    self.reason = reason
     self.error = error
     self.issues = issues
   }

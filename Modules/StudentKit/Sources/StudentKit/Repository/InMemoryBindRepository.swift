@@ -87,6 +87,15 @@ public actor InMemoryBindRepository: BindRepository {
     )
   }
 
+  public func unbind() async throws {
+    guard let current = latest, current.status == .accepted else { throw BindRequestError.notFound }
+    latest = BindRequest(
+      id: current.id, studentId: current.studentId, coachId: current.coachId,
+      coachDisplayName: current.coachDisplayName, inviteCodeId: current.inviteCodeId,
+      status: .cancelled, submittedAt: current.submittedAt, respondedAt: current.respondedAt,
+      endedAt: now(), expiredAt: current.expiredAt)
+  }
+
   // MARK: - Test/demo helpers
 
   /// Simulates the coach responding (accept/reject) out of band.

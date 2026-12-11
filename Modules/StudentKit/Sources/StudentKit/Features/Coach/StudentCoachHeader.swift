@@ -1,9 +1,19 @@
 import DesignSystem
 import SwiftUI
 
-struct StudentCoachHeader: View {
+struct StudentCoachHeader<Trailing: View>: View {
   let coachName: String
-  var isExample = false
+  let isExample: Bool
+  let trailing: Trailing
+
+  init(
+    coachName: String, isExample: Bool = false,
+    @ViewBuilder trailing: () -> Trailing = { EmptyView() }
+  ) {
+    self.coachName = coachName
+    self.isExample = isExample
+    self.trailing = trailing()
+  }
 
   var body: some View {
     HStack(spacing: MeetPRSpacing.space3) {
@@ -22,6 +32,7 @@ struct StudentCoachHeader: View {
 
       Spacer()
       if isExample { ExampleBadge() }
+      trailing
     }
     .padding(.horizontal, MeetPRSpacing.point18)
     .padding(.top, MeetPRSpacing.space1)
