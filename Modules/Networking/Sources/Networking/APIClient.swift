@@ -233,7 +233,7 @@ public final class APIClient: Sendable {
     return baseURL.appending(path: path)
   }
 
-  private func url(path: String, queryItems: [URLQueryItem] = []) -> URL {
+  func url(path: String, queryItems: [URLQueryItem] = []) -> URL {
     var url = baseURL
     let normalizedPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
     for component in normalizedPath.split(separator: "/") {
@@ -255,7 +255,7 @@ public final class APIClient: Sendable {
     return resolvedURL
   }
 
-  private func authorize(_ request: inout URLRequest, accessToken: String) {
+  func authorize(_ request: inout URLRequest, accessToken: String) {
     request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "authorization")
   }
 
@@ -272,7 +272,7 @@ public final class APIClient: Sendable {
 }
 
 extension APIClient {
-  private func performResponse(
+  func performResponse(
     _ request: URLRequest,
     unauthorizedAccessToken: String? = nil,
     additionalAcceptedStatusCodes: Set<Int> = []
@@ -378,21 +378,6 @@ extension APIClient {
 
 private struct MinimumAppVersion: Decodable, Sendable {
   let minBuild: Int
-}
-
-extension APIClient {
-  public func postMultipart(path: String, body: Data, boundary: String, accessToken: String)
-    async throws -> APIResponse
-  {
-    var request = URLRequest(url: url(path: path))
-    request.httpMethod = "POST"
-    request.httpBody = body
-    request.setValue(
-      "multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-    request.setValue("application/json", forHTTPHeaderField: "Accept")
-    authorize(&request, accessToken: accessToken)
-    return try await performResponse(request, unauthorizedAccessToken: accessToken)
-  }
 }
 
 private final class UnauthorizedRecoveryStore: @unchecked Sendable {
