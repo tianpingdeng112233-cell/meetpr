@@ -6,6 +6,59 @@ import Testing
 
 @MainActor
 @Suite struct RecordingAlbumSaveTests {
+  @Test func deferringAlbumPermissionHandsOffTheRecording() async throws {
+    try await checkRecordingUse(permission: nil, expectedWrites: 0, expectedDenials: 0)
+  }
+
+  @Test func allowingAlbumPermissionSavesAndHandsOffTheRecording() async throws {
+    try await checkRecordingUse(permission: true, expectedWrites: 1, expectedDenials: 0)
+  }
+
+  @Test func denyingAlbumPermissionReportsFailureAndHandsOffTheRecording() async throws {
+    try await checkRecordingUse(permission: false, expectedWrites: 0, expectedDenials: 1)
+  }
+
+  private func checkRecordingUse(permission: Bool?, expectedWrites: Int, expectedDenials: Int)
+    async throws
+  {
+    let original = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+    let bytes = Data([1, 2, 3])
+    try bytes.write(to: original)
+    defer { try? FileManager.default.removeItem(at: original) }
+
+    let probe = AlbumProbe(.emptyBadge, original: original, output: original)
+    let job = RecordingAlbumSave(export: probe.export, save: probe.save)
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let preference = "videoRecorder.saveToPhotoLibrary"
+    defaults.set(true, forKey: preference)
+    var picked: [URL] = []
+    var saving: Task<Void, Error>?
+    var notices = 0
+    var denials = 0
+    let accepted = await RecordingAlbumSave.authorizeAndUse(
+      saveToAlbum: defaults.bool(forKey: preference),
+      authorize: {
+        notices += 1
+        return permission
+      },
+      isPresented: { true },
+      accept: { save in
+        saving = job.use(original: original, badge: nil, saveToAlbum: save) { picked.append($0) }
+      },
+      onDenied: { denials += 1 })
+    try await saving?.value
+
+    #expect(accepted)
+    #expect(picked == [original])
+    #expect(try Data(contentsOf: original) == bytes)
+    #expect(probe.photos == Array(repeating: bytes, count: expectedWrites))
+    #expect(notices == 1)
+    #expect(denials == expectedDenials)
+    #expect(defaults.bool(forKey: preference))
+  }
+
   enum Scenario: CaseIterable {
     case badged, failedExport, cancelled, cancelledJob, expired, disabled, emptyBadge
     case failedPhoto, failedLink, backgroundTimeout

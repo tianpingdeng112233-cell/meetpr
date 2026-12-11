@@ -41,6 +41,17 @@ final class RecordingAlbumSave {
     self.save = save
   }
 
+  static func authorizeAndUse(
+    saveToAlbum: Bool, authorize: @MainActor () async -> Bool?, isPresented: () -> Bool,
+    accept: (Bool) -> Void, onDenied: () -> Void
+  ) async -> Bool {
+    let permission = saveToAlbum ? await authorize() : nil
+    guard isPresented() else { return false }
+    accept(permission == true)
+    if permission == false { onDenied() }
+    return true
+  }
+
   func use(
     original: URL, badge: VideoBadgeInfo?, saveToAlbum: Bool, onPicked: (URL) -> Void
   ) -> Task<Void, Error>? {

@@ -326,22 +326,22 @@
     }
 
     private func useRecording(_ url: URL) {
-      guard !isUsingRecording else { return }
+      guard isPresented, !isUsingRecording else { return }
       isUsingRecording = true
       Task {
-        let requestedSave = saveToPhotoLibrary
-        let save =
-          requestedSave ? await PermissionNotice.album.authorize(using: permissionPrompt) : nil
-        guard isPresented, !requestedSave || save != nil else {
-          isUsingRecording = false
-          return
-        }
-        controller.relinquishReviewFile()
-        RecordingAlbumSave.accept(
-          url, badge: badge(), saveToAlbum: save == true,
-          onPicked: onPicked, onFailure: onAlbumSaveFailure)
-        if save == false { onAlbumSaveFailure() }
-        isPresented = false
+        let accepted = await RecordingAlbumSave.authorizeAndUse(
+          saveToAlbum: saveToPhotoLibrary,
+          authorize: { await PermissionNotice.album.authorize(using: permissionPrompt) },
+          isPresented: { isPresented },
+          accept: { save in
+            controller.relinquishReviewFile()
+            RecordingAlbumSave.accept(
+              url, badge: badge(), saveToAlbum: save,
+              onPicked: onPicked, onFailure: onAlbumSaveFailure)
+          },
+          onDenied: onAlbumSaveFailure)
+        if accepted { isPresented = false }
+        isUsingRecording = false
       }
     }
 
