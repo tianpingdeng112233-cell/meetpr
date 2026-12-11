@@ -59,3 +59,42 @@ func gateRendersExpectedShellCard(status: BindRequestStatus?) async throws {
   #expect(try await plans.fetchDay(studentID: student, dayID: day.id)?.completedAt == nil)
   #expect(try WorkoutCompletionGate(studentID: student, storage: storage).pendingDays == [day.id])
 }
+
+@MainActor
+@Test func unboundGateHasNoSettingsEntry() throws {
+  let accepted = BindFixtures.request(status: .accepted)
+  let date = BindFixtures.referenceDate
+  let evaluation = EvaluationPeriod(
+    id: UUID(), studentId: accepted.studentId, coachId: accepted.coachId,
+    bindRequestId: accepted.id, startedAt: date, expectedEndAt: date.addingTimeInterval(86_400),
+    completedAt: nil, completionType: nil, inProgress: true, overdue: false)
+  let states: [BindGateState] = [
+    .needsCode(prefillDisplayName: nil, notice: nil),
+    .pendingAcceptance(BindFixtures.request(status: .pending)),
+    .needsOnboarding(.init(code: "ABC123", displayName: "Taylor", stashedAt: date)),
+    .evaluationActive(accepted, evaluation), .welcome(accepted), .failed,
+  ]
+  let harness = makeGate(mine: .success(nil))
+  let gate = BindGateView(
+    studentId: BindFixtures.studentId, bind: harness.repo, stash: harness.stash,
+    isOnboardingComplete: { false }, onboardingFlow: { _, _ in Text("onboarding") },
+    evaluationFlow: { _, _ in Text("evaluation") }, shell: { _ in Text("shell") },
+    content: { _, _ in EmptyView() })
+
+  // The loading body includes modifiers shared by every route, including the former bottom inset.
+  try expectNoSettingsEntry(in: gate.body, state: .loading)
+  for state in states {
+    try expectNoSettingsEntry(in: gate.gateBody(for: state), state: state)
+  }
+}
+
+@MainActor
+private func expectNoSettingsEntry(in view: some View, state: BindGateState) throws {
+  let tree = try view.inspect()
+  let settings = StudentStrings.localized(.profileSettings)
+  let buttons = tree.findAll(ViewType.Button.self) {
+    (try? $0.labelView().find(text: settings)) != nil
+  }
+  let icons = tree.findAll(ViewType.Image.self) { try $0.actualImage().name() == "gearshape" }
+  #expect(buttons.isEmpty && icons.isEmpty, "Unexpected settings entry in \(state)")
+}
