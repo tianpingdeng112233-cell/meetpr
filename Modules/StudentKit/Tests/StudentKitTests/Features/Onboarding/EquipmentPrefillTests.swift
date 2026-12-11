@@ -93,9 +93,19 @@ import Testing
 @Test func retiredV1TokensStillResolveLabels() {
   // Profiles saved before the v2 vocabulary must keep rendering (D3:
   // overrides store the checked set verbatim, no migration on read).
-  #expect(EquipmentCatalog.label(for: "heavy_dumbbells") == "哑铃区(>30kg)")
-  #expect(EquipmentCatalog.label(for: "blocks_chains_bands") == "块铃 / 链子 / 弹力带")
-  #expect(EquipmentCatalog.label(for: "reverse_hyper") == "反向过伸机")
+  #expect(
+    EquipmentCatalog.label(for: "heavy_dumbbells")
+      == studentCopy("哑铃区(>30kg)", traditional: "啞鈴區(>30kg)", english: "Dumbbell area (>30 kg)"))
+  #expect(
+    EquipmentCatalog.label(for: "blocks_chains_bands")
+      == studentCopy(
+        "块铃 / 链子 / 弹力带", traditional: "塊鈴 / 鏈子 / 彈力帶", english: "Blocks / chains / bands"))
+  #expect(
+    EquipmentCatalog.label(for: "reverse_hyper")
+      == studentCopy("反向过伸机", traditional: "反向過伸機", english: "Reverse hyper"))
   // Split into cable_crossover + lat_pulldown 2026-07-02; old label kept.
-  #expect(EquipmentCatalog.label(for: "cable_lat_pulldown") == "拉力机 / 高位下拉")
+  #expect(
+    EquipmentCatalog.label(for: "cable_lat_pulldown")
+      == studentCopy(
+        "拉力机 / 高位下拉", traditional: "拉力機 / 高位下拉", english: "Cable machine / Lat pulldown"))
 }

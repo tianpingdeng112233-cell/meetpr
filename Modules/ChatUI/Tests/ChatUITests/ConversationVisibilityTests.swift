@@ -28,3 +28,19 @@ import Testing
   await model.markLoadedMessagesRead()
   #expect(await repository.readMessageIDs == [message.id])
 }
+
+@MainActor @Test func reportReasonsDoNotReadNewMessages() async {
+  let repository = TestChatRepository()
+  let conversation = UUID()
+  let user = UUID()
+  let model = ConversationViewModel(
+    conversationID: conversation, currentUserID: user, repository: repository,
+    sendCoordinator: ChatSendCoordinator(repository: repository, currentUserID: user))
+  model.beginReport()
+  model.showReportReasons()
+  let message = chatTestMessage(
+    conversationID: conversation, seq: 1, senderID: UUID(), clientID: "hidden")
+  await repository.enqueuePage(.init(messages: [message], otherLastRead: nil, hasMore: false))
+  await model.pollOnce()
+  #expect(await repository.readMessageIDs.isEmpty)
+}

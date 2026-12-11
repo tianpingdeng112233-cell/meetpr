@@ -4,7 +4,6 @@ import Foundation
 struct ProfileMenuValues: Equatable, Sendable {
   let about: String
   let health: String
-  let meet: String
   let note: String
 
   static func make(profile: OnboardingProfile, locale: Locale = .current) -> Self {
@@ -23,8 +22,6 @@ struct ProfileMenuValues: Equatable, Sendable {
       about: profile.heightCm == nil && profile.weightKg == nil
         ? "—" : presentation.heightAndWeight,
       health: health,
-      meet: profile.isCompeting == true && profile.competitionDate != nil
-        ? presentation.competition : "—",
       note: (profile.noteToCoach?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         ? "—" : StudentStrings.localized(.profileAdded, locale: locale)
     )

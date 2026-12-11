@@ -21,6 +21,7 @@ extension VideoUploadManager {
   private func receiveBackgroundPartEvent(_ event: BackgroundVideoPartEvent) async {
     let recordID = event.identifier.recordID
     guard let record = try? await repository.fetch(id: recordID),
+      !record.awaitsStudentLogin,
       record.status != .uploaded,
       record.status != .failed
     else {
@@ -53,7 +54,7 @@ extension VideoUploadManager {
           generation: generation
         )
       } catch {
-        failure = .unknown
+        failure = UploadFailureClassification.isDiskFull(error) ? .diskFull : .unknown
       }
     case .failure(let cause): failure = cause
     }
@@ -83,7 +84,7 @@ extension VideoUploadManager {
   }
 
   func continueDuringBackgroundWake(_ record: VideoAttachment) async {
-    guard record.status != .uploaded,
+    guard !record.awaitsStudentLogin, record.status != .uploaded,
       record.status != .failed,
       let initialGeneration = try? requireLiveSnapshotGeneration(from: record)
     else { return }
@@ -95,6 +96,7 @@ extension VideoUploadManager {
     _ storedRecord: VideoAttachment,
     initialGeneration: Int
   ) async {
+    let foregroundAtStart = lastForegroundResume?.token
     let recordID = storedRecord.id
     var record = storedRecord
     var wakeGeneration: Int?
@@ -141,7 +143,7 @@ extension VideoUploadManager {
       await handleUploadFailure(
         recordID: recordID,
         error: error,
-        generation: wakeGeneration
+        generation: wakeGeneration, foregroundAtStart: foregroundAtStart
       )
     }
   }
@@ -216,6 +218,8 @@ extension VideoUploadManager {
         received: record.uploadPartTargets.count
       )
     }
+    // Never open a remote session for bytes an interrupted export left behind.
+    guard hasTransferFile(record) else { throw VideoUploadError.localFileMissing }
 
     record.status = .uploading
     try requireLiveWakeContext(recordID: record.id, generation: generation)
@@ -268,6 +272,7 @@ extension VideoUploadManager {
       }
       return completedGeneration
     case .scheduleParts(let partNumbers):
+      guard hasTransferFile(record) else { throw VideoUploadError.localFileMissing }
       try await scheduleBackgroundParts(
         partNumbers,
         record: record,

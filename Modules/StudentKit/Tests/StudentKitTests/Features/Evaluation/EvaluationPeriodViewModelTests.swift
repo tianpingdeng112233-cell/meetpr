@@ -127,7 +127,10 @@ private func makeViewModel(
 
   #expect(viewModel.state == .active(period))
   #expect(
-    viewModel.countdownText(now: EvaluationFixtures.now) == "评估期还剩: 4 天 13 小时")
+    viewModel.countdownText(now: EvaluationFixtures.now)
+      == studentCopy(
+        "评估期还剩: 4 天 13 小时", traditional: "評估期還剩: 4 天 13 小時", english: "Assessment remaining: 4d 13h"
+      ))
   let progress = viewModel.progress(now: EvaluationFixtures.now)
   #expect(progress > 0.3 && progress < 0.4)
 }
@@ -142,7 +145,8 @@ private func makeViewModel(
   await viewModel.refresh()
 
   let text = viewModel.countdownText(now: EvaluationFixtures.now)
-  #expect(text == "评估即将完成")
+  #expect(
+    text == studentCopy("评估即将完成", traditional: "評估即將完成", english: "Assessment nearly complete"))
   // wiki §4.4 决议 1.5: the student never sees overdue wording.
   #expect(!text.contains("超期"))
   #expect(viewModel.progress(now: EvaluationFixtures.now) == 1)

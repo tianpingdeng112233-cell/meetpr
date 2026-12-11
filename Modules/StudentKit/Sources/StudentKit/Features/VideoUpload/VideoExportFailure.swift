@@ -54,13 +54,14 @@ struct VideoExportFailure: Error {
 /// The actual AAC writer settings for this attempt, shared with its failure diagnostic.
 struct VideoAudioEncoding: Sendable {
   static let outputRateHz = 48_000
-  static let bitRate = 96_000
+  static let defaultBitRate = 96_000
   let inputRateHz: Double
   let channels: Int
+  var bitRate = defaultBitRate
 
   var diagnosticCode: String {
     // Whole Hz is sufficient to identify the encoder configuration.
     let input = (1...999_999).contains(inputRateHz) ? String(Int(inputRateHz.rounded())) : "other"
-    return "\(input)A\(Self.outputRateHz / 1_000)B\(Self.bitRate / 1_000)C\(channels)"
+    return "\(input)A\(Self.outputRateHz / 1_000)B\(bitRate / 1_000)C\(channels)"
   }
 }

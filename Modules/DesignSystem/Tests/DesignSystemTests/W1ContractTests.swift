@@ -106,11 +106,17 @@ struct W1ContractTests {
       ),
     ]
 
+    let suffix = try LocalizationCatalogTestSupport.interpolate(
+      Bundle.module.localizedString(
+        forKey: "designSystem.exercise.incompleteSet %@", value: nil, table: nil),
+      arguments: ["1"]
+    )
     #expect(
       try LocalizationCatalogTestSupport.simplifiedChinese(
         ExerciseCard.summaryText(for: complete),
         key: "designSystem.exercise.summary %@ %@ %@",
-        arguments: ["2", "175kg×3 @8.5", " · 1 组未完成"]
+        arguments: ["2", "175kg×3 @8.5", " · 1 组未完成"],
+        localizedArguments: ["2", "175kg×3 @8.5", suffix]
       ) == "2 组 · 175kg×3 @8.5 · 1 组未完成"
     )
   }

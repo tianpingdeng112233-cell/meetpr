@@ -29,6 +29,18 @@ public final class ConversationViewModel {
   public internal(set) var error: (any Error)?
   public private(set) var setRefSendErrorMessage: String?
 
+  public internal(set) var reportStep: ReportStep?
+  public internal(set) var selectedReportItems: [ReportItem] = []
+  @ObservationIgnored var reportMessageReview: Task<Bool, Never>?
+  @ObservationIgnored var reportFeedbackReview: Task<Bool, Never>?
+  @ObservationIgnored var fetchReportFeedback: (@MainActor () async -> [CoachFeedback]?)?
+  var pendingReportReviews: Set<ReportItem.Kind> = []
+  var removedReportFeedbackIDs: Set<UUID> = []
+  public var reportReason: ReportReason?
+  public var reportExplanation = ""
+  public internal(set) var isSubmittingReport = false
+  public internal(set) var reportFailed = false
+
   public var pending: [ChatOutboxItem] {
     sendCoordinator.outbox(in: conversationID).filter { item in
       switch item.state {
@@ -79,7 +91,7 @@ public final class ConversationViewModel {
   @ObservationIgnored let repository: any ChatRepository
   @ObservationIgnored let sendCoordinator: ChatSendCoordinator
   @ObservationIgnored let inbox: ChatInboxViewModel?
-  @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
+  @ObservationIgnored let waitForPoll: @Sendable () async throws -> Void
   @ObservationIgnored let now: @Sendable () -> Date
   @ObservationIgnored let pageLimit: Int
   @ObservationIgnored var imageURLObtainedAt: [UUID: Date] = [:]
@@ -113,9 +125,7 @@ public final class ConversationViewModel {
     repository: any ChatRepository,
     sendCoordinator: ChatSendCoordinator,
     inbox: ChatInboxViewModel? = nil,
-    sleep: @escaping @Sendable (Duration) async throws -> Void = { duration in
-      try await Task.sleep(for: duration)
-    },
+    sleep: (@Sendable (Duration) async throws -> Void)? = nil,
     now: @escaping @Sendable () -> Date = { Date() },
     pageLimit: Int = 50
   ) {
@@ -124,7 +134,11 @@ public final class ConversationViewModel {
     self.repository = repository
     self.sendCoordinator = sendCoordinator
     self.inbox = inbox
-    self.sleep = sleep
+    if let sleep {
+      waitForPoll = { try await sleep(.seconds(3)) }
+    } else {
+      waitForPoll = { try await Task.sleep(for: .seconds(3)) }
+    }
     self.now = now
     self.pageLimit = pageLimit
     synchronizeOutbox()

@@ -126,6 +126,7 @@ public struct ChatMessageDTO: Codable, Equatable, Sendable {
   public let seq: Int
   public let senderID: UUID
   public let kind: ChatMessageKind
+  public let removed: Bool?
   public let body: String?
   public let attachmentID: UUID?
   public let imageURL: URL?
@@ -146,6 +147,7 @@ public struct ChatMessageDTO: Codable, Equatable, Sendable {
     seq: Int,
     senderID: UUID,
     kind: ChatMessageKind,
+    removed: Bool? = nil,
     body: String?,
     attachmentID: UUID?,
     imageURL: URL?,
@@ -165,6 +167,7 @@ public struct ChatMessageDTO: Codable, Equatable, Sendable {
     self.seq = seq
     self.senderID = senderID
     self.kind = kind
+    self.removed = removed
     self.body = body
     self.attachmentID = attachmentID
     self.imageURL = imageURL
@@ -187,6 +190,7 @@ public struct ChatMessageDTO: Codable, Equatable, Sendable {
     seq = try container.decode(Int.self, forKey: .seq)
     senderID = try container.decode(UUID.self, forKey: .senderID)
     kind = try container.decode(ChatMessageKind.self, forKey: .kind)
+    removed = try container.decodeIfPresent(Bool.self, forKey: .removed)
     body = try container.decodeIfPresent(String.self, forKey: .body)
     attachmentID = try container.decodeIfPresent(UUID.self, forKey: .attachmentID)
     imageURL = try container.decodeIfPresent(URL.self, forKey: .imageURL)
@@ -209,6 +213,7 @@ public struct ChatMessageDTO: Codable, Equatable, Sendable {
       seq: seq,
       senderID: senderID,
       kind: kind,
+      removed: removed,
       text: body,
       attachmentID: attachmentID,
       imageURL: imageURL,
@@ -231,6 +236,7 @@ public struct ChatMessageDTO: Codable, Equatable, Sendable {
     case seq
     case senderID = "senderId"
     case kind
+    case removed
     case body
     case attachmentID = "attachmentId"
     case imageURL = "imageUrl"

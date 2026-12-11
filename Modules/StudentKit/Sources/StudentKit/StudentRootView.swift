@@ -16,9 +16,11 @@ public struct StudentRootView: View {
   private let loginIdentifier: String
   private let profileCoach: ActiveCoachContext?
   @State private var profileNavigation = ProfileNavigation()
+  @State private var meetResults: MeetResultStore
   @State private var weightEntry: BodyWeightEntryModel
   @State private var workoutKeypad = WorkoutKeypadSession()
   @State private var profileNavigationActive = false
+  private let invitation: StudentBindingInvitation?
   private let studentID: UUID
   private let plans: any StudentPlanRepository
   private let logs: any StudentTrainingLogRepository
@@ -36,6 +38,7 @@ public struct StudentRootView: View {
   @State private var evaluationSummaryViewModel: StudentEvaluationSummaryViewModel
   @State private var notifications: StudentNotificationsCoordinator?
   @State private var exerciseNavigation = ExerciseNoteNavigation()
+  @State private var reportHidesTabBar = false
   @State private var selectedTab = StudentTabShellPresentation.defaultTab
   @State private var trainingPlanRefreshTrigger = StudentTrainingPlanRefreshTrigger()
   @State private var trainingJumpToken = 0
@@ -101,6 +104,7 @@ public struct StudentRootView: View {
       UserDefaultsRestTimerSettingsStore(),
     restTimerActivityController: any RestTimerActivityControlling =
       NoOpRestTimerActivityController(),
+    invitation: StudentBindingInvitation? = nil,
     allowsChat: Bool = false,
     chat: (any ChatRepository)? = nil,
     currentUserID: UUID? = nil,
@@ -110,6 +114,7 @@ public struct StudentRootView: View {
     onBindingInvalidated: @escaping @Sendable () async -> Void = {},
     pushRoute: Binding<PushRouteIntent?> = .constant(nil)
   ) {
+    self.invitation = invitation
     self.loginIdentifier = loginIdentifier
     self.profileCoach = activeCoach
     self.studentID = studentID
@@ -143,6 +148,8 @@ public struct StudentRootView: View {
         seedRecentBodyWeights: true
       )
     self.onboarding = resolvedOnboarding
+    self._meetResults = State(
+      initialValue: MeetResultStore(studentID: studentID, onboarding: resolvedOnboarding))
     self._weightEntry = State(
       initialValue: BodyWeightEntryModel(studentID: studentID, onboarding: resolvedOnboarding))
     let resolvedImportedHistoryReviews: any ImportedHistoryReviewStoring
@@ -214,6 +221,20 @@ public struct StudentRootView: View {
 
   public var body: some View {
     studentTabs
+      .modifier(MeetResultHost(store: meetResults, finish: { selectedTab = .growth }))
+      .task(id: selectedTab) {
+        if selectedTab == .training || selectedTab == .growth { await meetResults.load() }
+      }
+      .task(id: meetResults.revision) {
+        if meetResults.revision > 0 {
+          async let refresh: Void = meetResults.load()
+          await weightEntry.load()
+          await refresh
+        }
+      }
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active { Task { await meetResults.load() } }
+      }
   }
 
 }
@@ -221,53 +242,65 @@ public struct StudentRootView: View {
 extension StudentRootView {
   private var studentTabs: some View {
     let shell = StudentTabShellPresentation(
-      selection: selectedTab, allowsCoach: notifications != nil)
+      selection: selectedTab, allowsCoach: invitation != nil || notifications != nil)
     return ZStack {
-      if let notifications {
-        StudentCoachTab(
-          studentID: studentID, coordinator: notifications, isVisible: selectedTab == .coach,
-          onOpenTraining: openPlanNotification
+      if let invitation {
+        UnboundTabPreview(tab: .coach, invitation: invitation)
+          .studentTabLayer(shell.layer(for: .coach), store: tabHostStore)
+        UnboundTabPreview(tab: .training, invitation: invitation)
+          .studentTabLayer(shell.layer(for: .training), store: tabHostStore)
+      } else {
+        if let notifications {
+          StudentCoachTab(
+            studentID: studentID, coordinator: notifications,
+            isVisible: selectedTab == .coach && !ancestorPresentationBlocked
+              && pendingImportedHistoryReview == nil && !weightEntry.isPresented,
+            onOpenTraining: openPlanNotification
+          )
+          .studentTabLayer(shell.layer(for: .coach), store: tabHostStore)
+        }
+
+        TodayWorkoutView(
+          studentID: studentID, isVisible: selectedTab == .training,
+          setSyncQueue: setSyncSession?.queue, plans: plans, logs: logs, e1rm: e1rm,
+          onboarding: onboarding, readiness: readiness,
+          restTimerSettings: restTimerSettings,
+          restTimerActivityController: restTimerActivityController,
+          videoUploads: videoUploads,
+          feedbackViewModel: feedbackViewModel,
+          planHandoff: workoutPlanHandoff,
+          jumpToTodayToken: trainingJumpToken,
+          uploadFailureDestination: uploadFailureDestination,
+          uploadFailureNavigationToken: uploadFailureNavigationToken,
+          planRevision: planRevision,
+          planProjectionUpdate: planProjectionUpdate,
+          planRefreshRevision: trainingPlanRefreshTrigger.revision,
+          workoutStartedAt: $workoutStartedAt,
+          notifications: notifications,
+          onOpenPlanNotification: openPlanNotification,
+          onPlanChanged: propagatePlanProjection,
+          onOpenCoach: { if notifications != nil { selectedTab = .coach } }
         )
-        .studentTabLayer(shell.layer(for: .coach), store: tabHostStore)
+        .environment(workoutKeypad)
+        .environment(meetResults)
+        .environment(weightEntry)
+        .environment(profileNavigation)
+        // Each tab owns a UIHostingController; explicitly carry ancestor state across that boundary.
+        .environment(\.bindFirstRun, bindFirstRun)
+        .environment(
+          \.isStudentPresentationBlocked,
+          ancestorPresentationBlocked || pendingImportedHistoryReview != nil
+            || !importedHistoryReviewQueue.isEmpty
+        )
+        .studentTabLayer(shell.layer(for: .training), store: tabHostStore)
+
       }
 
-      TodayWorkoutView(
-        studentID: studentID, isVisible: selectedTab == .training,
-        setSyncQueue: setSyncSession?.queue, plans: plans, logs: logs, e1rm: e1rm,
-        onboarding: onboarding, readiness: readiness,
-        restTimerSettings: restTimerSettings,
-        restTimerActivityController: restTimerActivityController,
-        videoUploads: videoUploads,
-        feedbackViewModel: feedbackViewModel,
-        planHandoff: workoutPlanHandoff,
-        jumpToTodayToken: trainingJumpToken,
-        uploadFailureDestination: uploadFailureDestination,
-        uploadFailureNavigationToken: uploadFailureNavigationToken,
-        planRevision: planRevision,
-        planProjectionUpdate: planProjectionUpdate,
-        planRefreshRevision: trainingPlanRefreshTrigger.revision,
-        workoutStartedAt: $workoutStartedAt,
-        notifications: notifications,
-        onOpenPlanNotification: openPlanNotification,
-        onPlanChanged: propagatePlanProjection,
-        onOpenCoach: { if notifications != nil { selectedTab = .coach } }
-      )
-      .environment(workoutKeypad)
-      .environment(weightEntry)
-      .environment(profileNavigation)
-      // Each tab owns a UIHostingController; explicitly carry ancestor state across that boundary.
-      .environment(\.bindFirstRun, bindFirstRun)
-      .environment(
-        \.isStudentPresentationBlocked,
-        ancestorPresentationBlocked || pendingImportedHistoryReview != nil
-          || !importedHistoryReviewQueue.isEmpty
-      )
-      .studentTabLayer(shell.layer(for: .training), store: tabHostStore)
-
       TrainingHistoryView(
+        invitation: invitation, showsConversion: invitation != nil || profileCoach != nil,
         studentID: studentID, plans: plans, logs: logs, e1rm: e1rm,
         onboarding: onboarding,
-        feedbackViewModel: feedbackViewModel,
+        feedbackViewModel: invitation == nil ? feedbackViewModel : nil,
         videoUploads: videoUploads,
         importedHistoryRefreshToken: importedHistoryRefreshToken,
         onImportedHistoryRefresh: { await runImportedHistoryBackfill() },
@@ -275,10 +308,12 @@ extension StudentRootView {
         onOpenPlanNotification: openPlanNotification,
         onOpenTraining: { selectedTab = .training }
       )
+      .environment(meetResults)
       .environment(weightEntry)
       .studentTabLayer(shell.layer(for: .growth), store: tabHostStore)
 
       MyProfileView(
+        invitation: invitation,
         studentID: studentID, loginIdentifier: loginIdentifier, activeCoach: profileCoach,
         onNavigationChanged: { profileNavigationActive = $0 },
         plans: plans,
@@ -293,14 +328,18 @@ extension StudentRootView {
         onOpenPlanNotification: openPlanNotification
       )
       .environment(\.submitStudentAppFeedback, submitAppFeedback)
+      .environment(meetResults)
       .environment(profileNavigation)
       .studentTabLayer(shell.layer(for: .profile), store: tabHostStore)
 
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .buttonStyle(PressScaleButtonStyle())
+    .onPreferenceChange(ReportTabBarHiddenKey.self) { reportHidesTabBar = $0 }
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      if selectedTab != .profile || !profileNavigationActive {
+      if !(selectedTab == .coach && reportHidesTabBar)
+        && (selectedTab != .profile || !profileNavigationActive)
+      {
         MeetPRTabBar(
           selection: Binding(
             get: { selectedTab },
@@ -353,6 +392,7 @@ extension StudentRootView {
     .onChange(of: selectedTab) { _, _ in workoutKeypad.cancel() }
     .task {
       await weightEntry.load()
+      guard invitation == nil else { return }
       handlePushRoute(pushRoute)
       Analytics.shared.screen(.todayWorkout)
       await TrainingReminderBootstrap.reconcile(
@@ -373,6 +413,7 @@ extension StudentRootView {
       await runImportedHistoryBackfill()
     }
     .task {
+      guard invitation == nil else { return }
       for await destination in UploadFailureNavigation.shared.events {
         uploadFailureDestination = destination
         uploadFailureNavigationToken += 1
@@ -380,6 +421,7 @@ extension StudentRootView {
       }
     }
     .onChange(of: selectedTab) { _, newTab in
+      guard invitation == nil else { return }
       trainingPlanRefreshTrigger.handleTabSelection(newTab)
       switch newTab {
       case .coach:
@@ -453,7 +495,7 @@ extension StudentRootView {
   }
 
   private func handlePushRoute(_ route: PushRouteIntent?) {
-    guard let route else { return }
+    guard invitation == nil, let route else { return }
     switch route {
     case .chatMessage:
       pushRoute = nil

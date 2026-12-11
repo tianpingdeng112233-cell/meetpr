@@ -9,18 +9,32 @@ struct StudentStringsTests {
   private let chinese = Locale(identifier: "zh-Hans")
   private let english = Locale(identifier: "en")
 
-  @Test(
-    "Load type copy substitutes the set number in every language",
-    arguments: ["zh-Hans", "zh-Hant", "en"]
-  )
-  func loadTypeSetNumberReplacement(language: String) {
-    for key: StudentStrings.Key in [.loadTypeSet, .loadTypeMissingWeight] {
-      let output = StudentStrings.replacing(
-        key, values: ["2"], locale: Locale(identifier: language))
-      #expect(output.contains("2"))
-      #expect(!output.contains("%@"))
-      #expect(!output.contains("{0}"))
+  @Test("Load type templates and rendered set numbers preserve their copy")
+  func loadTypeSetNumberReplacement() throws {
+    let templates = [
+      ("zh-Hans", "第 {0} 组", "第 {0} 组还没填重量——自选重量的组要填实际用的重量才能完成。"),
+      ("zh-Hant", "第 {0} 組", "第 {0} 組還沒填重量——自選重量的組要填實際用的重量才能完成。"),
+      (
+        "en", "Set {0}",
+        "Set {0} has no weight yet—enter the actual weight to complete a free weight set."
+      ),
+    ]
+    for (language, set, missingWeight) in templates {
+      let bundle = try studentLanguageBundle(language)
+      #expect(bundle.localizedString(forKey: "student.loadType.set", value: nil, table: nil) == set)
+      #expect(
+        bundle.localizedString(forKey: "student.loadType.missingWeight", value: nil, table: nil)
+          == missingWeight)
     }
+    #expect(
+      StudentStrings.replacing(.loadTypeSet, values: ["2"], locale: studentTestLocale)
+        == studentCopy("第 2 组", traditional: "第 2 組", english: "Set 2"))
+    #expect(
+      StudentStrings.replacing(.loadTypeMissingWeight, values: ["2"], locale: studentTestLocale)
+        == studentCopy(
+          "第 2 组还没填重量——自选重量的组要填实际用的重量才能完成。", traditional: "第 2 組還沒填重量——自選重量的組要填實際用的重量才能完成。",
+          english: "Set 2 has no weight yet—enter the actual weight to complete a free weight set.")
+    )
   }
 
   @Test("Load type catalog values never use printf placeholders")
@@ -54,7 +68,7 @@ struct StudentStringsTests {
   func actionableVideoFailureCopy(language: String, expected: String) {
     let locale = Locale(identifier: language)
     for key: StudentStrings.Key in [.todayWorkoutView004, .setVideoUploadIndicator003] {
-      #expect(StudentStrings.localized(key, locale: locale) == expected)
+      #expect(StudentStrings.fixtureName(key, locale: locale) == expected)
     }
   }
 
@@ -65,76 +79,76 @@ struct StudentStringsTests {
   ])
   func videoFailureNoticeAndBanner(language: String, title: String, bannerSuffix: String) {
     let locale = Locale(identifier: language)
-    #expect(StudentStrings.localized(.uploadFailureNotifier001, locale: locale) == title)
+    #expect(StudentStrings.fixtureName(.uploadFailureNotifier001, locale: locale) == title)
     for count in ["1", "2"] {
-      let banner = StudentStrings.replacing(.videoFailureBanner, values: [count], locale: locale)
-      #expect(banner == "\(count) \(bannerSuffix)")
+      let template = StudentStrings.fixtureName(.videoFailureBanner, locale: locale)
+      #expect(template == "{0} \(bannerSuffix)")
+      let banner = StudentStrings.replacing(
+        .videoFailureBanner, values: [count], locale: studentTestLocale)
+      #expect(
+        banner == count + studentCopy(" 条视频没传上", traditional: " 條影片沒傳上", english: " not uploaded"))
     }
   }
 
   @Test("Critical Chinese copy remains byte-identical")
   func criticalChineseCopy() {
     #expect(
-      StudentStrings.localized(.bindEnterCodeSubviews001, locale: chinese)
+      StudentStrings.fixtureName(.bindEnterCodeSubviews001, locale: chinese)
         == "输入教练邀请码"
     )
     #expect(
-      StudentStrings.localized(.todayWorkoutScreen017, locale: chinese)
+      StudentStrings.fixtureName(.todayWorkoutScreen017, locale: chinese)
         == "今日训练"
     )
     #expect(
-      StudentStrings.localized(.readinessCheckinSheet006, locale: chinese)
+      StudentStrings.fixtureName(.readinessCheckinSheet006, locale: chinese)
         == "今天状态如何？"
     )
     #expect(
-      StudentStrings.localized(.trainingHistoryView024, locale: chinese)
+      StudentStrings.fixtureName(.trainingHistoryView024, locale: chinese)
         == "训练历史"
     )
     #expect(
-      StudentStrings.localized(.cameraRecorderView013, locale: chinese)
+      StudentStrings.fixtureName(.cameraRecorderView013, locale: chinese)
         == "保存到相册失败，视频仍会继续上传"
     )
   }
 
-  @Test("Dynamic Chinese templates preserve the original result")
+  @Test("Workout and evaluation templates preserve their values in the interface language")
   func dynamicChineseCopy() {
     #expect(
-      StudentStrings.replacing(
-        .dayCompletionBanner001,
-        values: ["3"],
-        locale: chinese
-      ) == "今日训练完成 · 3 组"
+      StudentStrings.replacing(.dayCompletionBanner001, values: ["3"], locale: studentTestLocale)
+        == studentCopy(
+          "今日训练完成 · 3 组", traditional: "今日訓練完成 · 3 組", english: "Today's workout completed · 3 sets"
+        )
     )
     #expect(
       StudentStrings.replacing(
-        .evaluationPeriodViewModel001,
-        values: ["4", "13"],
-        locale: chinese
-      ) == "评估期还剩: 4 天 13 小时"
+        .evaluationPeriodViewModel001, values: ["4", "13"], locale: studentTestLocale)
+        == studentCopy(
+          "评估期还剩: 4 天 13 小时", traditional: "評估期還剩: 4 天 13 小時",
+          english: "Assessment remaining: 4d 13h")
     )
     #expect(
-      StudentStrings.replacing(
-        .todayWorkoutTypes011,
-        values: ["200"],
-        locale: chinese
-      ) == "按登记 1RM 200 kg 换算 · 改动后按你填的为准"
+      StudentStrings.replacing(.todayWorkoutTypes011, values: ["200"], locale: studentTestLocale)
+        == studentCopy(
+          "按登记 1RM 200 kg 换算 · 改动后按你填的为准", traditional: "按登記 1RM 200 kg 換算 · 改動後按你填的為準",
+          english: "Calculated from registered 1RM 200 kg · Your entry overrides this")
     )
     #expect(
-      StudentStrings.replacing(
-        .todayWorkoutTypes012,
-        values: ["196"],
-        locale: chinese
-      ) == "按当前 e1RM 196 kg 换算 · 改动后按你填的为准"
+      StudentStrings.replacing(.todayWorkoutTypes012, values: ["196"], locale: studentTestLocale)
+        == studentCopy(
+          "按当前 e1RM 196 kg 换算 · 改动后按你填的为准", traditional: "按當前 e1RM 196 kg 換算 · 改動後按你填的為準",
+          english: "Calculated from current e1RM 196 kg · Your entry overrides this")
     )
     #expect(
-      StudentStrings.replacing(
-        .todayWorkoutTypes013,
-        values: ["150"],
-        locale: chinese
-      ) == "按当日顶组 150 kg 换算 · 改动后按你填的为准"
+      StudentStrings.replacing(.todayWorkoutTypes013, values: ["150"], locale: studentTestLocale)
+        == studentCopy(
+          "按当日顶组 150 kg 换算 · 改动后按你填的为准", traditional: "按當日頂組 150 kg 換算 · 改動後按你填的為準",
+          english: "Calculated from today's top set 150 kg · Your entry overrides this")
     )
     #expect(
-      StudentStrings.localized(.todayWorkoutTypes010, locale: chinese)
+      StudentStrings.fixtureName(.todayWorkoutTypes010, locale: chinese)
         == "先完成顶组，退让组会自动算好"
     )
   }
@@ -142,41 +156,40 @@ struct StudentStringsTests {
   @Test("Critical English copy is available")
   func criticalEnglishCopy() {
     #expect(
-      StudentStrings.localized(.bindEnterCodeSubviews001, locale: english)
+      StudentStrings.fixtureName(.bindEnterCodeSubviews001, locale: english)
         == "Enter coach invite code"
     )
     #expect(
-      StudentStrings.localized(.todayWorkoutScreen017, locale: english)
+      StudentStrings.fixtureName(.todayWorkoutScreen017, locale: english)
         == "Today's workout"
     )
     #expect(
-      StudentStrings.localized(.readinessCheckinSheet006, locale: english)
+      StudentStrings.fixtureName(.readinessCheckinSheet006, locale: english)
         == "How do you feel today?"
     )
     #expect(
-      StudentStrings.localized(.trainingHistoryView024, locale: english)
+      StudentStrings.fixtureName(.trainingHistoryView024, locale: english)
         == "Training history"
     )
     #expect(
-      StudentStrings.replacing(
-        .dayDetailView001,
-        values: ["2"],
-        locale: english
-      ) == "Set 2"
+      StudentStrings.replacing(.dayDetailView001, values: ["2"], locale: studentTestLocale)
+        == studentCopy("第 2 组", traditional: "第 2 組", english: "Set 2")
     )
     #expect(
-      StudentStrings.replacing(
-        .todayWorkoutTypes013,
-        values: ["200"],
-        locale: english
-      ) == "Calculated from today's top set 200 kg · Your entry overrides this"
+      StudentStrings.replacing(.todayWorkoutTypes013, values: ["200"], locale: studentTestLocale)
+        == studentCopy(
+          "按当日顶组 200 kg 换算 · 改动后按你填的为准", traditional: "按當日頂組 200 kg 換算 · 改動後按你填的為準",
+          english: "Calculated from today's top set 200 kg · Your entry overrides this")
     )
     #expect(
-      StudentStrings.localized(.todayWorkoutTypes008, locale: english)
+      StudentStrings.fixtureName(.todayWorkoutTypes008, locale: english)
         == "Coach prescribed a percentage, but this exercise has no reference 1RM"
     )
   }
 
+}
+
+extension StudentStringsTests {
   @Test("List punctuation follows locale without changing Chinese output")
   func localizedListPunctuation() {
     let values = ["深蹲", "卧推"]
@@ -187,53 +200,71 @@ struct StudentStringsTests {
   }
 
   @Test("English count copy selects singular and plural catalog entries")
-  func englishCountCopy() {
+  func englishCountCopy() throws {
+    try checkEnglishTemplates([
+      ("student.dayCompletionBanner.copy001", "Today's workout completed · {0} sets"),
+      ("student.dayCompletionBanner.copy001.one", "Today's workout completed · {0} set"),
+      ("student.feedbackVideoPresentation.copy002", "{0} kg × {1} reps"),
+      ("student.feedbackVideoPresentation.copy002.one", "{0} kg × {1} rep"),
+    ])
     #expect(
-      StudentStrings.replacing(
-        .dayCompletionBanner001,
-        values: ["1"],
-        locale: english
-      ) == "Today's workout completed · 1 set"
+      StudentStrings.replacing(.dayCompletionBanner001, values: ["1"], locale: studentTestLocale)
+        == studentCopy(
+          "今日训练完成 · 1 组", traditional: "今日訓練完成 · 1 組", english: "Today's workout completed · 1 set")
+    )
+    #expect(
+      StudentStrings.replacing(.dayCompletionBanner001, values: ["2"], locale: studentTestLocale)
+        == studentCopy(
+          "今日训练完成 · 2 组", traditional: "今日訓練完成 · 2 組", english: "Today's workout completed · 2 sets"
+        )
     )
     #expect(
       StudentStrings.replacing(
-        .dayCompletionBanner001,
-        values: ["2"],
-        locale: english
-      ) == "Today's workout completed · 2 sets"
-    )
-    #expect(
-      StudentStrings.replacing(
-        .feedbackVideoPresentation002,
-        values: ["120", "1"],
-        locale: english
-      ) == "120 kg × 1 rep"
+        .feedbackVideoPresentation002, values: ["120", "1"], locale: studentTestLocale)
+        == studentCopy("120kg×1次", traditional: "120kg×1下", english: "120 kg × 1 rep")
     )
   }
 
   @Test("English count copy uses the designated placeholder")
-  func englishCountCopyPlaceholder() {
+  func englishCountCopyPlaceholder() throws {
+    try checkEnglishTemplates([
+      (
+        "student.step4EnvironmentSection.copy006", "{0} days/week selected — Select at least 2 days"
+      ),
+      (
+        "student.step4EnvironmentSection.copy006.one",
+        "{0} day/week selected — Select at least 2 days"
+      ),
+      ("student.historyEntriesView.copy004", "{0}/{1} sets"),
+      ("student.historyEntriesView.copy004.one", "{0}/{1} set"),
+      ("student.dashboardPrimaryAction.copy007", "W1–W{0} · {1} sessions total"),
+      ("student.dashboardPrimaryAction.copy007.one", "W1–W{0} · {1} session total"),
+    ])
     #expect(
       StudentStrings.replacing(
-        .step4EnvironmentSection006,
-        values: ["1"],
-        locale: english
-      ) == "1 day/week selected — Select at least 2 days"
+        .step4EnvironmentSection006, values: ["1"], locale: studentTestLocale)
+        == studentCopy(
+          "已选 1 天/周 — 至少选 2 天", traditional: "已選 1 天/週 — 至少選 2 天",
+          english: "1 day/week selected — Select at least 2 days")
     )
     #expect(
       StudentStrings.replacing(
-        .historyEntriesView004,
-        values: ["0", "1"],
-        locale: english
-      ) == "0/1 set"
+        .historyEntriesView004, values: ["0", "1"], locale: studentTestLocale)
+        == studentCopy("0/1 组", traditional: "0/1 組", english: "0/1 set")
     )
     #expect(
       StudentStrings.replacing(
-        .dashboardPrimaryAction007,
-        values: ["1", "1"],
-        locale: english
-      ) == "W1–W1 · 1 session total"
+        .dashboardPrimaryAction007, values: ["1", "1"], locale: studentTestLocale)
+        == studentCopy(
+          "W1 – W1 · 共 1 节", traditional: "W1 – W1 · 共 1 節", english: "W1–W1 · 1 session total")
     )
+  }
+
+  private func checkEnglishTemplates(_ entries: [(String, String)]) throws {
+    let english = try studentLanguageBundle("en")
+    for (key, expected) in entries {
+      #expect(english.localizedString(forKey: key, value: nil, table: nil) == expected)
+    }
   }
 
   @Test("Catalog exercise names use nameEn only for English display")

@@ -75,3 +75,29 @@ import Testing
   #expect(VideoAttachment.Status.uploaded.rawValue == "uploaded")
   #expect(VideoAttachment.Status.failed.rawValue == "failed")
 }
+
+@Test func videoAttachmentDecodesTransferBeforeExportInterruptionsWereTracked() throws {
+  let json = Data(
+    #"""
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "setLogID": "00000000-0000-0000-0000-000000000002",
+      "studentID": "00000000-0000-0000-0000-000000000003",
+      "status": "uploading", "contentType": "video/mp4",
+      "durationSeconds": 30, "sizeBytes": 1024, "recordedAt": 100,
+      "transfer": {
+        "version": 1, "hadNetworkFailure": true, "sessionRestarts": 2,
+        "invalidPartsRetries": 1, "retryPartAfter": 240, "retryRequestAfter": 180,
+        "usesLowRendition": true, "lowUnavailable": false, "reportedCodes": ["network"]
+      }
+    }
+    """#.utf8)
+  let record = try JSONDecoder().decode(VideoAttachment.self, from: json)
+
+  #expect(record.transfer.consecutiveExportInterruptions == nil)
+  #expect(record.transfer.hadNetworkFailure)
+  #expect(record.transfer.sessionRestarts == 2)
+  #expect(record.transfer.usesLowRendition)
+  #expect(record.transfer.reportedCodes == ["network"])
+  #expect(record.transfer.retryDeadline == Date(timeIntervalSinceReferenceDate: 240))
+}

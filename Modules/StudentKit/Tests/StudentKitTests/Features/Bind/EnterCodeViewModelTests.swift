@@ -137,7 +137,12 @@ private func makeViewModel(
   #expect(viewModel.fieldError == .invalidCode)
   #expect(
     viewModel.fieldError?.message
-      == "这个码不存在或已过期。让教练在「我的」→「我的邀请码」里重新生成一个。"
+      == studentCopy(
+        "这个码不存在或已过期。让教练在「我的」→「我的邀请码」里重新生成一个。", traditional: "這個碼不存在或已過期。讓教練在「我的」→「我的邀請碼」裡重新生成一個。",
+        english:
+          "This code does not exist or has expired. "
+          + "Ask your coach to generate a new one from Profile → My invite code."
+      )
   )
   #expect(viewModel.codeInput == "XK7MPQ2RVT")
   #expect(harness.stash.peek(studentId: BindFixtures.studentId) == nil)

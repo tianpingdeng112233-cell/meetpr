@@ -1,13 +1,18 @@
 import Foundation
 import Testing
 
+@testable import DesignSystem
+
 enum LocalizationCatalogTestSupport {
   static func simplifiedChinese(
     _ rendered: String,
     key: String,
-    arguments: [String] = []
+    arguments: [String] = [],
+    localizedArguments: [String]? = nil
   ) throws -> String {
-    guard rendered.hasPrefix("designSystem.") else { return rendered }
+    let template = Bundle.module.localizedString(forKey: key, value: nil, table: nil)
+    let expected = try interpolate(template, arguments: localizedArguments ?? arguments)
+    try #require(rendered == expected)
     return try value(key, locale: "zh-Hans", arguments: arguments)
   }
 
@@ -22,7 +27,12 @@ enum LocalizationCatalogTestSupport {
     let localizations = try #require(entry["localizations"] as? [String: Any])
     let localization = try #require(localizations[locale] as? [String: Any])
     let stringUnit = try #require(localization["stringUnit"] as? [String: Any])
-    var rendered = try #require(stringUnit["value"] as? String)
+    let template = try #require(stringUnit["value"] as? String)
+    return try interpolate(template, arguments: arguments)
+  }
+
+  static func interpolate(_ template: String, arguments: [String]) throws -> String {
+    var rendered = template
     for argument in arguments {
       let range = try #require(rendered.range(of: "%@"))
       rendered.replaceSubrange(range, with: argument)

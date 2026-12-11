@@ -81,20 +81,28 @@ extension AllDaySummaryTests {
   static let prescriptionCases: [PrescriptionCase] = [
     .init(Self.sets(4, intensity: .weightRange(100, 110)), "4×5", "100–110"),
     .init(Self.sets(3, reps: 8, weight: 60, repsMax: 10), "3×8–10", "60"),
-    .init(Self.sets(3, reps: 10, load: .bodyweight), "3×10", "自重"),
-    .init(Self.sets(3, reps: 8, weight: 10, load: .bodyweight), "3×8", "自重+10"),
-    .init(Self.sets(4, reps: 12, intensity: .rpe(8), load: .freeWeight), "4×12", "自选", "RPE 8"),
+    .init(
+      Self.sets(3, reps: 10, load: .bodyweight), "3×10",
+      studentCopy("自重", traditional: "自重", english: "Bodyweight")),
+    .init(
+      Self.sets(3, reps: 8, weight: 10, load: .bodyweight), "3×8",
+      studentCopy("自重+10", traditional: "自重+10", english: "Bodyweight+10")),
+    .init(
+      Self.sets(4, reps: 12, intensity: .rpe(8), load: .freeWeight), "4×12",
+      studentCopy("自选", traditional: "自選", english: "Self-selected"), "RPE 8"),
     .init(Self.sets(3, intensity: .rpe(8)), "3×5", "—", "RPE 8"),
     .init(Self.sets(3, intensity: .rpeRange(7, 8)), "3×5", "—", "RPE 7–8"),
     .init(Self.sets(3, reps: 10, intensity: .rir(2)), "3×10", "—", "RIR 2"),
     .init(Self.sets(4, weight: 100, intensity: .rpe(7)), "4×5", "100", "RPE 7"),
     .init(Self.sets(5, intensity: .percentage(75)), "5×5", "75%"),
-    .init(Self.sets(3, intensity: .percentage(60), anchor: .topSet), "3×5", "60% 顶组"),
+    .init(
+      Self.sets(3, intensity: .percentage(60), anchor: .topSet), "3×5",
+      studentCopy("60% 顶组", traditional: "60% 頂組", english: "60% Top set")),
   ]
   @Test(arguments: prescriptionCases)
   func rangesBodyweightAndEffortPrescriptions(sample: PrescriptionCase) {
     let result = AllDayExerciseSummary.build(
-      rows: Self.rows(sample.sets), locale: Locale(identifier: "zh-Hans"))
+      rows: Self.rows(sample.sets), locale: studentTestLocale)
     #expect(result.segments.map(\.reps) == [sample.reps])
     #expect(result.segments.map(\.load) == [sample.load])
     #expect(result.segments.map(\.effort) == [sample.effort])
@@ -127,8 +135,8 @@ extension AllDaySummaryTests {
     rows[0].studentAddedDayID = UUID()
     rows[0].actualReps = nil
     #expect(
-      AllDayExerciseSummary.build(rows: rows, locale: Locale(identifier: "zh-Hans")).segments.map(
-        \.load) == ["未记录"])
+      AllDayExerciseSummary.build(rows: rows, locale: studentTestLocale).segments.map(
+        \.load) == [studentCopy("未记录", traditional: "未記錄", english: "Not recorded")])
     rows[0].actualWeight = 50
     rows[0].actualReps = 8
     #expect(AllDayExerciseSummary.build(rows: rows).segments.map(\.reps) == ["1×8"])

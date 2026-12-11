@@ -240,9 +240,11 @@ private struct FeedbackArchiveCard<Detail: View>: View {
               .foregroundStyle(Color.MeetPR.textFaint)
           }
 
-          Text(item.item.text)
+          Text(item.item.isRemoved ? StudentStrings.localized(.contentRemoved) : item.item.text)
             .font(.MeetPR.body(size: MeetPRFontMetrics.size14))
-            .foregroundStyle(Color.MeetPR.textPrimary)
+            .foregroundStyle(
+              item.item.isRemoved ? Color.MeetPR.textMuted : Color.MeetPR.textPrimary
+            )
             .lineSpacing(MeetPRSpacing.point5)
             .frame(maxWidth: .infinity, alignment: .leading)
         }

@@ -596,7 +596,7 @@ func completedWorkoutEditsRespectFourAM(afterBoundary: Bool) async throws {
     ("en", "Hold to finish all"), ("zh-Hans", "长按全部完成"), ("zh-Hant", "長按全部完成"),
   ] {
     let locale = Locale(identifier: language)
-    #expect(StudentStrings.localized(.todayWorkoutScreen021, locale: locale) == title)
-    #expect(StudentStrings.localized(.todayWorkoutScreen022, locale: locale) == title)
+    #expect(StudentStrings.fixtureName(.todayWorkoutScreen021, locale: locale) == title)
+    #expect(StudentStrings.fixtureName(.todayWorkoutScreen022, locale: locale) == title)
   }
 }

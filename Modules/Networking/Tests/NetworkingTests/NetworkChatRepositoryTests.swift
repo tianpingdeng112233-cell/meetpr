@@ -194,7 +194,7 @@ import Testing
   }
 }
 
-private struct ChatSessionStub: SessionStateReader {
+struct ChatSessionStub: SessionStateReader {
   func accessToken() async throws -> String {
     "chat-token"
   }
@@ -210,7 +210,7 @@ private struct ChatErrorMappingCase: Sendable {
   let expected: ChatRepositoryError
 }
 
-private actor ChatRequestRecorder {
+actor ChatRequestRecorder {
   private var capturedRequests: [URLRequest] = []
 
   func record(_ request: URLRequest) {

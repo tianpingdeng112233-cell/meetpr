@@ -8,11 +8,12 @@ import Testing
 @available(iOS 17.0, macOS 14.0, *)
 @Test func detailDefinesFiveSectionsInSpecOrder() {
   #expect(
-    StudentDetailSection.allCases.map(\.title) == [
-      "coach.studentDetail.section.overview", "coach.studentDetail.section.videos",
-      "coach.studentDetail.section.growth", "coach.studentDetail.section.feedback",
-      "coach.studentDetail.section.profile",
-    ])
+    StudentDetailSection.allCases.map(\.title)
+      == [
+        "coach.studentDetail.section.overview", "coach.studentDetail.section.videos",
+        "coach.studentDetail.section.growth", "coach.studentDetail.section.feedback",
+        "coach.studentDetail.section.profile",
+      ].map { CoachLocalization.localized($0) })
 }
 
 @MainActor

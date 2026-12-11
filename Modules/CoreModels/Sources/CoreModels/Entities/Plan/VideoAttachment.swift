@@ -42,6 +42,8 @@ public struct VideoAttachment: Codable, Hashable, Sendable, Identifiable {
   public let studentID: UUID
   /// Backend `attachments.id`, set once `POST /uploads/initiate` succeeded.
   public var remoteAttachmentID: UUID?
+  /// Only a foreground recovery for this record’s studentID can release an auth pause.
+  public var awaitsStudentLogin = false
   public var status: Status
   public let contentType: String
   public var durationSeconds: Double
@@ -144,6 +146,7 @@ public struct VideoAttachment: Codable, Hashable, Sendable, Identifiable {
     case uploadPartCount
     case uploadPartTargets
     case uploadedParts
+    case awaitsStudentLogin
     case uploadRetryCount
     case firstUploadFailureAt
     case transfer
@@ -171,6 +174,8 @@ public struct VideoAttachment: Codable, Hashable, Sendable, Identifiable {
       try container.decodeIfPresent([VideoUploadPartTarget].self, forKey: .uploadPartTargets) ?? []
     uploadedParts =
       try container.decodeIfPresent([VideoUploadedPart].self, forKey: .uploadedParts) ?? []
+    awaitsStudentLogin =
+      try container.decodeIfPresent(Bool.self, forKey: .awaitsStudentLogin) ?? false
     uploadRetryCount = try container.decodeIfPresent(Int.self, forKey: .uploadRetryCount) ?? 0
     firstUploadFailureAt = try container.decodeIfPresent(Date.self, forKey: .firstUploadFailureAt)
     transfer =

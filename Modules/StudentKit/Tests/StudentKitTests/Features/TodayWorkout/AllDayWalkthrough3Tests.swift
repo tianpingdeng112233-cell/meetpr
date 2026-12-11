@@ -53,17 +53,25 @@ import ViewInspector
   #expect(try button.labelView().findAll(ViewType.Text.self).isEmpty)
   try button.tap()
   #expect(opened)
-  #expect(StudentStrings.localized(.allDayAskCoach) == "给教练留言")
-  #expect(StudentStrings.localized(.allDayNotePlaceholder) == "这组感觉怎么样，或想问教练什么")
+  #expect(
+    StudentStrings.localized(.allDayAskCoach)
+      == studentCopy("给教练留言", traditional: "給教練留言", english: "Message your coach"))
+  #expect(
+    StudentStrings.localized(.allDayNotePlaceholder)
+      == studentCopy(
+        "这组感觉怎么样，或想问教练什么", traditional: "這組感覺怎麼樣，或想問教練什麼",
+        english: "How did this set feel, or what would you like to ask your coach?"))
   let reference = ExerciseRefV1(
     exerciseName: "暂停卧推", dayDate: "2026-11-11", planDayID: day.id,
     planExerciseID: group.id, exerciseID: day.exercises[0].exercise.id)
   let dialog = ExerciseNoteSheet(reference: reference, send: { _ in true })
-  #expect(try dialog.inspect().find(text: "给教练留言 · 暂停卧推").string() == "给教练留言 · 暂停卧推")
+  _ = try dialog.inspect().find(
+    text: studentCopy(
+      "给教练留言 · 暂停卧推", traditional: "給教練留言 · 暂停卧推", english: "Message your coach · 暂停卧推"))
   #expect(try dialog.inspect().findAll(ViewType.NavigationStack.self).isEmpty)
   #expect(
     try dialog.inspect().find(button: StudentStrings.localized(.addedCancel)).labelView().text()
-      .string() == "取消")
+      .string() == studentCopy("取消", traditional: "取消", english: "Cancel"))
   #expect(try dialog.inspect().find(button: StudentStrings.localized(.allDaySend)).isDisabled())
 }
 
@@ -75,7 +83,9 @@ import ViewInspector
     id: draft.prescribed.id, setIndex: 0, intensity: .percentage(60),
     percentageAnchor: .topSet, loadMode: .percentage, reps: 5)
   draft.actualWeight = nil
-  #expect(AllDayExerciseSummary.build(rows: [draft]).segments.first?.load == "60% 顶组")
+  #expect(
+    AllDayExerciseSummary.build(rows: [draft]).segments.first?.load
+      == studentCopy("60% 顶组", traditional: "60% 頂組", english: "60% Top set"))
   for weight: Decimal? in [nil, 120] {
     draft.actualWeight = weight
     for editable in [true, false] {

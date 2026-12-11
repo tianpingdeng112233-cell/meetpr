@@ -33,13 +33,14 @@ extension VideoUploadManager {
       guard scheduledRetryGenerations[recordID] == generation,
         isLiveRetryContext(recordID: recordID, generation: generation)
       else { continue }
+      guard let record = try? await repository.fetch(id: recordID),
+        let firstFailureAt = record.firstUploadFailureAt,
+        record.transfer.consecutiveExportInterruptions == nil,
+        scheduledRetryGenerations[recordID] == generation
+      else { continue }
       scheduledRetries[recordID]?.cancel()
       scheduledRetries[recordID] = nil
       scheduledRetryGenerations[recordID] = nil
-      guard isLiveRetryContext(recordID: recordID, generation: generation) else { continue }
-      guard let record = try? await repository.fetch(id: recordID),
-        let firstFailureAt = record.firstUploadFailureAt
-      else { continue }
       guard isLiveRetryContext(recordID: recordID, generation: generation) else { continue }
       if record.transfer.retryPartAfter != nil {
         await resumePartBackoffEarly(record, generation: generation)
@@ -100,7 +101,7 @@ extension VideoUploadManager {
       if await holdsUploadBackoff(record) { continue }
       scheduledRetries.removeValue(forKey: record.id)?.cancel()
       scheduledRetryGenerations[record.id] = nil
-      if record.sizeBytes == 0, let source = retainedSourceURL(recordID: record.id) {
+      if !hasTransferFile(record), let source = retainedSourceURL(recordID: record.id) {
         let task = startUploadTask(
           recordID: record.id, sourceURL: source, previousGeneration: record.uploadGeneration)
         if inBackground { await task.value }

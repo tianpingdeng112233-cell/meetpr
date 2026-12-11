@@ -9,8 +9,14 @@ import UserNotifications
   let destination = UploadFailureDestination(
     setLogID: UUID(), trainingDate: Date(timeIntervalSince1970: 1_794_000_000))
   let content = UploadFailureNotifier.content(count: 2, destination: destination)
-  #expect(content.title == "训练视频没传上")
-  #expect(content.body == "有 2 条训练视频没传上，点击重试")
+  #expect(
+    content.title
+      == studentCopy("训练视频没传上", traditional: "訓練影片沒傳上", english: "Training video not uploaded"))
+  #expect(
+    content.body
+      == studentCopy(
+        "有 2 条训练视频没传上，点击重试", traditional: "有 2 條訓練影片沒傳上，點選重試",
+        english: "2 training videos didn't upload. Tap to retry."))
   #expect(content.sound != nil)
   #expect(UploadFailureDestination(notificationUserInfo: content.userInfo) == destination)
 }

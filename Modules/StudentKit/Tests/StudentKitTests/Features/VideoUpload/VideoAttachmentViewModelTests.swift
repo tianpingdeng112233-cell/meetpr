@@ -86,7 +86,10 @@ import Testing
 
   #expect(viewModel.maxDurationSeconds == 75)
   viewModel.reportVideoProcessingFailure()
-  #expect(viewModel.lastErrorMessage == "视频处理失败,请重试")
+  #expect(
+    viewModel.lastErrorMessage
+      == studentCopy(
+        "视频处理失败,请重试", traditional: "影片處理失敗,請重試", english: "Could not process video. Try again"))
 }
 
 @MainActor

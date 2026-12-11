@@ -13,7 +13,7 @@ import SwiftUI
 /// - `content`: the bound main UI (StudentRootView).
 @available(iOS 17.0, macOS 14.0, *)
 public struct BindGateView<
-  MainContent: View, OnboardingContent: View, EvaluationContent: View
+  MainContent: View, OnboardingContent: View, EvaluationContent: View, ShellContent: View
 >: View {
   public typealias OnboardingFlowBuilder =
     (PendingBindCode, @escaping (BindHandoffOutcome) async -> Void) -> OnboardingContent
@@ -24,10 +24,9 @@ public struct BindGateView<
   public typealias MainContentBuilder =
     (ActiveCoachContext, @escaping @MainActor @Sendable () async -> Void) -> MainContent
 
+  @State private var showsBindingPage = false
   @State private var viewModel: BindGateViewModel
   @Environment(\.scenePhase) private var scenePhase
-
-  @State private var showSettings = false
 
   private let studentId: UUID
   private let bind: any BindRepository
@@ -41,6 +40,7 @@ public struct BindGateView<
   private let bindingRefreshRevision: Int
   private let onboardingFlow: OnboardingFlowBuilder
   private let evaluationFlow: EvaluationFlowBuilder
+  private let shell: (StudentBindingInvitation) -> ShellContent
   private let content: MainContentBuilder
 
   public init(
@@ -60,6 +60,7 @@ public struct BindGateView<
       ) async -> Void = { _, _ in },
     @ViewBuilder onboardingFlow: @escaping OnboardingFlowBuilder,
     @ViewBuilder evaluationFlow: @escaping EvaluationFlowBuilder,
+    @ViewBuilder shell: @escaping (StudentBindingInvitation) -> ShellContent,
     @ViewBuilder content: @escaping MainContentBuilder
   ) {
     self.studentId = studentId
@@ -72,6 +73,7 @@ public struct BindGateView<
     self.bindingRefreshRevision = bindingRefreshRevision
     self.onboardingFlow = onboardingFlow
     self.evaluationFlow = evaluationFlow
+    self.shell = shell
     self.content = content
     self._viewModel = State(
       initialValue: BindGateViewModel(
@@ -87,29 +89,7 @@ public struct BindGateView<
   }
 
   public var body: some View {
-    gateBody
-      .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
-        if case .bound = viewModel.state {
-          EmptyView()
-        } else {
-          Button {
-            showSettings = true
-          } label: {
-            Label(StudentStrings.localized(.profileSettings), systemImage: "gearshape")
-          }
-          .padding(.horizontal).frame(minHeight: MeetPRSpacing.minimumHitTarget)
-        }
-      }
-      .sheet(isPresented: $showSettings) {
-        NavigationStack {
-          ProfilePage(title: StudentStrings.localized(.profileSettings)) {
-            ComplianceSettingsGroup()
-          }
-          .toolbar {
-            Button(DesignSystemStrings.done) { showSettings = false }
-          }
-        }
-      }
+    gateBody(for: viewModel.state)
       .task(id: bindingRefreshRevision) {
         if viewModel.state == .loading || bindingRefreshRevision > 0 {
           await viewModel.load()
@@ -126,6 +106,14 @@ public struct BindGateView<
           break
         }
       }
+      .task(
+        id: PendingPoll(
+          requestID: viewModel.state.waitingRequest?.id, isActive: scenePhase == .active)
+      ) {
+        guard scenePhase == .active, viewModel.state.waitingRequest != nil else { return }
+        await viewModel.pollPendingAcceptance()
+      }
+      .onChange(of: viewModel.state.waitingRequest?.id) { _, _ in showsBindingPage = false }
       .onChange(of: viewModel.acceptanceRevision) { oldRevision, newRevision in
         if newRevision > oldRevision {
           Analytics.shared.bindCoachAction(.accepted)
@@ -134,53 +122,23 @@ public struct BindGateView<
   }
 
   @ViewBuilder
-  private var gateBody: some View {
-    switch viewModel.state {
+  func gateBody(for state: BindGateState) -> some View {
+    switch state {
     case .loading:
       // Full-screen spinner: never flash the enter-code page before an
       // accepted student lands in the 5 tabs (spec 031 risk 3).
       loadingView
-    case .needsCode(let prefill, let notice):
-      withLogoutCorner(
-        EnterCodeView(
-          viewModel: EnterCodeViewModel(
-            studentId: studentId,
-            bind: bind,
-            stash: stash,
-            isOnboardingComplete: isOnboardingComplete,
-            prefillDisplayName: prefill
-          ),
-          notice: notice
-        ) { outcome in
-          await viewModel.handleSubmitted(outcome)
-        }
-        .id(EnterCodeIdentity(prefill: prefill, notice: notice))
-      )
+    case .needsCode, .pendingAcceptance:
+      let pending = state.waitingRequest
+      shell(StudentBindingInvitation(pending: pending) { showsBindingPage = true })
+        #if os(iOS)
+          .fullScreenCover(isPresented: $showsBindingPage) { bindingPage }
+        #else
+          .sheet(isPresented: $showsBindingPage) { bindingPage }
+        #endif
     case .needsOnboarding(let pending):
       onboardingFlow(pending) { outcome in
         await viewModel.handleHandoff(outcome)
-      }
-    case .pendingAcceptance(let request):
-      PendingBindStateView(
-        request: request,
-        bind: bind,
-        onboardingProfile: onboardingProfile,
-        notificationPermission: notificationPermission,
-        onCancelled: { viewModel.handleCancelled() },
-        onStateMayHaveChanged: { await viewModel.refresh() }
-      )
-      .safeAreaInset(edge: .top, spacing: 0) {
-        if let onLogout {
-          GateLogoutButton(onLogout: onLogout)
-            .frame(
-              maxWidth: .infinity, minHeight: MeetPRSpacing.minimumHitTarget, alignment: .trailing
-            )
-            .background(Color.MeetPR.bgBase)
-        }
-      }
-      .task(id: scenePhase) {
-        guard scenePhase == .active else { return }
-        await viewModel.pollPendingAcceptance()
       }
     case .evaluationActive(_, let evaluation):
       evaluationFlow(evaluation) {
@@ -197,6 +155,7 @@ public struct BindGateView<
         ActiveCoachContext(bindRequest: request),
         { await viewModel.refresh() }
       )
+      .environment(viewModel)
       .environment(\.bindFirstRun, viewModel.firstRun)
       .environment(\.refreshBindFirstRun, { await viewModel.refreshFirstRun() })
     case .failed:
@@ -204,8 +163,37 @@ public struct BindGateView<
     }
   }
 
-  /// Top-trailing 登出 on the gate-owned full screens (enter-code / pending
-  /// / failed); the wizard and evaluation flows carry their own affordance.
+  private var bindingPage: some View {
+    NavigationStack {
+      Group {
+        switch viewModel.state {
+        case .needsCode(let prefill, let notice):
+          EnterCodeView(
+            viewModel: EnterCodeViewModel(
+              studentId: studentId, bind: bind, stash: stash,
+              isOnboardingComplete: isOnboardingComplete, prefillDisplayName: prefill,
+              prefillCode: stash.peek(studentId: studentId)?.code),
+            notice: notice, onBack: { showsBindingPage = false },
+            onSubmitted: { outcome in
+              showsBindingPage = false
+              await viewModel.handleSubmitted(outcome)
+            }
+          )
+        case .pendingAcceptance(let request):
+          PendingBindStateView(
+            request: request, bind: bind, onboardingProfile: onboardingProfile,
+            notificationPermission: notificationPermission,
+            onCancelled: { viewModel.handleCancelled() },
+            onStateMayHaveChanged: { await viewModel.refresh() }
+          )
+          .toolbar { BindingBackButton { showsBindingPage = false } }
+        default: EmptyView()
+        }
+      }
+    }
+  }
+
+  /// The retry screen has no tab bar or settings entry.
   private func withLogoutCorner<Wrapped: View>(_ wrapped: Wrapped) -> some View {
     wrapped.overlay(alignment: .topTrailing) {
       if let onLogout {
@@ -253,11 +241,9 @@ extension ActiveCoachContext {
   }
 }
 
-/// Forces EnterCodeView (and its @State view model) to rebuild when the gate
-/// re-enters needsCode with a different prefill / notice.
-private struct EnterCodeIdentity: Hashable {
-  let prefill: String?
-  let notice: BindNotice?
+private struct PendingPoll: Equatable {
+  let requestID: UUID?
+  let isActive: Bool
 }
 
 @available(iOS 17.0, macOS 14.0, *)

@@ -196,7 +196,7 @@ extension ConversationViewModel {
     }
     while !Task.isCancelled, generation == pollingGeneration {
       do {
-        try await sleep(.seconds(3))
+        try await waitForPoll()
         guard
           !Task.isCancelled,
           generation == pollingGeneration,
@@ -302,11 +302,15 @@ extension ConversationViewModel {
     await markReadIfNeeded(from: incomingMessages)
   }
 
-  private func merge(_ incoming: [ChatMessage], obtainedAt: Date) {
+  func merge(_ incoming: [ChatMessage], obtainedAt: Date) {
     var bySequence = Dictionary(uniqueKeysWithValues: messages.map { ($0.seq, $0) })
     for message in incoming
     where message.conversationID == conversationID && !removedMessageIDs.contains(message.id) {
       let existing = bySequence[message.seq]
+      if existing?.isRemoved == true && !message.isRemoved { continue }
+      if message.isRemoved {
+        selectedReportItems.removeAll { $0.kind == .message && $0.id == message.id }
+      }
       bySequence[message.seq] = message
       if message.kind == .image, message.imageURL != nil,
         existing?.imageURL != message.imageURL || imageURLObtainedAt[message.id] == nil
@@ -336,7 +340,7 @@ extension ConversationViewModel {
   }
 
   private func markReadIfNeeded(from incoming: [ChatMessage]) async {
-    guard isReadingActive, !Task.isCancelled,
+    guard isReadingActive, reportStep != .reason, !Task.isCancelled,
       let target =
         incoming
         .filter({ $0.senderID != currentUserID })

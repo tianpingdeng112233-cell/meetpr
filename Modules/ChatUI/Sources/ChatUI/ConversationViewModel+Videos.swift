@@ -73,6 +73,9 @@ extension ConversationViewModel {
     do {
       let query = try ChatMessageQuery.before(seq: target.seq + 1, limit: 1)
       let page = try await repository.fetchMessages(in: conversationID, query: query)
+      guard let current = message(withID: target.id), !current.isRemoved else {
+        throw ChatVideoPlaybackError.unavailable
+      }
       guard
         let refreshed = page.messages.first,
         refreshed.id == target.id,
@@ -85,15 +88,7 @@ extension ConversationViewModel {
         }
         throw ChatVideoPlaybackError.unavailable
       }
-      guard
-        let index = messages.firstIndex(where: {
-          $0.id == target.id && $0.seq == target.seq
-        })
-      else {
-        throw ChatVideoPlaybackError.unavailable
-      }
-
-      messages[index] = refreshed
+      merge([refreshed], obtainedAt: now())
       if refreshed.videoURL != nil {
         videoURLObtainedAt[refreshed.id] = now()
       } else {
@@ -109,6 +104,7 @@ extension ConversationViewModel {
   }
 
   private func removeMessageLocally(messageID: UUID, seq: Int) {
+    selectedReportItems.removeAll { $0.kind == .message && $0.id == messageID }
     removedMessageIDs.insert(messageID)
     messages.removeAll { $0.id == messageID && $0.seq == seq }
     videoURLObtainedAt.removeValue(forKey: messageID)

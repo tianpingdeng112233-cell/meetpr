@@ -133,11 +133,15 @@ private func itemKind(_ item: StudentChatTimelineItem) -> TimelineItemKind {
     setIndex: 0
   )
 
-  #expect(FeedbackVideoPresentation.summary(video).contains("第1组"))
-  #expect(StudentChatTimeline.videoLabel(for: video) == "我的暂停深蹲 · 第 1 组")
+  #expect(
+    FeedbackVideoPresentation.summary(video).contains(
+      studentCopy("第1组", traditional: "第1組", english: "Set 1")))
+  #expect(
+    StudentChatTimeline.videoLabel(for: video)
+      == studentCopy("我的暂停深蹲 · 第 1 组", traditional: "我的暂停深蹲 · 第 1 組", english: "My 暂停深蹲 · Set 1"))
 }
 
-@Test func chatVideoLabelUsesEnglishExerciseNameInEnglishLocale() {
+@Test func chatVideoLabelUsesTheLocalizedExerciseNameAndSetNumber() {
   let video = CoachFeedbackVideo(
     id: UUID(),
     exerciseName: "暂停深蹲",
@@ -146,8 +150,9 @@ private func itemKind(_ item: StudentChatTimelineItem) -> TimelineItemKind {
   )
 
   #expect(
-    StudentChatTimeline.videoLabel(for: video, locale: Locale(identifier: "en"))
-      == "My Pause Squat · Set 1"
+    StudentChatTimeline.videoLabel(for: video, locale: studentTestLocale)
+      == studentCopy(
+        "我的暂停深蹲 · 第 1 组", traditional: "我的暂停深蹲 · 第 1 組", english: "My Pause Squat · Set 1")
   )
 }
 

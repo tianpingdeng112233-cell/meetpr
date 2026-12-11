@@ -124,11 +124,11 @@ func cancelledEndedBindingWithoutCoachNameUsesFallback(coachName: String?) async
 // MARK: - Stash resume (cold start, spec 031 §6 resolveUnbound)
 
 @MainActor
-@Test func stashWithIncompleteOnboardingResumesWizard() async {
+@Test func stashWithIncompleteOnboardingShowsInviteShell() async {
   let stash = StashSpy(seed: [BindFixtures.studentId: BindFixtures.pendingCode()])
   let harness = makeGate(mine: .success(nil), stash: stash, onboardingComplete: false)
   await harness.gate.load()
-  #expect(harness.gate.state == .needsOnboarding(BindFixtures.pendingCode()))
+  #expect(harness.gate.state == .needsCode(prefillDisplayName: "张三", notice: nil))
   #expect(harness.repo.submitCalls.isEmpty)
 }
 

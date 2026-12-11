@@ -244,14 +244,10 @@ import ViewInspector
     #expect((try? inspected.find(text: "RPE")) == nil)
   }
 
-  @Test func setOrdinalIsInterpolatedInBothLanguages() {
-    #expect(
-      StudentStrings.replacing(.setEntryVideoSet, values: ["1"], locale: Locale(identifier: "en"))
-        == "Set 1")
-    #expect(
-      StudentStrings.replacing(
-        .setEntryVideoSet, values: ["1"], locale: Locale(identifier: "zh-Hans"))
-        == "第 1 组")
+  @Test func setOrdinalIsInterpolatedInTheInterfaceLanguage() {
+    let label = StudentStrings.replacing(
+      .setEntryVideoSet, values: ["1"], locale: studentTestLocale)
+    #expect(label == studentCopy("第 1 组", traditional: "第 1 組", english: "Set 1"))
   }
 }
 

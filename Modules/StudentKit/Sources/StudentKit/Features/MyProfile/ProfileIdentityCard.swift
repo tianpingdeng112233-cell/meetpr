@@ -3,6 +3,7 @@ import DesignSystem
 import SwiftUI
 
 struct ProfileIdentityCard: View {
+  var invitation: StudentBindingInvitation?
   let identity: ProfileIdentity
   let profile: OnboardingProfile?
   let blank: Bool
@@ -11,14 +12,29 @@ struct ProfileIdentityCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.point14) {
       ProfileIdentityRow(identity: identity)
-      Rectangle().fill(Color.MeetPR.borderSubtle).frame(height: 1)
-      Button(action: onOneRMInfo) {
-        ProfileOneRMGrid(profile: profile, blank: blank)
+      if let invitation {
+        Button(action: invitation.open) {
+          HStack {
+            Text(StudentStrings.localized(.bindGateView004))
+            Spacer()
+            Text(invitation.profileTitle).foregroundStyle(Color.MeetPR.goldText)
+            Image(systemName: "chevron.right")
+          }
+          .font(.subheadline)
+          .frame(minHeight: MeetPRSpacing.minimumHitTarget)
+        }
+        .buttonStyle(.plain)
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel(
-        StudentStrings.replacing(
-          .profileOneRMLabel, values: ProfileOneRMGrid.values(profile, blank: blank)))
+      if invitation == nil || profile != nil {
+        Rectangle().fill(Color.MeetPR.borderSubtle).frame(height: 1)
+        Button(action: onOneRMInfo) {
+          ProfileOneRMGrid(profile: profile, blank: blank)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+          StudentStrings.replacing(
+            .profileOneRMLabel, values: ProfileOneRMGrid.values(profile, blank: blank)))
+      }
     }
     .padding(MeetPRSpacing.space4)
     .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: MeetPRRadius.card))

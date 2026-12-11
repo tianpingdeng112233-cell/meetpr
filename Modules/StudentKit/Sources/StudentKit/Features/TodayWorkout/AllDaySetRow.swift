@@ -292,15 +292,18 @@ private struct AllDayInlineEditor: View {
   let keypad: WorkoutKeypadSession?
 
   var body: some View {
+    let effort: MeetPRNumberPad.Field =
+      keypad?.effortField(for: draft.id)
+      ?? (draft.allDayEffortMode(previous: viewModel?.previousAllDayEffort(for: draft)) == .rir
+        ? .rir : .rpe)
+    let cells: [WorkoutKeypadCell] = WorkoutKeypadCell.allDayCells(
+      draft: draft, unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
+      effortOverride: effort)
     HStack(spacing: MeetPRSpacing.space2) {
-      ForEach(
-        WorkoutKeypadCell.allDayCells(
-          draft: draft, unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
-          effortOverride: keypad?.effortField(for: draft.id)
-            ?? (draft.allDayEffortMode(previous: viewModel?.previousAllDayEffort(for: draft))
-              == .rir
-              ? .rir : .rpe))
-      ) { cell in
+      ForEach(cells) { cell in
+        let selected: Bool = keypad?.current?.id == cell.id
+        let value: String? = selected ? keypad?.previewText : cell.value
+        let displayValue: String = value.flatMap { $0.isEmpty ? nil : $0 } ?? "—"
         VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
           HStack(spacing: MeetPRSpacing.space2) {
             Button {
@@ -328,18 +331,14 @@ private struct AllDayInlineEditor: View {
             }
           } label: {
             HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.space1) {
-              Text(
-                (keypad?.current?.id == cell.id ? keypad?.previewText : cell.value).flatMap {
-                  $0.isEmpty ? nil : $0
-                } ?? "—"
-              )
-              .font(.MeetPR.mono(size: MeetPRFontMetrics.size15, weight: .semibold))
-              .lineLimit(1)
-              .minimumScaleFactor(0.75)
-              .foregroundStyle(
-                cell.field == .weight && draft.isHistoryWeightPrefill == true
-                  && !draft.hasSavedRecord
-                  ? Color.MeetPR.goldText : Color.MeetPR.textPrimary)
+              Text(displayValue)
+                .font(.MeetPR.mono(size: MeetPRFontMetrics.size15, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .foregroundStyle(
+                  cell.field == .weight && draft.isHistoryWeightPrefill == true
+                    && !draft.hasSavedRecord
+                    ? Color.MeetPR.goldText : Color.MeetPR.textPrimary)
               if cell.field == .weight, draft.isHistoryWeightPrefill == true, !draft.hasSavedRecord
               {
                 Text(StudentStrings.localized(.accessoryLast))
@@ -369,7 +368,7 @@ private struct AllDayInlineEditor: View {
             cell.fieldTitle + (cell.field == .weight ? " " + (cell.unit ?? "kg") : "")
           )
           .accessibilityValue(
-            (keypad?.current?.id == cell.id ? keypad?.previewText : cell.value) ?? "—"
+            value ?? "—"
           )
           .accessibilityIdentifier("allDay.cell.\(draft.id).\(cell.field)")
         }

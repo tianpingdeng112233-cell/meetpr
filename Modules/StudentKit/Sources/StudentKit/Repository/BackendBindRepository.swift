@@ -32,6 +32,10 @@ public actor BackendBindRepository: BindRepository {
     return try await api.myBindRequest(accessToken: token).bindRequest?.toDomain()
   }
 
+  public func unbind() async throws {
+    try await api.unbindStudent(accessToken: try await session.accessToken())
+  }
+
   public func cancelBindRequest(id: UUID) async throws {
     let token = try await session.accessToken()
     do {

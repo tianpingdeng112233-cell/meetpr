@@ -57,5 +57,10 @@ import Testing
 
 @MainActor
 @Test func studentKitSmoke() {
-  _ = StudentRootView()
+  instantiate(StudentRootView.init)
+}
+
+@MainActor
+private func instantiate<Content: View>(_ build: () -> Content) {
+  _ = build()
 }

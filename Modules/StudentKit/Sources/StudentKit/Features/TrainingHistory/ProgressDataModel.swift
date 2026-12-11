@@ -10,6 +10,7 @@ final class ProgressDataModel {
   let history: TrainingHistoryViewModel
   let growth: GrowthCurveViewModel
   let feedback: FeedbackInboxViewModel
+  let isUnbound: Bool
   private let plans: any StudentPlanRepository
   private let e1rm: any E1RMRepository
   private let studentID: UUID
@@ -23,16 +24,25 @@ final class ProgressDataModel {
   init(
     studentID: UUID, plans: any StudentPlanRepository, logs: any StudentTrainingLogRepository,
     e1rm: any E1RMRepository, onboarding: (any OnboardingProfileReading)?,
-    feedback: FeedbackInboxViewModel?
+    feedback: FeedbackInboxViewModel?, isUnbound: Bool = false
   ) {
+    self.isUnbound = isUnbound
     self.plans = plans
     self.e1rm = e1rm
     self.studentID = studentID
     self.onboarding = onboarding
-    history = TrainingHistoryViewModel(plans: plans, logs: logs)
-    growth = GrowthCurveViewModel(plans: plans, e1rm: e1rm, onboarding: onboarding, logs: logs)
+    history = TrainingHistoryViewModel(plans: plans, logs: logs, personalHistoryOnly: isUnbound)
+    growth = GrowthCurveViewModel(
+      plans: plans, e1rm: e1rm, onboarding: onboarding, logs: isUnbound ? nil : logs)
     self.feedback =
       feedback ?? FeedbackInboxViewModel(repository: InMemoryStudentFeedbackRepository())
+  }
+
+  var unit: UnitPreference { profile?.unitPreference ?? .kg }
+
+  var hasRecords: Bool? {
+    guard case .loaded = history.state else { return nil }
+    return !logs.isEmpty || !history.addedLogs.isEmpty
   }
 
   var isLoaded: Bool {
@@ -63,7 +73,7 @@ final class ProgressDataModel {
   }
 
   var menuValues: ProgressMenuValues? {
-    guard isLoaded, feedback.hasFinishedLoading, !isFailed else { return nil }
+    guard isLoaded, isUnbound || feedback.hasFinishedLoading, !isFailed else { return nil }
     return ProgressMenuValues.make(
       totalKg: comparison.estimatedTotalKg, stats: stats, feedbackCount: feedback.items.count,
       unreadCount: feedback.unreadCount, buckets: buckets)
@@ -99,15 +109,15 @@ final class ProgressDataModel {
       profile = nil
     }
     await history.load(studentID: studentID)
-    await growth.load(studentID: studentID)
+    await growth.load(studentID: studentID, includeCurrentPlan: !isUnbound)
     allSnapshots = snapshots(range: .all)
     monthSnapshots = snapshots(range: .thirtyDays)
     quarterSnapshots = snapshots(range: .ninetyDays)
-    await feedback.load(studentID: studentID)
+    if !isUnbound { await feedback.load(studentID: studentID) }
   }
 
   func rpeTableSnapshot() async throws -> RPETableSnapshot {
-    let plan = try await plans.fetchCurrentPlan(studentID: studentID)
+    let plan = isUnbound ? nil : try await plans.fetchCurrentPlan(studentID: studentID)
     let profile = try await onboarding?.fetchProfile(studentId: studentID)
     var values: [LiftFamily: Double] = [:]
     let ids = MainLiftExerciseFamilyResolver.exerciseIDsByFamily(in: plan, onboarding: profile)

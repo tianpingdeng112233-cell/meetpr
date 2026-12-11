@@ -19,6 +19,10 @@ public actor BackendStudentFeedbackRepository: StudentFeedbackRepository {
   }
 
   public func fetchInbox(studentID: UUID) async throws -> [CoachFeedback] {
+    try await fetchInbox(studentID: studentID, allowingCache: true)
+  }
+
+  public func fetchInbox(studentID: UUID, allowingCache: Bool) async throws -> [CoachFeedback] {
     let token = try await session.accessToken()
     do {
       let response = try await api.studentFeedback(studentID: studentID, accessToken: token)
@@ -26,7 +30,7 @@ public actor BackendStudentFeedbackRepository: StudentFeedbackRepository {
       try await cache.save(feedback: feedback, studentID: studentID)
       return feedback
     } catch {
-      if let cached = await cache.loadFeedback(studentID: studentID) {
+      if allowingCache, let cached = await cache.loadFeedback(studentID: studentID) {
         return cached
       }
       throw error
