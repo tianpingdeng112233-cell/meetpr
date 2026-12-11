@@ -103,6 +103,7 @@ public final class OnboardingWizardViewModel {
   /// 保存并退出: local draft + best-effort PUT; the caller dismisses.
   public func saveAndExit() async {
     await persistStep()
+    await onCompleted(.savedForLater)
   }
 
   /// 完成,开始训练! (spec 032 §6)

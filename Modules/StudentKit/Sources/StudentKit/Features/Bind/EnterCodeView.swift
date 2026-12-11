@@ -22,15 +22,17 @@ struct EnterCodeView: View {
   @State private var pasteError: String?
   @State private var dismissesFieldError = false
   private let notice: BindNotice?
+  private let onBack: () -> Void
   private let onSubmitted: (EnterCodeViewModel.SubmitOutcome) async -> Void
 
   init(
     viewModel: EnterCodeViewModel,
-    notice: BindNotice?,
+    notice: BindNotice?, onBack: @escaping () -> Void = {},
     onSubmitted: @escaping (EnterCodeViewModel.SubmitOutcome) async -> Void
   ) {
     self._viewModel = State(initialValue: viewModel)
     self.notice = notice
+    self.onBack = onBack
     self.onSubmitted = onSubmitted
   }
 
@@ -82,13 +84,13 @@ struct EnterCodeView: View {
         }
       }
       .padding(.horizontal, MeetPRSpacing.space6)
-      // Clears the gate's top-trailing 登出 affordance (BindGateView).
-      .padding(.top, MeetPRSpacing.point64)
+      .padding(.top, MeetPRSpacing.space4)
       .padding(.bottom, MeetPRSpacing.point32)
     }
     .scrollIndicators(.hidden)
     .scrollContentBackground(.hidden)
     .background(Color.MeetPR.bgBase)
+    .toolbar { BindingBackButton(disabled: viewModel.isSubmitting, action: onBack) }
     .onAppear {
       Analytics.shared.screen(.bindEnterCode)
       Analytics.shared.bindCoachAction(.inviteOpen)

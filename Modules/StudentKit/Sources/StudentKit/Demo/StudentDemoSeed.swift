@@ -28,6 +28,15 @@ public enum StudentDemoSeed {
     todayOffset: Int = 3,
     selectedCalendar: Calendar = .current
   ) -> StudentPlanView {
+    return previewPlan(
+      weekIndex: weekIndex, today: today, todayOffset: todayOffset,
+      selectedCalendar: selectedCalendar)
+  }
+
+  static func previewPlan(
+    weekIndex: Int = 1, today: Date = Date(), todayOffset: Int = 3,
+    selectedCalendar: Calendar = .current
+  ) -> StudentPlanView {
     let scenario = TrainingStripDemoScenario.current
     let startDate = demoCycleStart(
       today: scenario == nil
@@ -78,7 +87,7 @@ public enum StudentDemoSeed {
     if let scenario = ProgressDemoScenario.launchValue {
       return scenario.logs(studentID: studentID)
     }
-    let plan = makePlanView(weekIndex: weekIndex)
+    let plan = previewPlan(weekIndex: weekIndex)
     if StudentAddedDemoScenario.enabled {
       return StudentAddedDemoScenario.logs(plan: plan, studentID: studentID)
     }
@@ -115,7 +124,7 @@ public enum StudentDemoSeed {
     coachID: UUID = Self.coachID,
     studentID: UUID = Self.studentID
   ) -> [CoachFeedback] {
-    let plan = makePlanView()
+    let plan = previewPlan()
     let linkedExerciseID = plan.days.first?.exercises.first?.id
     let newestFeedbackAt = Date().addingTimeInterval(-120)
     let items = [

@@ -9,6 +9,8 @@ import SwiftUI
 @available(iOS 17.0, macOS 14.0, *)
 public struct TrainingHistoryView: View {
   @Environment(MeetResultStore.self) private var meets: MeetResultStore?
+  private let showsConversion: Bool
+  private let invitation: StudentBindingInvitation?
   private let studentID: UUID
   private let onboarding: (any OnboardingRepository)?
   private let importedHistoryRefreshToken: Int
@@ -25,6 +27,7 @@ public struct TrainingHistoryView: View {
   @State private var conversationID: UUID?
 
   public init(
+    invitation: StudentBindingInvitation? = nil, showsConversion: Bool = true,
     studentID: UUID,
     plans: any StudentPlanRepository,
     logs: any StudentTrainingLogRepository,
@@ -38,6 +41,8 @@ public struct TrainingHistoryView: View {
     onOpenPlanNotification: @escaping () -> Void = {},
     onOpenTraining: @escaping () -> Void = {}
   ) {
+    self.invitation = invitation
+    self.showsConversion = showsConversion
     self.studentID = studentID
     self.onboarding = onboarding as? any OnboardingRepository
     self._weights = State(
@@ -55,7 +60,7 @@ public struct TrainingHistoryView: View {
     self._model = State(
       initialValue: ProgressDataModel(
         studentID: studentID, plans: plans, logs: logs, e1rm: e1rm,
-        onboarding: onboarding, feedback: feedbackViewModel))
+        onboarding: onboarding, feedback: feedbackViewModel, isUnbound: invitation != nil))
   }
 
   public var body: some View {
@@ -68,7 +73,9 @@ public struct TrainingHistoryView: View {
             onOpenChat: { showsNotifications = true })
           MeetEntryCard()
           ProgressMenuContent(
-            values: model.menuValues, bodyWeightValue: weights.menuValue, isFailed: model.isFailed,
+            values: model.menuValues, bodyWeightValue: weights.menuValue,
+            isUnbound: invitation != nil, showsConversion: showsConversion,
+            hasRecords: model.hasRecords, isFailed: model.isFailed,
             onOpen: { path.append($0) }, onRetry: { Task { await reload() } })
         }
         .padding(.horizontal, MeetPRSpacing.pageHorizontal)
@@ -79,19 +86,25 @@ public struct TrainingHistoryView: View {
       .background(Color.MeetPR.bgBase)
       .hideNavigationBar()
       .navigationDestination(for: ProgressMenuDestination.self) { destination in
-        switch destination {
-        case .e1rm:
-          ProgressE1RMPage(model: model, onOpenTraining: onOpenTraining)
-        case .history:
-          AllHistoryScreen(viewModel: model.history, studentID: studentID)
-        case .feedback:
-          FeedbackInboxView(studentID: studentID, viewModel: model.feedback)
-        case .bodyWeight:
-          BodyWeightPage(model: weights, studentID: studentID, onboarding: onboarding)
-        case .rpeTable:
-          RPETablePage(model: model)
-        case .intensity:
-          ProgressIntensityPage(model: model)
+        if let invitation, model.hasRecords == false, destination.showsExample(hasRecords: false) {
+          UnboundGrowthPreview(destination: destination, invitation: invitation)
+        } else {
+          switch destination {
+          case .e1rm:
+            ProgressE1RMPage(model: model, onOpenTraining: onOpenTraining)
+          case .history:
+            AllHistoryScreen(viewModel: model.history, studentID: studentID)
+          case .feedback:
+            FeedbackInboxView(studentID: studentID, viewModel: model.feedback)
+          case .bodyWeight:
+            BodyWeightPage(model: weights, studentID: studentID, onboarding: onboarding)
+          case .rpeTable:
+            RPETablePage(model: model, hidesEmptyPicker: invitation != nil)
+          case .conversion:
+            E1RMConversionPage(unit: model.unit)
+          case .intensity:
+            ProgressIntensityPage(model: model)
+          }
         }
       }
 
@@ -116,7 +129,7 @@ public struct TrainingHistoryView: View {
         model: uploads,
         context: missingVideoContext)
     )
-    .task { await uploads.start(studentID: studentID) }
+    .task { if invitation == nil { await uploads.start(studentID: studentID) } }
     .modifier(CompletedVideoReplayHost(model: replay))
     .background(Color.MeetPR.bgBase)
     .task {
@@ -147,7 +160,7 @@ public struct TrainingHistoryView: View {
 
   private func reload() async {
     async let weightLoad: Void = weights.load()
-    await onImportedHistoryRefresh?()
+    if invitation == nil { await onImportedHistoryRefresh?() }
     await model.load()
     await weightLoad
   }

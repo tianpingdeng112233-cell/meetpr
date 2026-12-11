@@ -4,24 +4,29 @@ import SwiftUI
 struct TrainingWeekCalendarRow: View {
   let cells: [TrainingSequenceCalendarCell]
   let today: Date
+  var isExample = false
   let onSelect: (UUID) -> Void
   let onSwipe: (Bool) -> Void
 
   var body: some View {
     if cells.count > 7 {
-      TrainingWeekCalendarScroll(cells: cells, today: today, onSelect: onSelect)
+      TrainingWeekCalendarScroll(
+        cells: cells, today: today, isExample: isExample, onSelect: onSelect)
     } else {
       ViewThatFits(in: .horizontal) {
-        TrainingWeekCalendarCells(cells: cells, today: today, onSelect: onSelect)
-          .contentShape(.rect)
-          .simultaneousGesture(
-            DragGesture(minimumDistance: MeetPRSpacing.point30)
-              .onEnded { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                onSwipe(value.translation.width < 0)
-              }
-          )
-        TrainingWeekCalendarScroll(cells: cells, today: today, onSelect: onSelect)
+        TrainingWeekCalendarCells(
+          cells: cells, today: today, isExample: isExample, onSelect: onSelect
+        )
+        .contentShape(.rect)
+        .simultaneousGesture(
+          DragGesture(minimumDistance: MeetPRSpacing.point30)
+            .onEnded { value in
+              guard abs(value.translation.width) > abs(value.translation.height) else { return }
+              onSwipe(value.translation.width < 0)
+            }
+        )
+        TrainingWeekCalendarScroll(
+          cells: cells, today: today, isExample: isExample, onSelect: onSelect)
       }
     }
   }
@@ -30,12 +35,14 @@ struct TrainingWeekCalendarRow: View {
 private struct TrainingWeekCalendarScroll: View {
   let cells: [TrainingSequenceCalendarCell]
   let today: Date
+  let isExample: Bool
   let onSelect: (UUID) -> Void
   @State private var scrollPosition: TrainingSequenceCalendarCell.Identity?
 
   var body: some View {
     ScrollView(.horizontal) {
-      TrainingWeekCalendarCells(cells: cells, today: today, onSelect: onSelect)
+      TrainingWeekCalendarCells(
+        cells: cells, today: today, isExample: isExample, onSelect: onSelect)
     }
     .scrollIndicators(.hidden)
     .scrollPosition(id: $scrollPosition, anchor: .center)
@@ -48,6 +55,7 @@ private struct TrainingWeekCalendarScroll: View {
 private struct TrainingWeekCalendarCells: View {
   let cells: [TrainingSequenceCalendarCell]
   let today: Date
+  let isExample: Bool
   let onSelect: (UUID) -> Void
 
   var body: some View {
@@ -55,7 +63,7 @@ private struct TrainingWeekCalendarCells: View {
       ForEach(cells) { cell in
         switch cell {
         case .training(let item):
-          TrainingWeekDayCell(item: item, today: today) { onSelect(item.id) }
+          TrainingWeekDayCell(item: item, today: today, isExample: isExample) { onSelect(item.id) }
         case .rest(let date):
           TrainingWeekRestCell(date: date, today: today)
         }
@@ -99,6 +107,7 @@ private struct TrainingWeekCalendarLayout: Layout {
 private struct TrainingWeekDayCell: View {
   let item: TrainingSequenceDay
   let today: Date
+  let isExample: Bool
   let onSelect: () -> Void
   @Environment(\.locale) private var locale
   @Environment(\.colorScheme) private var colorScheme
@@ -111,26 +120,30 @@ private struct TrainingWeekDayCell: View {
           .font(.MeetPR.mono(size: MeetPRFontMetrics.size11))
           .tracking(1)
           .foregroundStyle(
-            item.isSelected ? Color.MeetPR.goldText : Color.MeetPR.textSecondary)
+            item.isSelected && !isExample ? Color.MeetPR.goldText : Color.MeetPR.textSecondary)
         Text(String(Calendar.current.component(.day, from: item.day.date)))
           .font(.MeetPR.mono(size: MeetPRFontMetrics.size15, weight: .bold))
           .foregroundStyle(
-            colorScheme == .dark ? Color.MeetPR.bgBase : Color.MeetPR.gold900
+            isExample
+              ? Color.MeetPR.textPrimary
+              : (colorScheme == .dark ? Color.MeetPR.bgBase : Color.MeetPR.gold900)
           )
           .frame(width: 36, height: 36)
           .background(
-            colorScheme == .dark ? Color.MeetPR.textPrimary : Color.MeetPR.gold200,
+            isExample
+              ? Color.MeetPR.bgStack
+              : (colorScheme == .dark ? Color.MeetPR.textPrimary : Color.MeetPR.gold200),
             in: .circle
           )
           .overlay {
             if item.isSelected {
               Circle().stroke(
-                Color.MeetPR.gold500, lineWidth: 2
+                isExample ? Color.MeetPR.textMuted : Color.MeetPR.gold500, lineWidth: 2
               ).padding(-3)
             }
           }
           .overlay(alignment: .bottomTrailing) {
-            if item.state == .completed {
+            if item.state == .completed && !isExample {
               Image(systemName: "checkmark")
                 .font(.MeetPR.system(size: MeetPRFontMetrics.size10, weight: .bold))
                 .foregroundStyle(Color.MeetPR.inkOnCTAFill)

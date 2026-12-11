@@ -27,6 +27,7 @@ public final class TrainingHistoryViewModel {
   private(set) var catalog: [Exercise] = []
   public private(set) var state: State = .idle
 
+  let personalHistoryOnly: Bool
   private let plans: any StudentPlanRepository
   private let logs: any StudentTrainingLogRepository
   private let now: @Sendable () -> Date
@@ -34,8 +35,10 @@ public final class TrainingHistoryViewModel {
   public init(
     plans: any StudentPlanRepository,
     logs: any StudentTrainingLogRepository,
+    personalHistoryOnly: Bool = false,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
+    self.personalHistoryOnly = personalHistoryOnly
     self.plans = plans
     self.logs = logs
     self.now = now
@@ -45,8 +48,8 @@ public final class TrainingHistoryViewModel {
     let isInitialLoad = state == .idle
     if isInitialLoad { state = .loading }
     do {
-      let plan = try await plans.fetchCurrentPlan(studentID: studentID)
-      let days = try await plans.fetchCycleDays(studentID: studentID)
+      let plan = personalHistoryOnly ? nil : try await plans.fetchCurrentPlan(studentID: studentID)
+      let days = personalHistoryOnly ? [] : try await plans.fetchCycleDays(studentID: studentID)
       let weeks = Self.groupByWeek(days, startDate: plan?.startDate)
       let timestamp = now()
       // Quick-log anchors the selected date at local noon, including records

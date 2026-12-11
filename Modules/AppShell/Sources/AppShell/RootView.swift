@@ -178,7 +178,26 @@ public struct RootView: View {
     guard BuildConfig.allowsAppLogin(for: role) else { return .login }
     return role == .coach ? .coach : .studentBehindE1RMGate
   }
+  @ViewBuilder
   private func studentEntry(for user: User) -> some View {
+    Group {
+      if user.role == .coachedStudent {
+        bindGatedStudentRoot(for: user, onLogout: { await session.logout() })
+      } else {
+        trainingServices(for: user) { logout in
+          studentRoot(for: user, activeCoach: nil, chat: nil, allowsChat: false, onLogout: logout)
+        }
+      }
+    }
+    .id(user.id)
+  }
+
+  // Restoring a workout queue can upload pending sets. Start it only once the
+  // student can enter the real training UI.
+  private func trainingServices<Content: View>(
+    for user: User,
+    @ViewBuilder content: @escaping (@escaping @MainActor () async -> Void) -> Content
+  ) -> some View {
     StudentSetSyncHost(
       studentID: user.id, plans: studentPlans, logs: studentLogs,
       videos: studentVideoUploads, onLogout: { await session.logout() },
@@ -186,16 +205,9 @@ public struct RootView: View {
         E1RMCompetitionLiftGate(
           studentID: user.id, plans: studentPlans, logs: studentLogs,
           onboarding: studentOnboarding, e1rm: studentE1RM
-        ) {
-          if user.role == .coachedStudent {
-            bindGatedStudentRoot(for: user, onLogout: logout)
-          } else {
-            studentRoot(for: user, activeCoach: nil, chat: nil, allowsChat: false, onLogout: logout)
-          }
-        }
+        ) { content(logout) }
       }
     )
-    .id(user.id)
   }
 
   @ViewBuilder
@@ -267,17 +279,11 @@ extension RootView {
         await StudentPlanCache().loadPlan(studentID: studentId) != nil
       },
       isOnboardingComplete: {
-        // Failure or 404 reads as incomplete: an extra wizard resume is safe
-        // under the spec 032 contract.
-        guard let profile = try? await onboarding.fetchProfile(studentId: studentId) else {
-          return false
-        }
-        return profile.isCompleted
+        (try? await onboarding.fetchProfile(studentId: studentId))?.isCompleted == true
       },
       onboardingProfile: {
         try? await onboarding.fetchProfile(studentId: studentId)
       },
-      // Pre-bind pages outside the tabs still need a way back to login.
       onLogout: onLogout,
       willApplyBindingChange: { oldCoachID, newCoachID in
         await chatSession.prepareForStudentBindingChange(
@@ -304,13 +310,18 @@ extension RootView {
           onCompleted: onCompleted
         )
       },
-      content: { activeCoach, refreshBinding in
-        studentChatRoot(
-          for: user,
-          activeCoach: activeCoach,
-          refreshBinding: refreshBinding,
+      shell: { invitation in
+        studentRoot(
+          for: user, activeCoach: nil, chat: nil, allowsChat: false, invitation: invitation,
           onLogout: onLogout
         )
+        .onAppear { studentVideoUploads?.suspendUnboundTraining(studentID: studentId) }
+      },
+      content: { activeCoach, refreshBinding in
+        trainingServices(for: user) { logout in
+          studentChatRoot(
+            for: user, activeCoach: activeCoach, refreshBinding: refreshBinding, onLogout: logout)
+        }
       }
     )
   }
@@ -368,32 +379,20 @@ extension RootView {
     activeCoach: ActiveCoachContext?,
     chat: ChatSessionContext?,
     allowsChat: Bool,
+    invitation: StudentBindingInvitation? = nil,
     onLogout: @escaping @MainActor () async -> Void
   ) -> some View {
     StudentRootView(
       studentID: user.id, loginIdentifier: user.phone,
-      plans: studentPlans,
-      logs: studentLogs,
-      feedback: studentFeedback,
-      videoMarkers: videoMarkers,
-      e1rm: studentE1RM,
-      readiness: studentReadiness,
-      videoUploads: studentVideoUploads,
-      onboarding: studentOnboarding,
-      evaluationSummaries: studentEvaluationSummaries,
-      summaryReadStore: summaryReadStore,
-      onLogout: onLogout,
-      account: studentAccount,
-      restTimerActivityController: restTimerActivityController,
-      allowsChat: allowsChat,
-      chat: chat?.repository,
-      currentUserID: chat?.currentUserID,
-      inbox: chat?.inbox,
-      sendCoordinator: chat?.sendCoordinator,
-      activeCoach: activeCoach,
-      onBindingInvalidated: {
-        await chatSession.reportBindingInvalidation()
-      },
+      plans: studentPlans, logs: studentLogs, feedback: studentFeedback,
+      videoMarkers: videoMarkers, e1rm: studentE1RM, readiness: studentReadiness,
+      videoUploads: studentVideoUploads, onboarding: studentOnboarding,
+      evaluationSummaries: studentEvaluationSummaries, summaryReadStore: summaryReadStore,
+      onLogout: onLogout, account: studentAccount,
+      restTimerActivityController: restTimerActivityController, invitation: invitation,
+      allowsChat: allowsChat, chat: chat?.repository, currentUserID: chat?.currentUserID,
+      inbox: chat?.inbox, sendCoordinator: chat?.sendCoordinator, activeCoach: activeCoach,
+      onBindingInvalidated: { await chatSession.reportBindingInvalidation() },
       pushRoute: pushRouteBinding
     )
   }

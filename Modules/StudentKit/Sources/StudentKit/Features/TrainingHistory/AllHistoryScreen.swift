@@ -28,6 +28,14 @@ struct AllHistoryScreen: View {
               StudentStrings.localized(.e1rmSourceHistoryEmpty), systemImage: "clock",
               description: Text(StudentStrings.localized(.e1rmSourceHistoryEmptyNote))
             )
+          } else if viewModel.personalHistoryOnly {
+            ScrollView {
+              LazyVStack(spacing: MeetPRSpacing.space3) {
+                PersonalHistoryRows(
+                  logs: logs, added: viewModel.addedLogs, catalog: viewModel.catalog)
+              }
+              .padding(MeetPRSpacing.pageHorizontal)
+            }
           } else {
             HistoryEntriesView(
               weeks: weeks, logs: logs, selectedExerciseName: $selectedExerciseName,
