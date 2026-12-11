@@ -20,7 +20,7 @@ import ViewInspector
     try rows.map { try $0.actualView().label } == [
       StudentStrings.localized(.profileCardsSection002),
       StudentStrings.localized(.myProfileView011),
-      "目标与顾虑",
+      studentCopy("目标与顾虑", traditional: "目標與顧慮", english: "Goals and concerns"),
     ])
   #expect(try rows[0].actualView().value == "178 cm · 83.00 kg")
   try #require(rows.count == 3)
@@ -49,15 +49,19 @@ import ViewInspector
     ("zh-Hans", "伤病记录"), ("en", "Injury history"), ("zh-Hant", "傷病記錄"),
   ] {
     #expect(
-      StudentStrings.localized(.profileHealth, locale: Locale(identifier: language)) == expected)
+      StudentStrings.fixtureName(.profileHealth, locale: Locale(identifier: language)) == expected)
   }
-  #expect(ProfileMenuDestination.health.title == "伤病记录")
+  #expect(
+    ProfileMenuDestination.health.title
+      == studentCopy("伤病记录", traditional: "傷病記錄", english: "Injury history"))
   let profile = StudentDemoSeed.makeOnboardingProfile(studentID: StudentDemoSeed.studentID)
   let view = ProfileHomeContent(
     identity: ProfileIdentity(loginIdentifier: "person@example.com"), state: .loaded(profile),
     isFailed: false, onOpen: { _ in }, onRetry: {}, onOneRMInfo: {})
   let rows = try view.inspect().findAll(StudentMenuRow.self)
-  #expect(try rows[1].actualView().title == "伤病记录")
+  #expect(
+    try rows[1].actualView().title
+      == studentCopy("伤病记录", traditional: "傷病記錄", english: "Injury history"))
 }
 
 @MainActor
@@ -73,7 +77,8 @@ import ViewInspector
     try rows.map { try $0.actualView().label } == [
       StudentStrings.localized(.myProfileView005)
     ])
-  #expect(try rows[0].actualView().value == "肩部伤病")
+  let injurySummary = try rows[0].actualView().value
+  expectShoulderInjury(injurySummary)
   let buttons = try view.inspect().findAll(ViewType.Button.self)
   try buttons[0].tap()
   #expect(!readinessOpened)
@@ -143,9 +148,9 @@ import ViewInspector
   let model = MyProfileViewModel(studentId: profile.userId, repo: repo)
   let view = ProfileCardsSection(profile: profile, viewModel: model)
   let links = try view.inspect().findAll(ViewType.NavigationLink.self)
-  #expect(links.count == 5)
+  #expect(links.count == 4)
   for key: StudentStrings.Key in [
-    .profileCardsSection004, .profileCardsSection005, .profileCardsSection006,
+    .meetTitle, .profileCardsSection004, .profileCardsSection005, .profileCardsSection006,
   ] {
     #expect(throws: (any Error).self) {
       try view.inspect().find(text: StudentStrings.localized(key))

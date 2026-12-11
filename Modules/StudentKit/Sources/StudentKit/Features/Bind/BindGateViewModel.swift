@@ -27,6 +27,7 @@ public enum BindGateState: Equatable, Sendable {
 /// onCompleted callback so the gate lands on the exact state the contract
 /// table specifies (spec 031 §技术要求 / 032 §6) without a duplicate POST.
 public enum BindHandoffOutcome: Equatable, Sendable {
+  case savedForLater
   /// 201 — stash cleared, go straight to pending acceptance.
   case requestSent(BindRequest)
   /// INVITE_CODE_INVALID — stash cleared, back to enter-code with prefill.
@@ -267,6 +268,9 @@ extension BindGateViewModel {
     case .requestSent(let request):
       offlineRecovery?.remember(nil)
       state = .pendingAcceptance(request)
+    case .savedForLater:
+      state = .needsCode(
+        prefillDisplayName: stash.peek(studentId: studentId)?.displayName, notice: nil)
     case .invalidCode(let displayName):
       state = .needsCode(prefillDisplayName: displayName, notice: .invalidCode)
     case .needsReload:
@@ -297,7 +301,7 @@ extension BindGateViewModel {
     }
 
     guard await isOnboardingComplete() else {
-      return .needsOnboarding(pending)
+      return .needsCode(prefillDisplayName: pending.displayName, notice: Self.notice(for: latest))
     }
 
     // Stash + onboarding complete → auto-resubmit (the 032 handoff's
@@ -386,6 +390,9 @@ extension BindGateViewModel {
     }
   }
 
+}
+
+extension BindGateViewModel {
   private static func activeCoachID(in state: BindGateState) -> UUID? {
     switch state {
     case .bound(let request), .welcome(let request): request.coachId
@@ -394,5 +401,4 @@ extension BindGateViewModel {
       nil
     }
   }
-
 }

@@ -226,10 +226,12 @@ func audioEncodeFailureDiagnostic() async throws {
       == .enumCase("video.export.append_audio.AV_-11861.OSSTATUS_-12651.8000A48B96C1"))
 }
 
-@Test("Encoder configuration travels with a real writer failure to the analytics queue")
-func audioWriterReportsLiveConfiguration() async throws {
+@Test(
+  "Encoder configuration travels with a real writer failure to the analytics queue",
+  arguments: [false, true])
+func audioWriterReportsLiveConfiguration(low: Bool) async throws {
   let fixture = try await VideoExportFixture.make(
-    .init(frameCount: 30, audioChannelCount: 1, audioSampleRate: 8_000))
+    .init(frameCount: 30, audioChannelCount: 2, audioSampleRate: 8_000))
   defer { fixture.remove() }
   let asset = AVURLAsset(url: fixture.sourceURL)
   let audioTrack = try #require(try await asset.loadTracks(withMediaType: .audio).first)
@@ -237,7 +239,9 @@ func audioWriterReportsLiveConfiguration() async throws {
   let directory = fixture.directory.appending(path: "destination")
   try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
   let writer = try AVAssetWriter(outputURL: directory.appending(path: "output.mp4"), fileType: .mp4)
-  let stream = try await AVFoundationVideoExporter().makeAudioStream(
+  let exporter =
+    low ? AVFoundationVideoExporter(low: LowVideoRendition()) : AVFoundationVideoExporter()
+  let stream = try await exporter.makeAudioStream(
     track: audioTrack, reader: reader, writer: writer)
   try FileManager.default.removeItem(at: directory)
   do {
@@ -250,7 +254,7 @@ func audioWriterReportsLiveConfiguration() async throws {
       return
     }
     #expect(code.hasPrefix("video.export.start_writer."))
-    #expect(code.hasSuffix(".8000A48B96C1"))
+    #expect(code.hasSuffix(low ? ".8000A48B64C1" : ".8000A48B96C2"))
   }
 }
 

@@ -28,30 +28,14 @@ struct MeetPRAllDayNumberPad: View {
         }
       }
       HStack(spacing: MeetPRSpacing.space2) {
-        Grid(horizontalSpacing: MeetPRSpacing.space2, verticalSpacing: MeetPRSpacing.space2) {
-          ForEach(0..<3) { row in
-            GridRow {
-              ForEach(1..<4) { column in
-                digit(String(row * 3 + column))
-              }
-            }
-          }
-          GridRow {
-            digit(".", disabled: field == .reps || field == .rir)
-            digit("0")
-            Button {
-              var value = currentInput
-              value.deleteLast()
-              change(value)
-            } label: {
-              Image(systemName: "delete.left")
-                .font(.MeetPR.body(size: MeetPRFontMetrics.size19))
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                .background(Color.MeetPR.surfaceKey, in: .rect(cornerRadius: MeetPRRadius.control))
-            }
-            .accessibilityLabel(DesignSystemStrings.backspace)
-          }
+        MeetPRDigitGrid(field: field) { character in
+          var value = currentInput
+          value.append(character)
+          change(value)
+        } onDelete: {
+          var value = currentInput
+          value.deleteLast()
+          change(value)
         }
         .frame(maxWidth: .infinity)
         VStack(spacing: MeetPRSpacing.space2) {
@@ -79,24 +63,6 @@ struct MeetPRAllDayNumberPad: View {
       .buttonStyle(PressScaleButtonStyle())
     }
     .sensoryFeedback(.selection, trigger: feedback)
-  }
-
-  private func digit(_ character: String, disabled: Bool = false) -> some View {
-    Button {
-      var value = currentInput
-      value.append(character)
-      change(value)
-    } label: {
-      Text(character)
-        .font(.MeetPR.mono(size: MeetPRFontMetrics.size21, weight: .bold))
-        .frame(maxWidth: .infinity)
-        .frame(height: 52)
-        .background(Color.MeetPR.surfaceKey, in: .rect(cornerRadius: MeetPRRadius.control))
-    }
-    .disabled(disabled)
-    .opacity(disabled ? 0.25 : 1)
-    .accessibilityIdentifier("numberPad.digit.\(character)")
-    .accessibilityLabel(character == "." ? DesignSystemStrings.decimalPoint : character)
   }
 
   private func change(_ value: NumberPadTextInput) {

@@ -71,7 +71,7 @@ public final class GrowthCurveViewModel {
     }
   }
 
-  public func load(studentID: UUID) async {
+  public func load(studentID: UUID, includeCurrentPlan: Bool = true) async {
     let isInitialLoad = state == .idle
     if isInitialLoad { state = .loading }
     // Repair stale derived history before the first Progress snapshot. A failed
@@ -80,7 +80,7 @@ public final class GrowthCurveViewModel {
       _ = try? await reconciler.reconcile(studentID: studentID)
     }
     do {
-      let plan = try await plans.fetchCurrentPlan(studentID: studentID)
+      let plan = includeCurrentPlan ? try await plans.fetchCurrentPlan(studentID: studentID) : nil
       let profile = try await onboarding?.fetchProfile(studentId: studentID)
       var idsByFamily = MainLiftExerciseFamilyResolver.exerciseIDsByFamily(
         in: plan,

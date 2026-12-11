@@ -57,6 +57,22 @@ enum StudentStrings {
     static let unbindFailed = Key("student.unbindFailed")
     static let unbindSync = Key("student.unbindSync")
     static let unbindUpload = Key("student.unbindUpload")
+    static let shellExample = Key("student.shellExample")
+    static let shellTrainingInvite = Key("student.shellTrainingInvite")
+    static let shellCoachInvite = Key("student.shellCoachInvite")
+    static let shellCurveInvite = Key("student.shellCurveInvite")
+    static let shellHistoryInvite = Key("student.shellHistoryInvite")
+    static let shellIntensityInvite = Key("student.shellIntensityInvite")
+    static let shellInvite = Key("student.shellInvite")
+    static let shellWaiting = Key("student.shellWaiting")
+    static let shellWaited = Key("student.shellWaited")
+    static let shellJustSent = Key("student.shellJustSent")
+    static let shellPendingCoach = Key("student.shellPendingCoach")
+    static let conversionTitle = Key("student.conversionTitle")
+    static let conversionWeight = Key("student.conversionWeight")
+    static let conversionReps = Key("student.conversionReps")
+    static let shellBack = Key("student.shellBack")
+    static let shellDemoCoach = Key("student.shellDemoCoach")
     static let cycleTitle = Key("student.cycleTitle")
     static let cycleScheduled = Key("student.cycleScheduled")
     static let cycleUnscheduled = Key("student.cycleUnscheduled")
@@ -764,7 +780,6 @@ enum StudentStrings {
     static let myProfileView005 = Key("student.myProfileView.copy005")
     static let myProfileView006 = Key("student.myProfileView.copy006")
     static let myProfileView007 = Key("student.myProfileView.copy007")
-    static let myProfileView008 = Key("student.myProfileView.copy008")
     static let myProfileView009 = Key("student.myProfileView.copy009")
     static let myProfileView010 = Key("student.myProfileView.copy010")
     static let myProfileView011 = Key("student.myProfileView.copy011")
@@ -862,8 +877,6 @@ enum StudentStrings {
     static let onboardingSummaryFormatter011 = Key("student.onboardingSummaryFormatter.copy011")
     static let onboardingSummaryFormatter012 = Key("student.onboardingSummaryFormatter.copy012")
     static let onboardingSummaryFormatter013 = Key("student.onboardingSummaryFormatter.copy013")
-    static let onboardingSummaryFormatter014 = Key("student.onboardingSummaryFormatter.copy014")
-    static let onboardingSummaryFormatter015 = Key("student.onboardingSummaryFormatter.copy015")
     static let onboardingSummaryFormatter016 = Key("student.onboardingSummaryFormatter.copy016")
     static let onboardingSummaryFormatter017 = Key("student.onboardingSummaryFormatter.copy017")
     static let onboardingWizardView001 = Key("student.onboardingWizardView.copy001")
@@ -916,7 +929,6 @@ enum StudentStrings {
     static let profileCardsSection004 = Key("student.profileCardsSection.copy004")
     static let profileCardsSection005 = Key("student.profileCardsSection.copy005")
     static let profileCardsSection006 = Key("student.profileCardsSection.copy006")
-    static let profileCardsSection007 = Key("student.profileCardsSection.copy007")
     static let profileCardsSection008 = Key("student.profileCardsSection.copy008")
     static let profileCardsSection009 = Key("student.profileCardsSection.copy009")
     static let profileCardsSection010 = Key("student.profileCardsSection.copy010")
@@ -1491,6 +1503,17 @@ enum StudentStrings {
     return String(localized: key.value, bundle: bundle, locale: locale)
   }
 
+  #if DEBUG && os(macOS)
+    // The SwiftPM test executable can negotiate a different resource language than Locale.current.
+    // Match implicit plural selection to the compiled bundle, as in a localized app launch.
+    static func replacing(_ key: Key, values: [String]) -> String {
+      guard let language = Bundle.module.preferredLocalizations.first,
+        Bundle.module.url(forResource: language, withExtension: "lproj") != nil
+      else { return replacing(key, values: values, locale: .current) }
+      return replacing(key, values: values, locale: Locale(identifier: language))
+    }
+  #endif
+
   static func replacing(
     _ key: Key,
     values: [String],
@@ -1612,5 +1635,11 @@ enum StudentStrings {
       }
     }()
   #endif
+}
+
+func meetText(_ key: MeetCopy, _ values: String...) -> String {
+  StudentStrings.replacing(
+    .init(String.LocalizationValue(stringLiteral: "student.meetResult.\(key.rawValue)")),
+    values: values)
 }
 // swiftlint:enable file_length

@@ -80,8 +80,7 @@ private func makeViewModel(
       == CoachStudentDetailStrings.replacing(
         "coach.evaluation.overdue",
         [
-          "duration": CoachStudentDetailStrings.replacing(
-            "coach.evaluation.duration.days", ["count": 2])
+          "duration": CoachLocalization.localized("coach.evaluation.duration.days \(2)")
         ]))
   #expect(viewModel.isOverdue(now: BindQueueFixtures.now))
   #expect(viewModel.isBannerVisible)

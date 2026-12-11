@@ -61,7 +61,7 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
   var onRefreshAsync: (() async -> Void)?
   var weightEntry: BodyWeightEntryModel?
   var studentID: UUID?
-  var onEditMeet: () -> Void = {}
+  var showsTargetEditor: Binding<Bool> = .constant(false)
   var emptyState: TrainingEmptyStatePresentation?
   var showsCoach = true
   var onEditProfile: () -> Void = {}
@@ -123,16 +123,18 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
         onCycleOutlook: onCycleOutlook
       )
 
+      MeetEntryCard(reminder: true)
       if let handoffSummary {
         PlanHandoffSubtitle(summary: handoffSummary)
       }
       if let weightEntry, let studentID {
-        MeetWeightStrip(studentID: studentID, model: weightEntry, onEditMeet: onEditMeet)
+        MeetWeightStrip(
+          studentID: studentID, model: weightEntry, showsTargetEditor: showsTargetEditor)
       }
       if let emptyState {
         TrainingEmptyStateView(
           presentation: emptyState, coachName: coachName, showsCoach: showsCoach,
-          onCoach: onMessageCoach, onProfile: onEditProfile, onMeet: onEditMeet)
+          onCoach: onMessageCoach, onProfile: onEditProfile, showsTargetEditor: showsTargetEditor)
       } else {
         sequenceContent
           .background {
@@ -848,49 +850,57 @@ struct TodayWorkoutActionSummaryRow: View {
 struct TodayWorkoutActionSummaryRowContent: View {
   let exercise: TodayWorkoutPresentation.Exercise
   @Binding var expanded: Bool
+  var isExample = false
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.zero) {
-      Button {
-        expanded.toggle()
-      } label: {
-        HStack(spacing: MeetPRSpacing.point11) {
-          Text((exercise.stableIndex + 1).formatted())
-            .font(.MeetPR.mono(size: MeetPRFontMetrics.size11, weight: .bold))
-            .foregroundStyle(Color.MeetPR.goldText)
-            .frame(width: MeetPRSpacing.point22, height: MeetPRSpacing.point22)
-            .background(Color.MeetPR.goldRGB.opacity(0.12))
-            .clipShape(.rect(cornerRadius: MeetPRSpacing.point7))
+      let row = HStack(spacing: MeetPRSpacing.point11) {
+        Text((exercise.stableIndex + 1).formatted())
+          .font(.MeetPR.mono(size: MeetPRFontMetrics.size11, weight: .bold))
+          .foregroundStyle(Color.MeetPR.goldText)
+          .frame(width: MeetPRSpacing.point22, height: MeetPRSpacing.point22)
+          .background(Color.MeetPR.goldRGB.opacity(0.12))
+          .clipShape(.rect(cornerRadius: MeetPRSpacing.point7))
 
-          let layout =
-            dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MeetPRSpacing.space1))
-            : AnyLayout(HStackLayout(spacing: MeetPRSpacing.space2))
-          layout {
-            Text(exercise.name)
-              .font(.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .bold))
-              .foregroundStyle(Color.MeetPR.textPrimary)
-              .frame(maxWidth: .infinity, alignment: .leading)
-            if let summary {
-              Text(summary)
-                .font(.MeetPR.mono(size: MeetPRFontMetrics.size12))
-                .foregroundStyle(Color.MeetPR.textTertiary)
-            }
+        let layout =
+          dynamicTypeSize.isAccessibilitySize
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: MeetPRSpacing.space1))
+          : AnyLayout(HStackLayout(spacing: MeetPRSpacing.space2))
+        layout {
+          Text(exercise.name)
+            .font(.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .bold))
+            .foregroundStyle(Color.MeetPR.textPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          if let summary {
+            Text(summary)
+              .font(.MeetPR.mono(size: MeetPRFontMetrics.size12))
+              .foregroundStyle(Color.MeetPR.textTertiary)
           }
+        }
+        if !isExample {
           Image(systemName: expanded ? "chevron.down" : "chevron.right")
             .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
             .foregroundStyle(Color.MeetPR.textMuted)
         }
-        .padding(.horizontal, MeetPRSpacing.point13)
-        .padding(.vertical, MeetPRSpacing.point11)
-        .frame(minHeight: MeetPRSpacing.minimumHitTarget)
-        .contentShape(.rect)
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel(summary.map { exercise.name + ", " + $0 } ?? exercise.name)
-      .accessibilityValue(expanded ? DesignSystemStrings.expanded : DesignSystemStrings.collapsed)
-      .accessibilityIdentifier("training.actionSummary.exercise.\(exercise.stableIndex + 1)")
+      .padding(.horizontal, MeetPRSpacing.point13)
+      .padding(.vertical, MeetPRSpacing.point11)
+      .frame(minHeight: MeetPRSpacing.minimumHitTarget)
+      .contentShape(.rect)
+      if isExample {
+        row.accessibilityElement(children: .combine)
+      } else {
+        Button {
+          expanded.toggle()
+        } label: {
+          row
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(summary.map { exercise.name + ", " + $0 } ?? exercise.name)
+        .accessibilityValue(expanded ? DesignSystemStrings.expanded : DesignSystemStrings.collapsed)
+        .accessibilityIdentifier("training.actionSummary.exercise.\(exercise.stableIndex + 1)")
+      }
       if expanded {
         VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
           ForEach(exercise.prescriptionRows) { row in

@@ -27,10 +27,12 @@ import Testing
     }
   )
   let identifier = VideoUploadPartIdentifier(recordID: UUID(), partNumber: 2, generation: 7)
+  let file = try makeTemporaryVideoSource()
+  defer { try? FileManager.default.removeItem(at: file) }
   let upload = Task {
     try await uploader.upload(
       to: try #require(URL(string: "https://oss.test/parts/2")),
-      from: URL(fileURLWithPath: "/tmp/fake-part.chunk"),
+      from: file,
       identifier: identifier
     )
   }
@@ -76,10 +78,12 @@ import Testing
     }
   )
   let identifier = VideoUploadPartIdentifier(recordID: UUID(), partNumber: 2, generation: 7)
+  let file = try makeTemporaryVideoSource()
+  defer { try? FileManager.default.removeItem(at: file) }
   let upload = Task {
     try await uploader.upload(
       to: try #require(URL(string: "https://oss.test/parts/2")),
-      from: URL(fileURLWithPath: "/tmp/failed-part.chunk"),
+      from: file,
       identifier: identifier
     )
   }
@@ -175,10 +179,12 @@ private func productionEventTokens(
     }
   )
 
+  let file = try makeTemporaryVideoSource()
+  defer { try? FileManager.default.removeItem(at: file) }
   let uploadTask = Task {
     try await uploader.upload(
       to: try #require(URL(string: "https://oss.test/parts/1")),
-      from: URL(fileURLWithPath: "/tmp/content-type-part.chunk"),
+      from: file,
       identifier: VideoUploadPartIdentifier(recordID: UUID(), partNumber: 1, generation: 7)
     )
   }
@@ -274,4 +280,26 @@ private final class UploaderLockedCounter: @unchecked Sendable {
   func increment() {
     lock.withLock { storage += 1 }
   }
+}
+
+@Test func missingForegroundPartDoesNotCreateUploadTask() async throws {
+  let factory = FakeBackgroundUploadTaskFactory()
+  let uploader = BackgroundVideoPartUploader(
+    sessionIdentifier: "missing-part-\(UUID())", uploadTaskFactory: factory.makeTask)
+  let finished = RecoveryLockedCounter()
+  let upload = Task {
+    defer { finished.increment() }
+    return try await uploader.upload(
+      to: try #require(URL(string: "https://oss.test/parts/1")),
+      from: URL.temporaryDirectory.appending(path: UUID().uuidString),
+      identifier: .init(recordID: UUID(), partNumber: 1, generation: 1))
+  }
+  try await waitUntil { finished.value == 1 || factory.task?.wasResumed == true }
+  if let task = factory.task {
+    uploader.receiveCompletion(
+      taskIdentifier: task.taskIdentifier, taskDescription: task.taskDescription,
+      result: .success("etag"))
+  }
+  await #expect(throws: URLError(.fileDoesNotExist)) { try await upload.value }
+  #expect(factory.task == nil)
 }

@@ -7,7 +7,9 @@ import SwiftUI
 /// account, export, and logout flows remain the only mutation paths.
 @available(iOS 17.0, macOS 14.0, *)
 public struct MyProfileView: View {
+  @Environment(MeetResultStore.self) private var meets: MeetResultStore?
   @Environment(ProfileNavigation.self) private var navigation: ProfileNavigation?
+  private let invitation: StudentBindingInvitation?
   private let identity: ProfileIdentity
   private let onNavigationChanged: (Bool) -> Void
   private let studentID: UUID
@@ -31,6 +33,7 @@ public struct MyProfileView: View {
   @State private var conversationID: UUID?
 
   public init(
+    invitation: StudentBindingInvitation? = nil,
     studentID: UUID,
     loginIdentifier: String = "",
     activeCoach: ActiveCoachContext? = nil,
@@ -47,6 +50,7 @@ public struct MyProfileView: View {
     notifications: StudentNotificationsCoordinator? = nil,
     onOpenPlanNotification: @escaping () -> Void = {}
   ) {
+    self.invitation = invitation
     self.identity = ProfileIdentity(loginIdentifier: loginIdentifier, activeCoach: activeCoach)
     self.onNavigationChanged = onNavigationChanged
     self.studentID = studentID
@@ -78,6 +82,7 @@ public struct MyProfileView: View {
             onOpenChat: { showingNotifications = true }
           )
           ProfileHomeContent(
+            invitation: invitation,
             identity: identity, state: viewModel.state, isFailed: viewModel.isFailed,
             onOpen: { path.append($0) },
             onRetry: { Task { await viewModel.reload() } },
@@ -97,10 +102,11 @@ public struct MyProfileView: View {
 
       .refreshable {
         await viewModel.reload()
-        await readinessViewModel.load(studentId: studentID)
+        if invitation == nil { await readinessViewModel.load(studentId: studentID) }
       }
     }
     .background(Color.MeetPR.bgBase)
+    .onChange(of: meets?.revision) { _, _ in Task { await viewModel.reload() } }
     .onReceive(BodyWeightChanges.publisher) { notification in
       if notification.object as? UUID == studentID { Task { await viewModel.reload() } }
     }
@@ -117,7 +123,7 @@ public struct MyProfileView: View {
     }
     .task {
       await viewModel.loadIfNeeded()
-      await readinessViewModel.load(studentId: studentID)
+      if invitation == nil { await readinessViewModel.load(studentId: studentID) }
     }
     .sheet(isPresented: $showsReadiness) {
       ReadinessCheckinSheet(

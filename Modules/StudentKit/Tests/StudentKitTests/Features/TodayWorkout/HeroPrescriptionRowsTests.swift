@@ -14,7 +14,8 @@ import Testing
     ])
     #expect(exercise.prescriptionRows.map(\.number) == [3, 4])
     #expect(exercise.prescriptionRows.map(\.text) == ["140kg × 3", "125kg × 5"])
-    #expect(exercise.prescriptionSummary == "2 组")
+    #expect(
+      exercise.prescriptionSummary == studentCopy("2 组", traditional: "2 組", english: "2 sets"))
   }
 
   @Test func legacyPrescriptionsKeepLaterWeightsAndMissingWeight() {

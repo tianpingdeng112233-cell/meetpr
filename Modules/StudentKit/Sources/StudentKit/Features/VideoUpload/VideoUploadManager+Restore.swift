@@ -48,6 +48,7 @@ extension VideoUploadManager {
   }
 
   public func resumeInForeground(studentID: UUID) async {
+    lastForegroundResume = (studentID, UUID())
     await networkAvailabilityChanged(true)
     guard await !service.isBackgroundWakeActive() else { return }
     let records = (try? await repository.fetchAll(studentID: studentID)) ?? []
@@ -55,6 +56,12 @@ extension VideoUploadManager {
     where !record.awaitsStudentLogin && record.status != .failed && record.status != .uploaded
       && record.pendingDraftID == nil
     {
+      if record.transfer.consecutiveExportInterruptions != nil,
+        let generation = record.uploadGeneration, scheduledRetryGenerations[record.id] == generation
+      {
+        scheduledRetries.removeValue(forKey: record.id)?.cancel()
+        scheduledRetryGenerations[record.id] = nil
+      }
       if let deadline = record.transfer.retryPartAfter, deadline > now(),
         activeUploads[record.id] == nil, scheduledRetryGenerations[record.id] == nil,
         let generation = try? requireLiveSnapshotGeneration(from: record)

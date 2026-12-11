@@ -5,17 +5,18 @@ import Testing
 @testable import StudentKit
 
 @Test func trainingDayNamesUseWholeLocalizedPhrases() {
-  for (language, single, pair, empty, triple) in [
-    ("en", "Deadlift day", "Squat / Bench press day", "Training day", "SBD day"),
-    ("zh-Hans", "硬拉日", "深蹲卧推日", "训练日", "SBD 日"),
-  ] {
-    let locale = Locale(identifier: language)
-    #expect(TrainingSequenceText.dayName(labelDay([.deadlift]), locale: locale) == single)
-    #expect(TrainingSequenceText.dayName(labelDay([.squat, .bench]), locale: locale) == pair)
-    #expect(TrainingSequenceText.dayName(labelDay([]), locale: locale) == empty)
-    #expect(
-      TrainingSequenceText.dayName(labelDay([.squat, .bench, .deadlift]), locale: locale) == triple)
-  }
+  #expect(
+    TrainingSequenceText.dayName(labelDay([.deadlift]), locale: studentTestLocale)
+      == studentCopy("硬拉日", traditional: "硬舉日", english: "Deadlift day"))
+  #expect(
+    TrainingSequenceText.dayName(labelDay([.squat, .bench]), locale: studentTestLocale)
+      == studentCopy("深蹲卧推日", traditional: "深蹲臥推日", english: "Squat / Bench press day"))
+  #expect(
+    TrainingSequenceText.dayName(labelDay([]), locale: studentTestLocale)
+      == studentCopy("训练日", traditional: "訓練日", english: "Training day"))
+  #expect(
+    TrainingSequenceText.dayName(labelDay([.squat, .bench, .deadlift]), locale: studentTestLocale)
+      == studentCopy("SBD 日", traditional: "SBD 日", english: "SBD day"))
 }
 
 private func labelDay(_ families: [LiftFamily]) -> StudentPlanDay {
@@ -36,16 +37,15 @@ private func labelDay(_ families: [LiftFamily]) -> StudentPlanDay {
 }
 
 @Test func dashboardLiftSubtitlesUseWholeLocalizedPhrases() {
-  for (language, single, pair, triple) in [
-    ("en", "Deadlift day", "Squat / Bench press day", "Squat·Bench·Deadlift"),
-    ("zh-Hans", "硬拉日", "深蹲、卧推日", "蹲·推·拉"),
-  ] {
-    let locale = Locale(identifier: language)
-    #expect(TrainingDayPresentation.liftSubtitle([.deadlift], locale: locale) == single)
-    #expect(TrainingDayPresentation.liftSubtitle([.squat, .bench], locale: locale) == pair)
-    #expect(TrainingDayPresentation.liftSubtitle([], locale: locale) == "")
-    #expect(
-      TrainingDayPresentation.liftSubtitle([.squat, .bench, .deadlift], locale: locale) == triple
-    )
-  }
+  #expect(
+    TrainingDayPresentation.liftSubtitle([.deadlift], locale: studentTestLocale)
+      == studentCopy("硬拉日", traditional: "硬舉日", english: "Deadlift day"))
+  #expect(
+    TrainingDayPresentation.liftSubtitle([.squat, .bench], locale: studentTestLocale)
+      == studentCopy("深蹲、卧推日", traditional: "深蹲、臥推日", english: "Squat / Bench press day"))
+  #expect(TrainingDayPresentation.liftSubtitle([], locale: studentTestLocale) == "")
+  #expect(
+    TrainingDayPresentation.liftSubtitle([.squat, .bench, .deadlift], locale: studentTestLocale)
+      == studentCopy("蹲·推·拉", traditional: "蹲·推·拉", english: "Squat·Bench·Deadlift")
+  )
 }

@@ -91,7 +91,7 @@ enum VideoPassthroughEligibility {
 }
 
 /// Tries a compressed-sample remux first when eligible, then retries once
-/// through the established transcode path on any non-cancellation failure.
+/// through the established transcode path on media-specific failures.
 enum VideoExportStrategy {
   static func run(
     initialDecision: VideoExportDecision,
@@ -107,6 +107,7 @@ enum VideoExportStrategy {
     } catch is CancellationError {
       throw CancellationError()
     } catch {
+      try AVFoundationVideoExporter.checkCanRetryExport(error)
       try await export(.transcode)
     }
   }

@@ -16,7 +16,11 @@ import Testing
     loggedAt: Date()
   )
 
-  #expect(FeedbackVideoPresentation.summary(video) == "暂停深蹲 · 第1组 · 125kg×5次")
+  #expect(
+    FeedbackVideoPresentation.summary(video)
+      == studentCopy(
+        "暂停深蹲 · 第1组 · 125kg×5次", traditional: "暂停深蹲 · 第1組 · 125kg×5下",
+        english: "暂停深蹲 · Set 1 · 125 kg × 5 reps"))
 }
 
 @Test func feedbackVideoBadgeCarriesBackendRPEWhenPresent() {
@@ -53,7 +57,7 @@ import Testing
   #expect(badge.hasContent)
 }
 
-@Test func feedbackVideoSummaryUsesEnglishExerciseNameInEnglishLocale() {
+@Test func feedbackVideoSummaryUsesTheLocalizedExerciseNameAndSetNumber() {
   let video = CoachFeedbackVideo(
     id: UUID(),
     exerciseName: "暂停深蹲",
@@ -62,8 +66,8 @@ import Testing
   )
 
   #expect(
-    FeedbackVideoPresentation.summary(video, locale: Locale(identifier: "en"))
-      == "Pause Squat · Set 1"
+    FeedbackVideoPresentation.summary(video, locale: studentTestLocale)
+      == studentCopy("暂停深蹲 · 第1组", traditional: "暂停深蹲 · 第1組", english: "Pause Squat · Set 1")
   )
 }
 
@@ -77,10 +81,14 @@ import Testing
   #expect(FeedbackVideoPresentation.summary(nameOnly) == "暂停深蹲")
 
   let noLoad = CoachFeedbackVideo(id: UUID(), exerciseName: "暂停深蹲", setIndex: 2)
-  #expect(FeedbackVideoPresentation.summary(noLoad) == "暂停深蹲 · 第3组")
+  #expect(
+    FeedbackVideoPresentation.summary(noLoad)
+      == studentCopy("暂停深蹲 · 第3组", traditional: "暂停深蹲 · 第3組", english: "暂停深蹲 · Set 3"))
 
   let repsOnly = CoachFeedbackVideo(id: UUID(), exerciseName: "暂停深蹲", reps: 5)
-  #expect(FeedbackVideoPresentation.summary(repsOnly) == "暂停深蹲 · 5次")
+  #expect(
+    FeedbackVideoPresentation.summary(repsOnly)
+      == studentCopy("暂停深蹲 · 5次", traditional: "暂停深蹲 · 5下", english: "暂停深蹲 · 5 reps"))
 }
 
 @Test func feedbackVideoAssociationDistinguishesLegacyDeletedAndAvailableStates() {

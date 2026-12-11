@@ -10,8 +10,8 @@ struct GrowthE1RMCard: View {
   let range: GrowthTimeRange
   let isGlobalTrainingEmpty: Bool
   let onOpenTraining: () -> Void
-  let onCycleRange: () -> Void
-  let onSelectPoint: (UUID) -> Void
+  let onCycleRange: (() -> Void)?
+  let onSelectPoint: ((UUID) -> Void)?
   @State private var selectedPointID: UUID?
 
   var body: some View {
@@ -21,35 +21,35 @@ struct GrowthE1RMCard: View {
           .font(.MeetPR.mono(size: MeetPRFontMetrics.size12, weight: .semibold))
           .foregroundStyle(Color.MeetPR.textSecondary)
         Spacer()
-        Button {
-          onCycleRange()
-        } label: {
-          HStack(spacing: MeetPRSpacing.space1) {
-            Text(range.displayName)
-              .font(.MeetPR.mono(size: MeetPRFontMetrics.size11))
-              .foregroundStyle(Color.MeetPR.textSecondary)
-            Image(systemName: "chevron.down")
-              .font(.system(size: MeetPRFontMetrics.size10, weight: .bold))
-              .foregroundStyle(Color.MeetPR.gold500)
+        if let onCycleRange {
+          Button(action: onCycleRange) {
+            HStack(spacing: MeetPRSpacing.space1) {
+              Text(range.displayName)
+                .font(.MeetPR.mono(size: MeetPRFontMetrics.size11))
+                .foregroundStyle(Color.MeetPR.textSecondary)
+              Image(systemName: "chevron.down")
+                .font(.system(size: MeetPRFontMetrics.size10, weight: .bold))
+                .foregroundStyle(Color.MeetPR.gold500)
+            }
+            .padding(.leading, MeetPRSpacing.point10)
+            .padding(.trailing, MeetPRSpacing.point5)
+            .frame(height: MeetPRSpacing.point22)
+            .background(Color.MeetPR.surfaceElevated)
+            .clipShape(.capsule)
+            .overlay {
+              Capsule().stroke(Color.MeetPR.borderStrong, lineWidth: 1)
+            }
+            .frame(minHeight: MeetPRSpacing.minimumHitTarget)
+            .contentShape(Rectangle())
           }
-          .padding(.leading, MeetPRSpacing.point10)
-          .padding(.trailing, MeetPRSpacing.point5)
-          .frame(height: MeetPRSpacing.point22)
-          .background(Color.MeetPR.surfaceElevated)
-          .clipShape(.capsule)
-          .overlay {
-            Capsule().stroke(Color.MeetPR.borderStrong, lineWidth: 1)
-          }
-          .frame(minHeight: MeetPRSpacing.minimumHitTarget)
-          .contentShape(Rectangle())
-        }
-        .accessibilityLabel(
-          StudentStrings.replacing(
-            .growthE1Rmcard001,
-            values: ["\(snapshot.family.studentDisplayName)", "\(range.displayName)"]
+          .accessibilityLabel(
+            StudentStrings.replacing(
+              .growthE1Rmcard001,
+              values: ["\(snapshot.family.studentDisplayName)", "\(range.displayName)"]
+            )
           )
-        )
-        .accessibilityHint(StudentStrings.localized(.growthE1Rmcard002))
+          .accessibilityHint(StudentStrings.localized(.growthE1Rmcard002))
+        }
       }
       .frame(height: MeetPRSpacing.minimumHitTarget)
       .padding(.top, -MeetPRSpacing.point9)
@@ -98,16 +98,19 @@ struct GrowthE1RMCard: View {
         .frame(height: 126)
       case .chart:
         GrowthE1RMChart(snapshot: snapshot, selectedPointID: selectedPointID) { pointID in
+          guard let onSelectPoint else { return }
           selectedPointID = pointID
           onSelectPoint(pointID)
         }
         .aspectRatio(320 / 118, contentMode: .fit)
         .padding(.top, MeetPRSpacing.space2)
-        Text(StudentStrings.localized(.e1rmSourceHint))
-          .font(.MeetPR.body(size: MeetPRFontMetrics.size10))
-          .foregroundStyle(Color.MeetPR.textMuted)
-          .frame(maxWidth: .infinity)
-          .padding(.top, MeetPRSpacing.space2)
+        if onSelectPoint != nil {
+          Text(StudentStrings.localized(.e1rmSourceHint))
+            .font(.MeetPR.body(size: MeetPRFontMetrics.size10))
+            .foregroundStyle(Color.MeetPR.textMuted)
+            .frame(maxWidth: .infinity)
+            .padding(.top, MeetPRSpacing.space2)
+        }
       }
     }
     .padding(MeetPRSpacing.space4)

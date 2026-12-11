@@ -45,12 +45,14 @@ public final class EnterCodeViewModel {
     stash: any PendingBindCodeStoring,
     isOnboardingComplete: @escaping @Sendable () async -> Bool,
     prefillDisplayName: String? = nil,
+    prefillCode: String? = nil,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.studentId = studentId
     self.bind = bind
     self.stash = stash
     self.isOnboardingComplete = isOnboardingComplete
+    self.codeInput = prefillCode ?? ""
     self.displayName = prefillDisplayName ?? ""
     self.now = now
   }
@@ -88,6 +90,8 @@ public final class EnterCodeViewModel {
   /// nil = stay on the page (field error / network banner shown).
   public func submit() async -> SubmitOutcome? {
     guard isSubmittable else { return nil }
+    isSubmitting = true
+    defer { isSubmitting = false }
     fieldError = nil
     showsNetworkBanner = false
 
@@ -100,8 +104,6 @@ public final class EnterCodeViewModel {
       return .stashedForOnboarding(pending)
     }
 
-    isSubmitting = true
-    defer { isSubmitting = false }
     do {
       let request = try await bind.submitBindRequest(
         code: pending.code, displayName: pending.displayName)

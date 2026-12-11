@@ -43,6 +43,7 @@ public struct VideoUploadPartIdentifier: Hashable, Sendable {
 public enum VideoPartUploadFailure: Error, Equatable, Sendable {
   case cancelled
   case httpStatus(Int)
+  case diskFull
   case missingETag
   case network(URLError.Code)
   case invalidResponse
@@ -165,7 +166,9 @@ final class BackgroundVideoPartUploader: NSObject, @unchecked Sendable {
     from fileURL: URL,
     identifier: VideoUploadPartIdentifier
   ) async throws -> String {
-    let task = makeUploadTask(request: Self.makePartRequest(url: url), fileURL: fileURL)
+    let task = try makeUploadTask(
+      request: Self.makePartRequest(url: url), fileURL: fileURL,
+      missingFileError: URLError(.fileDoesNotExist))
     task.taskDescription = identifier.taskDescription
     return try await withCheckedThrowingContinuation { continuation in
       lock.withLock {
@@ -180,10 +183,7 @@ final class BackgroundVideoPartUploader: NSObject, @unchecked Sendable {
     from fileURL: URL,
     identifier: VideoUploadPartIdentifier, notBefore: Date? = nil
   ) throws {
-    guard FileManager.default.fileExists(atPath: fileURL.path) else {
-      throw VideoUploadError.localFileMissing
-    }
-    let task = makeUploadTask(request: Self.makePartRequest(url: url), fileURL: fileURL)
+    let task = try makeUploadTask(request: Self.makePartRequest(url: url), fileURL: fileURL)
     task.taskDescription = identifier.taskDescription
     task.earliestBeginDate = notBefore
     task.resume()
@@ -312,7 +312,13 @@ final class BackgroundVideoPartUploader: NSObject, @unchecked Sendable {
     return request
   }
 
-  private func makeUploadTask(request: URLRequest, fileURL: URL) -> any BackgroundUploadTask {
+  private func makeUploadTask(
+    request: URLRequest, fileURL: URL,
+    missingFileError: any Error = VideoUploadError.localFileMissing
+  ) throws -> any BackgroundUploadTask {
+    guard FileManager.default.fileExists(atPath: fileURL.path) else {
+      throw missingFileError
+    }
     if let uploadTaskFactory {
       return uploadTaskFactory(request, fileURL)
     }
@@ -323,6 +329,7 @@ final class BackgroundVideoPartUploader: NSObject, @unchecked Sendable {
     response: URLResponse?,
     error: (any Error)?
   ) -> Result<String, VideoPartUploadFailure> {
+    if let error, UploadFailureClassification.isDiskFull(error) { return .failure(.diskFull) }
     if let urlError = error as? URLError {
       return .failure(urlError.code == .cancelled ? .cancelled : .network(urlError.code))
     }

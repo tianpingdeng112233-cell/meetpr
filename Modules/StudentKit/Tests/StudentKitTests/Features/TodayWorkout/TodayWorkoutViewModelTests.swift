@@ -734,7 +734,11 @@ private actor SnapshotCountingE1RMRepository: E1RMRepository {
   #expect(!saved)
   #expect(drafts[0].actualWeight == 142.5)
   #expect(!drafts[0].completed)
-  #expect(viewModel.actionErrorMessage == "记录没有保存，请重试。你的输入仍保留在本页。")
+  #expect(
+    viewModel.actionErrorMessage
+      == studentCopy(
+        "记录没有保存，请重试。你的输入仍保留在本页。", traditional: "記錄沒有儲存，請重試。你的輸入仍保留在本頁。",
+        english: "The log was not saved. Try again. Your entries remain on this page."))
 }
 
 @MainActor
@@ -757,7 +761,10 @@ private actor SnapshotCountingE1RMRepository: E1RMRepository {
   }
   #expect(
     viewModel.actionErrorMessage
-      == "服务器暂时无法保存（500），请稍后重试。你的输入仍保留在本页。")
+      == studentCopy(
+        "服务器暂时无法保存（500），请稍后重试。你的输入仍保留在本页。", traditional: "伺服器暫時無法儲存（500），請稍後重試。你的輸入仍保留在本頁。",
+        english:
+          "The server could not save (500). Try again later. Your entries remain on this page."))
 }
 
 private actor ServerFailingTrainingLogRepository: StudentTrainingLogRepository {
@@ -829,7 +836,12 @@ private actor ServerFailingTrainingLogRepository: StudentTrainingLogRepository {
 
   await viewModel.load(date: Date(), studentID: UUID())
 
-  #expect(viewModel.state == .error("登录已过期，请重新登录"))
+  #expect(
+    viewModel.state
+      == .error(
+        studentCopy(
+          "登录已过期，请重新登录", traditional: "登入已過期，請重新登入",
+          english: "Your session has expired. Sign in again")))
 }
 
 @MainActor
@@ -841,7 +853,11 @@ private actor ServerFailingTrainingLogRepository: StudentTrainingLogRepository {
 
   await viewModel.load(date: Date(), studentID: UUID())
 
-  #expect(viewModel.state == .error("操作失败，请稍后重试"))
+  #expect(
+    viewModel.state
+      == .error(
+        studentCopy(
+          "操作失败，请稍后重试", traditional: "操作失敗，請稍後重試", english: "Action failed. Try again later")))
 }
 
 @MainActor
@@ -857,7 +873,11 @@ private actor ServerFailingTrainingLogRepository: StudentTrainingLogRepository {
   await viewModel.load(date: plan.days[0].date, studentID: studentID)
   await viewModel.toggleComplete(rowIndex: 0)
 
-  #expect(viewModel.actionErrorMessage == "登录已过期，请重新登录")
+  #expect(
+    viewModel.actionErrorMessage
+      == studentCopy(
+        "登录已过期，请重新登录", traditional: "登入已過期，請重新登入",
+        english: "Your session has expired. Sign in again"))
 }
 
 @MainActor

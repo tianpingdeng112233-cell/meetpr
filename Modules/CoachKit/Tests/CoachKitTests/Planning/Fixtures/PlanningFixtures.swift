@@ -273,3 +273,10 @@ enum PlanningFixtures {
   }
 }
 // swiftlint:enable type_body_length
+
+/// These catalog fixtures have Chinese names and no nameEn. Traditional Chinese localizes catalog names.
+var planningFixtureMainLiftNames: [String] {
+  InterfaceLanguage(locale: .current) == .traditionalChinese
+    ? ["比賽式深蹲", "比賽式臥推", "比賽式傳統硬舉"]
+    : ["比赛式深蹲", "比赛式卧推", "比赛式传统硬拉"]
+}

@@ -6,29 +6,35 @@ import Testing
 @testable import StudentKit
 
 @Test func spec095PendingSubtitleHandlesEmptyNamedAndCoachNamesInAllLocales() {
-  for (language, empty, named, titled, profileTitle) in [
-    ("zh-Hans", "等待教练接收", "等待教练 王磊 接收", "等待王教练接收", "基础资料"),
-    ("zh-Hant", "等待教練接收", "等待教練 王磊 接收", "等待王教练接收", "基礎資料"),
+  let locale = studentTestLocale
+  let empty = studentCopy(
+    "等待教练接收", traditional: "等待教練接收", english: "Waiting for your coach to accept")
+  for name: String? in [nil, "", "  \n "] {
+    #expect(PendingBindViewModel.waitingSubtitle(coachDisplayName: name, locale: locale) == empty)
+  }
+  let names = [
     (
-      "en", "Waiting for your coach to accept", "Waiting for coach 王磊 to accept",
-      "Waiting for 王教练 to accept", "Basic profile"
+      "王磊",
+      studentCopy(
+        "等待教练 王磊 接收", traditional: "等待教練 王磊 接收", english: "Waiting for coach 王磊 to accept")
     ),
-  ] {
-    let locale = Locale(identifier: language)
-    for name: String? in [nil, "", "  \n "] {
-      #expect(PendingBindViewModel.waitingSubtitle(coachDisplayName: name, locale: locale) == empty)
-    }
-    #expect(PendingBindViewModel.waitingSubtitle(coachDisplayName: "王磊", locale: locale) == named)
-    #expect(PendingBindViewModel.waitingSubtitle(coachDisplayName: "王教练", locale: locale) == titled)
-    #expect(StudentStrings.localized(.pendingBindView011, locale: locale) == profileTitle)
+    ("王教练", studentCopy("等待王教练接收", traditional: "等待王教练接收", english: "Waiting for 王教练 to accept")),
+    ("王教練", studentCopy("等待王教練接收", traditional: "等待王教練接收", english: "Waiting for 王教練 to accept")),
+    (
+      "Coach Wang",
+      studentCopy(
+        "等待教练 Coach Wang 接收", traditional: "等待教練 Coach Wang 接收",
+        english: "Waiting for Coach Wang to accept"
+      )
+    ),
+  ]
+  for (name, expected) in names {
+    #expect(
+      PendingBindViewModel.waitingSubtitle(coachDisplayName: name, locale: locale) == expected)
   }
   #expect(
-    PendingBindViewModel.waitingSubtitle(
-      coachDisplayName: "王教練", locale: Locale(identifier: "zh-Hant")) == "等待王教練接收")
-  #expect(
-    PendingBindViewModel.waitingSubtitle(
-      coachDisplayName: "Coach Wang", locale: Locale(identifier: "en"))
-      == "Waiting for Coach Wang to accept")
+    StudentStrings.localized(.pendingBindView011, locale: locale)
+      == studentCopy("基础资料", traditional: "基礎資料", english: "Basic profile"))
 }
 
 // MARK: - Cancel outcomes (spec 031 §7 / risk 4)
@@ -77,23 +83,28 @@ import Testing
 
   #expect(
     PendingBindViewModel.waitingDescription(
-      since: start, now: start.addingTimeInterval(40)) == "0 分钟")
+      since: start, now: start.addingTimeInterval(40))
+      == studentCopy("0 分钟", traditional: "0 分鐘", english: "0 minutes"))
   #expect(
     PendingBindViewModel.waitingDescription(
-      since: start, now: start.addingTimeInterval(14 * 60)) == "14 分钟")
+      since: start, now: start.addingTimeInterval(14 * 60))
+      == studentCopy("14 分钟", traditional: "14 分鐘", english: "14 minutes"))
   #expect(
     PendingBindViewModel.waitingDescription(
-      since: start, now: start.addingTimeInterval(2 * 3600 + 14 * 60)) == "2 小时 14 分")
+      since: start, now: start.addingTimeInterval(2 * 3600 + 14 * 60))
+      == studentCopy("2 小时 14 分", traditional: "2 小時 14 分", english: "2h 14m"))
   #expect(
     PendingBindViewModel.waitingDescription(
-      since: start, now: start.addingTimeInterval(3 * 86_400 + 5 * 3600)) == "3 天 5 小时")
+      since: start, now: start.addingTimeInterval(3 * 86_400 + 5 * 3600))
+      == studentCopy("3 天 5 小时", traditional: "3 天 5 小時", english: "3d 5h"))
 }
 
 @Test func waitingDescriptionClampsClockSkewToZero() {
   let start = BindFixtures.referenceDate
   #expect(
     PendingBindViewModel.waitingDescription(
-      since: start, now: start.addingTimeInterval(-300)) == "0 分钟")
+      since: start, now: start.addingTimeInterval(-300))
+      == studentCopy("0 分钟", traditional: "0 分鐘", english: "0 minutes"))
 }
 
 @MainActor

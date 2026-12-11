@@ -12,6 +12,14 @@ public struct AVFoundationVideoExporter: VideoExporting {
   /// grain), which would defeat the upload-size goal of spec 065.
   private static let peakVideoBitRate = 3_500_000
 
+  var writeStreams:
+    @Sendable (AVAssetReader, AVAssetWriter, [AssetWriterStream]) async throws -> Void = {
+      try await AssetWriterCoordinator(reader: $0, writer: $1, streams: $2).run()
+    }
+  var audioFormats: @Sendable (AVAssetTrack) async throws -> [CMFormatDescription] = {
+    try await $0.load(.formatDescriptions)
+  }
+  var diagnostics = VideoProcessingDiagnostics()
   let low: LowVideoRendition?
 
   public init() { low = nil }
@@ -32,6 +40,16 @@ public struct AVFoundationVideoExporter: VideoExporting {
   }
 
   public func exportForUpload(from sourceURL: URL, to destinationURL: URL) async throws {
+    #if os(iOS)
+      try await VideoExportBackgroundTask().run {
+        try await performExport(from: sourceURL, to: destinationURL)
+      }
+    #else
+      try await performExport(from: sourceURL, to: destinationURL)
+    #endif
+  }
+
+  private func performExport(from sourceURL: URL, to destinationURL: URL) async throws {
     try? FileManager.default.removeItem(at: destinationURL)
     var succeeded = false
     defer {
@@ -52,31 +70,22 @@ public struct AVFoundationVideoExporter: VideoExporting {
         reducingFrameRate = try await low.requiresFrameConversion(
           source: videoTrack.load(.nominalFrameRate))
       }
+      var omittedAudio = false
       step = .audioTracks
       let audioTrack = try await asset.loadTracks(withMediaType: .audio).first
       step = .strategy
-      let decision = try await exportDecision(videoTrack: videoTrack, audioTrack: audioTrack)
-
-      try await VideoExportStrategy.run(initialDecision: decision) { attempt in
-        try Task.checkCancellation()
-        try? FileManager.default.removeItem(at: destinationURL)
-        step = .createReader
-        let reader = try AVAssetReader(asset: asset)
-        step = .createWriter
-        let writer = try AVAssetWriter(outputURL: destinationURL, fileType: .mp4)
-        writer.shouldOptimizeForNetworkUse = true
-        let streams = try await makeStreams(
-          videoTrack: videoTrack,
-          audioTrack: audioTrack,
-          decision: attempt,
-          reader: reader,
-          writer: writer
-        )
-        try Task.checkCancellation()
-        let coordinator = AssetWriterCoordinator(reader: reader, writer: writer, streams: streams)
-        try await coordinator.run()
+      do {
+        try await writeMovie(asset, video: videoTrack, audio: audioTrack, to: destinationURL)
+      } catch let failure as VideoExportFailure {
+        try Self.checkCanRetryExport(failure)
+        guard let audioTrack,
+          try await Self.isAudioFailure(failure, track: audioTrack, asset: asset)
+        else { throw failure }
+        try await writeMovie(asset, video: videoTrack, audio: nil, to: destinationURL)
+        omittedAudio = true
       }
       try await validateLowCadence(at: destinationURL, source: videoTrack)
+      if omittedAudio { diagnostics.report(.export, code: .audioOmitted) }
       succeeded = true
     } catch {
       throw exportError(error, reducingFrameRate: reducingFrameRate, step: step)
@@ -87,6 +96,8 @@ public struct AVFoundationVideoExporter: VideoExporting {
     -> any Error
   {
     if Task.isCancelled || error is CancellationError { return CancellationError() }
+    if UploadFailureClassification.isDiskFull(error) { return error }
+    if VideoExportInterruption.matches(error) { return VideoExportInterruption() }
     if error is LowVideoExportError { return error }
     if reducingFrameRate, let failure = error as? VideoExportFailure,
       [.videoReader, .startReader, .finishReader].contains(failure.step)
@@ -156,9 +167,12 @@ public struct AVFoundationVideoExporter: VideoExporting {
     reader: AVAssetReader,
     writer: AVAssetWriter
   ) async throws -> AssetWriterStream {
-    let audio = try await Self.audioEncoding(for: track)
-    var pcm: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM]
-    if let low { pcm[AVNumberOfChannelsKey] = low.audioChannels }
+    let audio = try await audioEncoding(for: track)
+    // AVAssetWriter cannot downmix every multichannel PCM layout during AAC encoding.
+    let pcm: [String: Any] = [
+      AVFormatIDKey: kAudioFormatLinearPCM,
+      AVNumberOfChannelsKey: audio.channels,
+    ]
     let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: pcm)
     readerOutput.alwaysCopiesSampleData = false
     guard reader.canAdd(readerOutput) else {
@@ -170,9 +184,9 @@ public struct AVFoundationVideoExporter: VideoExporting {
 
     var settings: [String: Any] = [
       AVFormatIDKey: kAudioFormatMPEG4AAC,
-      AVEncoderBitRateKey: low?.audioRate ?? VideoAudioEncoding.bitRate,
+      AVEncoderBitRateKey: audio.bitRate,
       AVSampleRateKey: VideoAudioEncoding.outputRateHz,
-      AVNumberOfChannelsKey: low?.audioChannels ?? audio.channels,
+      AVNumberOfChannelsKey: audio.channels,
     ]
     if low != nil { settings[AVEncoderBitRateStrategyKey] = AVAudioBitRateStrategy_Constant }
     let writerInput = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
@@ -233,10 +247,10 @@ public struct AVFoundationVideoExporter: VideoExporting {
     return min(targetVideoBitRate, max(1, Int(sourceBitRate.rounded(.down))))
   }
 
-  private static func audioEncoding(for track: AVAssetTrack) async throws
+  private func audioEncoding(for track: AVAssetTrack) async throws
     -> VideoAudioEncoding
   {
-    let descriptions = try await track.load(.formatDescriptions)
+    let descriptions = try await audioFormats(track)
     guard
       let formatDescription = descriptions.first,
       let basicDescription = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)
@@ -251,7 +265,8 @@ public struct AVFoundationVideoExporter: VideoExporting {
     }
     return VideoAudioEncoding(
       inputRateHz: sampleRate,
-      channels: min(sourceChannelCount, 2)
+      channels: low?.audioChannels ?? min(sourceChannelCount, 2),
+      bitRate: low?.audioRate ?? VideoAudioEncoding.defaultBitRate
     )
   }
 }

@@ -17,21 +17,36 @@ import Testing
   }
 
   @Test func bareBarWithoutCollarUsesExactEmptyBarCopy() {
-    #expect(SetEntryPlateMath.breakdownLine(total: 20, collarOn: false) == "空杠 20kg")
+    #expect(
+      SetEntryPlateMath.breakdownLine(total: 20, collarOn: false)
+        == studentCopy("空杠 20kg", traditional: "空槓 20kg", english: "Empty 20 kg bar"))
   }
 
   @Test func collarOnlyLoadReadsAsCollarOnly() {
     // `seBreakdown` is driven by the collar toggle: with no plate groups, the
     // exact v3 branch is collar-only even before the total is physically loadable.
-    #expect(SetEntryPlateMath.breakdownLine(total: 20, collarOn: true) == "仅 2.5kg 赛扣")
-    #expect(SetEntryPlateMath.breakdownLine(total: 22.5, collarOn: true) == "仅 2.5kg 赛扣")
-    #expect(SetEntryPlateMath.breakdownLine(total: 25, collarOn: true) == "仅 2.5kg 赛扣")
+    #expect(
+      SetEntryPlateMath.breakdownLine(total: 20, collarOn: true)
+        == studentCopy(
+          "仅 2.5kg 赛扣", traditional: "僅 2.5kg 賽扣", english: "2.5 kg competition collars only"))
+    #expect(
+      SetEntryPlateMath.breakdownLine(total: 22.5, collarOn: true)
+        == studentCopy(
+          "仅 2.5kg 赛扣", traditional: "僅 2.5kg 賽扣", english: "2.5 kg competition collars only"))
+    #expect(
+      SetEntryPlateMath.breakdownLine(total: 25, collarOn: true)
+        == studentCopy(
+          "仅 2.5kg 赛扣", traditional: "僅 2.5kg 賽扣", english: "2.5 kg competition collars only"))
     #expect(SetEntryPlateMath.plates(total: 25, collarOn: true).isEmpty)
   }
 
   @Test func groupedPlateCopyAndCollarSuffixAreExact() {
     #expect(SetEntryPlateMath.breakdownLine(total: 175, collarOn: false) == "25kg × 3 · 2.5kg × 1")
-    #expect(SetEntryPlateMath.breakdownLine(total: 175, collarOn: true) == "25kg × 3 + 2.5kg 赛扣")
+    #expect(
+      SetEntryPlateMath.breakdownLine(total: 175, collarOn: true)
+        == studentCopy(
+          "25kg × 3 + 2.5kg 赛扣", traditional: "25kg × 3 + 2.5kg 賽扣",
+          english: "25kg × 3 + 2.5 kg competition collars"))
   }
 
   @Test func platesMatchGreedyLoadForPerSide() {
