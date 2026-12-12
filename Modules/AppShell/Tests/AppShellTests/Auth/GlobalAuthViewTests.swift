@@ -53,17 +53,22 @@ private func expectAuthScrollTargets<Content: View>(
 
 @MainActor
 @available(iOS 17.0, macOS 14.0, *)
-@Test func chinaLoginUsesApprovedTwoLineSloganInBothLanguages() throws {
+@Test func chinaLoginUsesAccountAndBottomRegistrationLink() throws {
   let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
   let inspected = try GlobalLoginView(buildTrack: .china).environment(session).inspect()
-  let slogan = EmailAuthStrings.text("auth.chinaSlogan", track: .china)
-
+  let rendered = inspected.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+  for key in ["auth.account", "auth.forgotLink", "auth.noAccount", "auth.signUp"] {
+    #expect(rendered.contains(EmailAuthStrings.text(key, track: .china)))
+  }
+  let linkLabels = try inspected.findAll(ViewType.NavigationLink.self).flatMap {
+    try $0.labelView().findAll(ViewType.Text.self).map { try $0.string() }
+  }
   #expect(
-    try LocalizationCatalogTestSupport.simplifiedChineseSource(
-      inspected.find(text: slogan).string(), key: "auth.chinaSlogan"
-    ) == "Meet Your\nPR Here."
-  )
-  #expect(EmailAuthStrings.text("auth.chinaSlogan", track: .global) == "Meet Your\nPR Here.")
+    linkLabels
+      == ["auth.forgotLink", "auth.noAccount", "auth.signUp"].map {
+        EmailAuthStrings.text($0, track: .china)
+      })
+  #expect(!rendered.contains("Meet Your\nPR Here."))
 }
 
 @MainActor
@@ -72,8 +77,9 @@ private func expectAuthScrollTargets<Content: View>(
   let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
   let inspected = try GlobalLoginView().environment(session).inspect()
   let labels = [
-    "EMAIL", "PASSWORD", "Sign in", "Create account", "Forgot password?", "or",
-    "Continue with Google", "By continuing, you agree to our",
+    "EMAIL", "PASSWORD", "Forgot password?", "Sign in",
+    "I have read and agree to the Terms of Service and Privacy Policy", "or",
+    "Continue with Google", "Don’t have an account?", "Sign up",
   ]
   let rendered = inspected.findAll(ViewType.Text.self).compactMap { try? $0.string() }
   var seen = Set<String>()
@@ -94,18 +100,23 @@ private func expectAuthScrollTargets<Content: View>(
   let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
   let inspected = try GlobalLoginView().environment(session).inspect()
   let renderedText = inspected.findAll(ViewType.Text.self).compactMap { try? $0.string() }
-  let privacyURL = try #require(URL(string: "https://meetpr.app/privacy/en"))
+  let consent = try inspected.find(
+    text: "I have read and agree to the Terms of Service and Privacy Policy"
+  ).attributedString()
+  let links = consent.runs.compactMap {
+    $0[AttributeScopes.FoundationAttributes.LinkAttribute.self]
+  }.filter { $0.scheme == "https" }
 
-  #expect(renderedText.contains("Better than\nyesterday"))
+  #expect(!renderedText.contains("Better than\nyesterday"))
   #expect(renderedText.contains("Continue with Google"))
   #expect(renderedText.contains("or"))
   #expect(renderedText.contains("EMAIL"))
   #expect(renderedText.contains("PASSWORD"))
   #expect(renderedText.contains("Sign in"))
-  #expect(renderedText.contains("Create account"))
+  #expect(renderedText.contains("Sign up"))
   #expect(renderedText.contains("Forgot password?"))
   #expect(!renderedText.contains("手机号"))
-  #expect(try inspected.find(link: privacyURL).url() == privacyURL)
+  #expect(links == [LegalLinks.terms(for: .global), LegalLinks.privacy(for: .global)])
 }
 
 @MainActor
@@ -124,6 +135,7 @@ private func expectAuthScrollTargets<Content: View>(
 @Test func cancellingAppleSignInDoesNotShowErrorToast() async throws {
   let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
   let viewModel = GlobalLoginViewModel()
+  viewModel.hasAgreed = true
   await viewModel.prepareApple(using: session)
   viewModel.toastMessage = "Sign-in is temporarily unavailable"
   let inspected = try GlobalLoginView(viewModel: viewModel).environment(session).inspect()
@@ -144,6 +156,7 @@ private func expectAuthScrollTargets<Content: View>(
   let inspected = try GlobalRegisterView().environment(session).inspect()
   let renderedText = inspected.findAll(ViewType.Text.self).compactMap { try? $0.string() }
 
+  #expect(renderedText.contains("I have read and agree to the Terms of Service and Privacy Policy"))
   #expect(renderedText.contains("Create your\naccount"))
   #expect(renderedText.contains("Create account"))
   #expect(!renderedText.contains("Coach"))

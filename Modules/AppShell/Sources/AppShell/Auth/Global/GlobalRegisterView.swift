@@ -95,6 +95,9 @@ public struct GlobalRegisterView: View {
             Task { await viewModel.submit(using: session) }
           }
           .accessibilityIdentifier("global.register.submit")
+
+          AuthConsentRow(hasAgreed: $viewModel.hasAgreed, buildTrack: buildTrack)
+            .disabled(viewModel.isSubmitting)
         }
         .padding(.top, MeetPRSpacing.space6)
       }

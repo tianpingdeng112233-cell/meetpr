@@ -10,6 +10,7 @@ import Testing
   viewModel.email = "athlete@example.com"
   viewModel.password = "password123"
 
+  viewModel.hasAgreed = true
   await viewModel.signInWithEmail(using: session)
 
   guard case .authenticated(let user) = session.state else {
@@ -29,6 +30,7 @@ import Testing
     googleOAuth: GoogleOAuthStub(idToken: "stub-google-token")
   )
 
+  viewModel.hasAgreed = true
   await viewModel.signInWithGoogle(using: session)
 
   guard case .authenticated(let user) = session.state else {
@@ -44,6 +46,7 @@ import Testing
   let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
   let viewModel = GlobalLoginViewModel(googleOAuth: GoogleOAuthStub())
 
+  viewModel.hasAgreed = true
   await viewModel.prepareApple(using: session)
 
   #expect(
@@ -59,6 +62,7 @@ import Testing
   viewModel.email = "new-athlete@example.com"
   viewModel.password = "password123"
 
+  viewModel.hasAgreed = true
   await viewModel.submit(using: session)
 
   guard case .authenticated(let user) = session.state else {

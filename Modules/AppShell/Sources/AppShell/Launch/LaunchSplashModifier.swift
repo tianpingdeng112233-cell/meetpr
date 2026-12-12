@@ -32,6 +32,7 @@ struct LaunchSplashModifier: ViewModifier {
     // of whatever is underneath, and the restore placeholder is a bare spinner.
     ZStack {
       content
+        .environment(\.isLaunchSplashVisible, phase != .removed)
         .onPreferenceChange(LaunchBlockingPreferenceKey.self) { blocked in
           Task { @MainActor in isBlocked = blocked }
         }
@@ -106,4 +107,8 @@ extension View {
   public func launchSplash() -> some View {
     modifier(LaunchSplashModifier())
   }
+}
+
+extension EnvironmentValues {
+  @Entry var isLaunchSplashVisible = false
 }

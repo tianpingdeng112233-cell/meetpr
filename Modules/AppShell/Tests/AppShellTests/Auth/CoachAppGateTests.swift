@@ -85,6 +85,7 @@ func coachLoginDiscardsCredentials(channel: InteractiveLoginChannel) async throw
   viewModel.email = "old@example.com"
   viewModel.password = "password123"
 
+  viewModel.hasAgreed = true
   await viewModel.signInWithEmail(using: session)
   #expect(
     viewModel.blockedAccountMessage(for: session.loginBlockReason)
