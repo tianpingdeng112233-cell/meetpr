@@ -24,6 +24,7 @@ public final class TodayWorkoutViewModel {
 
   private struct LoadedDaySnapshot {
     let day: StudentPlanDay
+    let ledger: StudentAddedLedgerRepair.SourceSnapshot?
     let drafts: [SetRowDraft]
     let accessoryPreviousLogs: [UUID: [Int: StudentSetLog]]
     let references: [UUID: ExerciseReference]
@@ -35,6 +36,7 @@ public final class TodayWorkoutViewModel {
     let cycleID: UUID
     let publishedAt: Date?
     var logs: [StudentSetLog]
+    var lastReconciliation: (generation: Int, date: Date)?
   }
 
   private struct DraftIdentity: Hashable {
@@ -589,7 +591,9 @@ public final class TodayWorkoutViewModel {
     let plan = selection.plan
     let dayID = selection.dayID
     let nextPlanContext = Self.planContext(from: plan, selectedDayID: dayID)
-    let snapshot = try await loadDaySnapshot(from: plan, dayID: dayID, studentID: studentID)
+    let snapshot = try await loadDaySnapshot(
+      from: plan, dayID: dayID, studentID: studentID,
+      recheckHistory: onlyIfChanged || usesDefaultDay)
     guard isSafe(), canApplyLoad(generation, recordingGeneration: recordingGeneration) else {
       return false
     }
@@ -601,17 +605,30 @@ public final class TodayWorkoutViewModel {
     rememberDefaultDay(usesDefaultDay, selection: selection, activePlan: activePlan)
     planProjection = plan
     planDays = plan.days
-    if onlyIfChanged,
-      applyRefreshedSnapshotIfNeeded(snapshot, planContext: nextPlanContext)
-    {
-      return true
+    addedHistorySnapshot = snapshot.ledger?.records ?? addedHistorySnapshot
+    let refreshed = present(snapshot, onlyIfChanged: onlyIfChanged, context: nextPlanContext)
+    // Publish the rows first. The revision guard still prevents an edit during
+    // reconciliation from being overwritten by a slow response.
+    await reconcileHistory(
+      snapshot.ledger, plan: plan, studentID: studentID, generation: generation)
+    if refreshed {
+      return isSafe() && canApplyLoad(generation, recordingGeneration: recordingGeneration)
     }
-    updatePlanContextIfNeeded(nextPlanContext)
-    apply(snapshot)
     for id in pendingDerivedRepairs[studentID] ?? [] {
       await repairStudentDerived(setID: id, studentID: studentID)
     }
     return isSafe() && canApplyLoad(generation, recordingGeneration: recordingGeneration)
+  }
+
+  private func present(
+    _ snapshot: LoadedDaySnapshot, onlyIfChanged: Bool, context: TodayWorkoutPlanContext?
+  ) -> Bool {
+    if onlyIfChanged, applyRefreshedSnapshotIfNeeded(snapshot, planContext: context) {
+      return true
+    }
+    updatePlanContextIfNeeded(context)
+    apply(snapshot)
+    return false
   }
 
   private func showNoPlan(_ plan: StudentPlanView?, planContext: TodayWorkoutPlanContext?) {
@@ -832,9 +849,10 @@ public final class TodayWorkoutViewModel {
   private func loadDaySnapshot(
     from plan: StudentPlanView,
     dayID: UUID?,
-    studentID: UUID
+    studentID: UUID, recheckHistory: Bool
   ) async throws -> LoadedDaySnapshot? {
     let existingLogs = try await planLogs(for: plan, studentID: studentID)
+    if recheckHistory { planLogsSnapshot?.lastReconciliation = nil }
     if !hasLoadedExerciseCatalog {
       if exerciseCatalog.isEmpty {
         exerciseCatalog = plan.days.flatMap(\.exercises).map(\.exercise)
@@ -852,16 +870,17 @@ public final class TodayWorkoutViewModel {
       before: day.scheduledDate
     )
     async let suggestions = historyWeightSuggestions(studentID: studentID, dayID: day.id)
-    async let historyRefresh: Void = refreshAddedHistory(plan: plan, studentID: studentID)
-    let (referenceSnapshot, historyLogs, _) = try await (
+    async let historyRefresh = historyForReconciliation(dayID: day.id, studentID: studentID)
+    let (referenceSnapshot, historyLogs, ledger) = try await (
       referenceSnapshotTask, historyLogsTask, historyRefresh
     )
     let matchingSuggestions = await suggestions
     let accessoryHistory = AccessoryWeightHistory.previous(
-      logs: addedHistorySnapshot?.planned ?? historyLogs, day: day, studentID: studentID,
+      logs: ledger?.records.planned ?? addedHistorySnapshot?.planned ?? historyLogs,
+      day: day, studentID: studentID,
       now: now(), planExerciseToExercise: Self.planExerciseMap(plan: plan, day: day))
     return LoadedDaySnapshot(
-      day: day,
+      day: day, ledger: ledger,
       drafts: restoredStudentDrafts(
         day: day,
         planned: Self.makeDrafts(
@@ -888,22 +907,47 @@ public final class TodayWorkoutViewModel {
     return (try? await plans.weightSuggestions(studentID: studentID, dayID: dayID)) ?? []
   }
 
-  private func refreshAddedHistory(plan: StudentPlanView, studentID: UUID) async {
-    guard let repository = logs as? any StudentAddedLogRepository else { return }
+  private func historyForReconciliation(dayID: UUID, studentID: UUID) async
+    -> StudentAddedLedgerRepair.SourceSnapshot?
+  {
+    guard let repository = logs as? any StudentAddedLogRepository else { return nil }
+    if let last = planLogsSnapshot?.lastReconciliation,
+      let currentDay, currentDay.id != dayID, last.generation == recordingGeneration,
+      (0..<60).contains(now().timeIntervalSince(last.date)),
+      pendingDerivedRepairs[studentID]?.isEmpty != false
+    {
+      return nil
+    }
     do {
       let revision = try await e1rmRepo.historySnapshot(
         studentId: studentID, exerciseIds: []
       ).revision
       let history = try await repository.fetchAllLogs(
         studentID: studentID, in: Date(timeIntervalSince1970: 0)...now())
-      addedHistorySnapshot = history
-      guard hasLoadedExerciseCatalog else { return }
+      return .init(records: history, revision: revision)
+    } catch { return nil }
+  }
+
+  private func reconcileHistory(
+    _ source: StudentAddedLedgerRepair.SourceSnapshot?, plan: StudentPlanView,
+    studentID: UUID, generation: Int
+  ) async {
+    guard let source else { return }
+    planLogsSnapshot?.lastReconciliation = nil
+    guard hasLoadedExerciseCatalog, source.records.isAuthoritative,
+      source.records.isCompleteLedger
+    else { return }
+    let recording = recordingGeneration
+    do {
       try await StudentAddedLedgerRepair.reconcile(
-        source: .init(records: history, revision: revision), studentID: studentID, days: plan.days,
-        catalog: exerciseCatalog,
+        source: source, studentID: studentID, days: plan.days, catalog: exerciseCatalog,
         profile: onboardingProfile, repository: e1rmRepo)
+      guard canApplyLoad(generation, recordingGeneration: recording),
+        currentStudentID == studentID, planLogsSnapshot?.cycleID == plan.cycleID
+      else { return }
+      planLogsSnapshot?.lastReconciliation = (recording, now())
     } catch {
-      // Keep display history and retry from a fresh source/revision pair on the next load.
+      // Keep display history. The next load retries with a fresh source and revision.
     }
   }
 
@@ -1224,7 +1268,8 @@ public final class TodayWorkoutViewModel {
     if queue.pendingCount(dayID: day.id) > 0 { return deferCompletionUntilOnline(day) }
     guard
       try await queue.videoCompletion?.deferIfNeeded(
-        dayID: day.id, trainingDate: day.scheduledDate, startedAt: date) == true
+        dayID: day.id, trainingDate: day.scheduledDate, startedAt: date,
+        scope: currentDay?.id == day.id ? currentDrafts.map(WorkoutVideoScope.init) : nil) == true
     else { return false }
     restorePendingCompletion(for: day)
     return true
@@ -1343,7 +1388,8 @@ public final class TodayWorkoutViewModel {
     guard let queue = setSyncQueue, queue.videoCompletion != nil else { return false }
     do {
       try queue.completionGate.waitForVideos(
-        dayID: day.id, trainingDate: day.scheduledDate, startedAt: now())
+        dayID: day.id, trainingDate: day.scheduledDate, startedAt: now(),
+        scope: currentDay?.id == day.id ? currentDrafts.map(WorkoutVideoScope.init) : nil)
     } catch {
       return false
     }
@@ -1909,7 +1955,7 @@ public final class TodayWorkoutViewModel {
     )
   }
 
-  private static func planRange(
+  static func planRange(
     for plan: StudentPlanView,
     now: Date
   ) -> ClosedRange<Date> {
@@ -2524,8 +2570,17 @@ extension TodayWorkoutViewModel {
 
   private func observeSetSync(_ queue: SetSyncQueue) {
     queue.onVideoRemovalRefused = { [weak self] record, message in
-      guard let self, self.currentStudentID == record.studentID, self.actionErrorMessage == nil
-      else { return false }
+      guard let self, self.currentStudentID == record.studentID else { return false }
+      if record.confirmedVideoID == nil,
+        case .loaded(let day, let rows) = self.state, day.id == record.dayID
+      {
+        let restored = overlayPendingSets(rows, dayID: day.id, records: [record])
+        if restored.count != rows.count {
+          self.recordingGeneration += 1
+          self.state = .loaded(plan: day, drafts: restored)
+        }
+      }
+      guard self.actionErrorMessage == nil else { return false }
       self.actionErrorMessage = message
       return true
     }

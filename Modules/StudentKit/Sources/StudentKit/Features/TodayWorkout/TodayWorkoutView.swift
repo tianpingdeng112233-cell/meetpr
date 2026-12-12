@@ -918,7 +918,8 @@ public struct TodayWorkoutView: View {
       trainingDate: presentation.day.scheduledDate,
       allSetsDone: presentation.trainingFlow(isEditable: true)?.progress.allDone
         ?? presentation.progress.allDone,
-      waiting: viewModel.setSyncQueue?.completionGate.videoWait(dayID: presentation.day.id) != nil)
+      waiting: viewModel.setSyncQueue?.completionGate.videoWait(dayID: presentation.day.id) != nil,
+      scope: viewModel.currentDrafts.map(WorkoutVideoScope.init))
   }
 
   private var videoFailurePresentation: VideoDeliveryPresentation {

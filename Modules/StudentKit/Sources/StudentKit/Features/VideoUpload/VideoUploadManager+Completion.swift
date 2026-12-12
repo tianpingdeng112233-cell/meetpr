@@ -43,15 +43,21 @@ extension VideoUploadManager {
 
   /// A failed read never looks delivered. Selection is registered before source
   /// probing/retention awaits, so an old uploaded replacement cannot release the gate.
-  func deliverySnapshot(studentID: UUID, trainingDate: Date) async throws -> VideoDeliverySnapshot {
+  func deliverySnapshot(
+    studentID: UUID, trainingDate: Date, scope: WorkoutVideoScope?
+  ) async throws -> VideoDeliverySnapshot {
     while true {
       let revision = selectionRevision
       let records = try await repository.fetchAll(studentID: studentID)
       guard revision == selectionRevision else { continue }
-      let dayRecords = records.filter { $0.trainingDate == trainingDate }
+      let dayRecords =
+        scope?.current(in: records, date: trainingDate)
+        ?? records.filter { $0.trainingDate == trainingDate }
       let preparing = Set(
         preparingSelections.values.filter {
-          $0.studentID == studentID && ($0.trainingDate == nil || $0.trainingDate == trainingDate)
+          $0.studentID == studentID
+            && (scope?.includes($0, date: trainingDate)
+              ?? ($0.trainingDate == nil || $0.trainingDate == trainingDate))
         })
       let outstanding = dayRecords.filter { $0.status != .uploaded }
       let notYetRecorded = preparing.filter { selection in

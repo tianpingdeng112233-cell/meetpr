@@ -37,18 +37,18 @@ public enum APIClientError: Error, Equatable, Sendable {
 
 public final class APIClient: Sendable {
   public typealias Transport = @Sendable (URLRequest) async throws -> APIResponse
-  public typealias UnauthorizedRecovery =
-    @Sendable (_ rejectedAccessToken: String) async throws -> String
+  public typealias Authorize =
+    @MainActor @Sendable (_ accessToken: String) async throws -> RequestAuthorization
 
   public static let shared = APIClient()
 
   public let baseURL: URL
-  public let errorStream: AsyncStream<APIError>
+  public let errorStream: AsyncStream<AuthorizationFailure>
 
   private let preferredLocalization: String?
   private let transport: Transport
-  private let errorContinuation: AsyncStream<APIError>.Continuation
-  private let unauthorizedRecoveryStore = UnauthorizedRecoveryStore()
+  private let errorContinuation: AsyncStream<AuthorizationFailure>.Continuation
+  private let authorizationStore = AuthorizationStore()
 
   public init(
     environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -64,15 +64,15 @@ public final class APIClient: Sendable {
       }
 
     let stream = AsyncStream.makeStream(
-      of: APIError.self,
+      of: AuthorizationFailure.self,
       bufferingPolicy: .bufferingNewest(20)
     )
     errorStream = stream.stream
     errorContinuation = stream.continuation
   }
 
-  public func bindUnauthorizedRecovery(_ recovery: @escaping UnauthorizedRecovery) {
-    unauthorizedRecoveryStore.set(recovery)
+  public func bindAuthorization(_ authorize: @escaping Authorize) {
+    authorizationStore.set(authorize)
   }
 
   public func get(_ endpoint: Endpoint) async throws -> Data {
@@ -268,7 +268,6 @@ public final class APIClient: Sendable {
       unauthorizedAccessToken: unauthorizedAccessToken
     ).data
   }
-
 }
 
 extension APIClient {
@@ -281,22 +280,21 @@ extension APIClient {
     let language = preferredLocalization.map { InterfaceLanguage(localization: $0) } ?? .current
     request.setValue(language.rawValue, forHTTPHeaderField: "X-MeetPR-Locale")
     request.setValue("set-weight-nullable", forHTTPHeaderField: "X-MeetPR-Caps")
-    var response = try await transport(request)
-
-    try reportSuspension(response, token: unauthorizedAccessToken)
-    if response.statusCode == 401,
-      let rejectedAccessToken = unauthorizedAccessToken,
-      let recover = unauthorizedRecoveryStore.recovery()
-    {
-      let recoveredAccessToken = try await recover(rejectedAccessToken)
-      var retryRequest = request
-      authorize(&retryRequest, accessToken: recoveredAccessToken)
-      response = try await transport(retryRequest)
-      try reportSuspension(response, token: recoveredAccessToken)
+    let authorization = try await authorizationStore.capture(for: unauthorizedAccessToken)
+    var token = unauthorizedAccessToken
+    var response = try await send(request, authorization: authorization)
+    if response.statusCode == 401, let original = token, let authorization {
+      try reportSuspension(response, token: original, authorization: authorization)
+      let recovered = try await authorization.recover()
+      token = recovered
+      authorize(&request, accessToken: recovered)
+      response = try await send(request, authorization: authorization)
     }
 
-    guard !(unauthorizedAccessToken != nil && response.statusCode == 401) else {
-      errorContinuation.yield(.authInvalid)
+    if response.statusCode == 401, let token {
+      try reportSuspension(response, token: token, authorization: authorization)
+      errorContinuation.yield(
+        AuthorizationFailure(error: .authInvalid, token: token, authorization: authorization))
       throw APIError.authInvalid
     }
 
@@ -309,11 +307,29 @@ extension APIClient {
     return response
   }
 
-  private func reportSuspension(_ response: APIResponse, token: String?) throws {
-    guard response.statusCode == 401, let token else { return }
+  private func send(_ request: URLRequest, authorization: RequestAuthorization?) async throws
+    -> APIResponse
+  {
+    try await authorization?.validate()
+    let response: APIResponse
+    do {
+      response = try await transport(request)
+    } catch {
+      try await authorization?.validate()
+      throw error
+    }
+    try await authorization?.validate()
+    return response
+  }
+
+  private func reportSuspension(
+    _ response: APIResponse, token: String, authorization: RequestAuthorization?
+  ) throws {
     let error = APIError.httpStatus(401, response.data)
     guard BackendErrorEnvelope.machineCode(from: error) == "ACCOUNT_SUSPENDED" else { return }
-    errorContinuation.yield(.accountSuspended(rejectedToken: token))
+    errorContinuation.yield(
+      AuthorizationFailure(
+        error: .accountSuspended(rejectedToken: token), token: token, authorization: authorization))
     // Pending writes can resume after this account signs in again.
     throw SessionStateReaderError.authenticationExpired
   }
@@ -333,7 +349,6 @@ extension APIClient {
       headers: headers
     )
   }
-
 }
 
 extension APIClient {
@@ -378,22 +393,4 @@ extension APIClient {
 
 private struct MinimumAppVersion: Decodable, Sendable {
   let minBuild: Int
-}
-
-private final class UnauthorizedRecoveryStore: @unchecked Sendable {
-  private let lock = NSLock()
-  private var handler: APIClient.UnauthorizedRecovery?
-
-  func set(_ handler: @escaping APIClient.UnauthorizedRecovery) {
-    lock.lock()
-    self.handler = handler
-    lock.unlock()
-  }
-
-  func recovery() -> APIClient.UnauthorizedRecovery? {
-    lock.lock()
-    let handler = handler
-    lock.unlock()
-    return handler
-  }
 }

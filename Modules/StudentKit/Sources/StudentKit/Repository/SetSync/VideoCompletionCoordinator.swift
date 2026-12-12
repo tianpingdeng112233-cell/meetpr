@@ -8,6 +8,7 @@ import RepositoryContracts
   private weak var queue: SetSyncQueue?
   let videos: VideoUploadManager
   private let plans: any StudentPlanRepository
+  var recoveryLogs: (any StudentAddedLogRepository)?
   private(set) var completed: [UUID: PlanDayCompletion] = [:]
   private(set) var revision = 0
   var isCurrentAccount: @MainActor () async -> Bool = { true }
@@ -71,7 +72,7 @@ import RepositoryContracts
     dayID: UUID, wait: WorkoutCompletionGate.VideoWait,
     queue: SetSyncQueue, generation: Int
   ) async throws {
-    let snapshot = try await dayVideos(wait.trainingDate, studentID: queue.studentID)
+    let snapshot = try await dayVideos(dayID: dayID, wait: wait, queue: queue)
     guard active, generation == self.generation, await isCurrentAccount() else { return }
     if let result = queue.completionGate.completedResult(dayID: dayID) {
       try await notifyCompletion(result, wait: wait, queue: queue)
@@ -109,7 +110,7 @@ import RepositoryContracts
         source: day.completionSource ?? "manual", completedAt: date)
     }
     // Both groups and videos may have changed while the plan read was suspended.
-    let latest = try await dayVideos(wait.trainingDate, studentID: queue.studentID)
+    let latest = try await dayVideos(dayID: dayID, wait: wait, queue: queue)
     guard active, generation == self.generation, await isCurrentAccount(),
       queue.pendingCount(dayID: dayID) == 0, latest.delivered
     else { throw CancellationError() }
@@ -124,7 +125,7 @@ import RepositoryContracts
     wait: WorkoutCompletionGate.VideoWait, queue: SetSyncQueue
   ) async throws {
     let generation = self.generation
-    let records = try await dayVideos(wait.trainingDate, studentID: queue.studentID).records
+    let records = try await dayVideos(dayID: result.dayID, wait: wait, queue: queue).records
     guard active, await isCurrentAccount() else { return }
     await videos.failureNotifier.notifyWorkoutCompleted(
       count: records.count,
@@ -137,14 +138,18 @@ import RepositoryContracts
     revision += 1
   }
 
-  func deferIfNeeded(dayID: UUID, trainingDate: Date, startedAt: Date) async throws -> Bool {
+  func deferIfNeeded(
+    dayID: UUID, trainingDate: Date, startedAt: Date, scope: WorkoutVideoScope? = nil
+  ) async throws -> Bool {
     guard active, let queue else { throw CancellationError() }
     let generation = self.generation
-    let attachments = try await dayVideos(trainingDate, studentID: queue.studentID)
+    let wait = WorkoutCompletionGate.VideoWait(
+      trainingDate: trainingDate, startedAt: startedAt, scope: scope)
+    let attachments = try await dayVideos(dayID: dayID, wait: wait, queue: queue)
     guard active, generation == self.generation else { throw CancellationError() }
     guard !attachments.delivered else { return false }
     try queue.completionGate.waitForVideos(
-      dayID: dayID, trainingDate: trainingDate, startedAt: startedAt)
+      dayID: dayID, trainingDate: trainingDate, startedAt: startedAt, scope: scope)
     Task { await self.refresh() }
     return true
   }
@@ -155,7 +160,27 @@ import RepositoryContracts
     UploadFailureDestination(setLogID: dayID, trainingDate: wait.trainingDate)
   }
 
-  private func dayVideos(_ date: Date, studentID: UUID) async throws -> VideoDeliverySnapshot {
-    try await videos.deliverySnapshot(studentID: studentID, trainingDate: date)
+  private func dayVideos(
+    dayID: UUID, wait: WorkoutCompletionGate.VideoWait, queue: SetSyncQueue
+  ) async throws -> VideoDeliverySnapshot {
+    var scope = queue.completionGate.videoWait(dayID: dayID)?.scope ?? wait.scope
+    // Older intents contain only the date. Recover the canonical IDs once, even
+    // on a background launch. A partial/offline read cannot authorize completion.
+    if scope == nil, let logs = recoveryLogs {
+      let student = queue.studentID
+      guard let plan = try await plans.fetchPlan(containing: dayID, studentID: student),
+        let day = plan.days.first(where: { $0.id == dayID })
+      else { throw PlanDayCompletionError.unavailable }
+      let history = try await logs.fetchAllLogs(
+        studentID: student, in: TodayWorkoutViewModel.planRange(for: plan, now: Date()))
+      guard history.isAuthoritative, active, await isCurrentAccount() else {
+        throw CancellationError()
+      }
+      let recovered = WorkoutVideoScope(day: day, logs: history, records: queue.records)
+      try queue.completionGate.rememberVideoScope(recovered, dayID: dayID)
+      scope = recovered
+    }
+    return try await videos.deliverySnapshot(
+      studentID: queue.studentID, trainingDate: wait.trainingDate, scope: scope)
   }
 }

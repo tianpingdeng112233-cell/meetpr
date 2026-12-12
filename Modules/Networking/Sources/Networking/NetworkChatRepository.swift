@@ -267,6 +267,11 @@ public actor NetworkChatRepository: ChatRepository {
 
 }
 
+extension RequestAuthorization {
+  @TaskLocal fileprivate static var cleaningChatAttachment = false
+  public static var isChatAttachmentCleanup: Bool { cleaningChatAttachment }
+}
+
 /// Best-effort orphan cleanup. Failures are logged rather than swallowed: if
 /// auth has already been torn down or the network is gone, the attachment is
 /// left for server-side reclamation and we want that visible (spec 058 §3).
@@ -282,56 +287,58 @@ func cleanupChatAttachment(
   accessToken: String
 ) async {
   await Task.detached {
-    if !completed {
-      do {
-        try await apiClient.abortUpload(
-          attachmentID: attachmentID,
-          accessToken: accessToken
-        )
-        return
-      } catch {
-        // Completion may have won a response race. Fall through to DELETE,
-        // which safely refuses an attachment already referenced by a message.
-        chatCleanupLogger.debug(
-          """
-          chat attachment abort failed, falling through to delete: \
-          \(attachmentID, privacy: .public)
-          """
-        )
-      }
-    }
-
-    do {
-      try await apiClient.deleteNoContent(
-        path: "/uploads/\(attachmentID.uuidString)",
-        accessToken: accessToken
-      )
-    } catch {
-      let machineCode = BackendErrorEnvelope.machineCode(from: error)
-      guard machineCode == "UPLOAD_INVALID_STATE" else {
-        // ATTACHMENT_IN_USE means the POST committed and the attachment is
-        // no longer orphaned — expected, not worth logging. Anything else is a
-        // genuine leak we could not clean up.
-        if machineCode != "ATTACHMENT_IN_USE" {
-          chatCleanupLogger.warning(
+    await RequestAuthorization.$cleaningChatAttachment.withValue(true) {
+      if !completed {
+        do {
+          try await apiClient.abortUpload(
+            attachmentID: attachmentID,
+            accessToken: accessToken
+          )
+          return
+        } catch {
+          // Completion may have won a response race. Fall through to DELETE,
+          // which safely refuses an attachment already referenced by a message.
+          chatCleanupLogger.debug(
             """
-            chat attachment left orphaned, server-side reclamation required: \
-            \(attachmentID, privacy: .public) code=\(machineCode ?? "none", privacy: .public)
+            chat attachment abort failed, falling through to delete: \
+            \(attachmentID, privacy: .public)
             """
           )
         }
-        return
       }
+
       do {
-        try await apiClient.postNoContent(
-          path: "/uploads/\(attachmentID.uuidString)/reconcile",
-          body: EmptyWireBody(),
+        try await apiClient.deleteNoContent(
+          path: "/uploads/\(attachmentID.uuidString)",
           accessToken: accessToken
         )
       } catch {
-        chatCleanupLogger.warning(
-          "chat attachment reconcile failed, may remain orphaned: \(attachmentID, privacy: .public)"
-        )
+        let machineCode = BackendErrorEnvelope.machineCode(from: error)
+        guard machineCode == "UPLOAD_INVALID_STATE" else {
+          // ATTACHMENT_IN_USE means the POST committed and the attachment is
+          // no longer orphaned — expected, not worth logging. Anything else is a
+          // genuine leak we could not clean up.
+          if machineCode != "ATTACHMENT_IN_USE" {
+            chatCleanupLogger.warning(
+              """
+              chat attachment left orphaned, server-side reclamation required: \
+              \(attachmentID, privacy: .public) code=\(machineCode ?? "none", privacy: .public)
+              """
+            )
+          }
+          return
+        }
+        do {
+          try await apiClient.postNoContent(
+            path: "/uploads/\(attachmentID.uuidString)/reconcile",
+            body: EmptyWireBody(),
+            accessToken: accessToken
+          )
+        } catch {
+          chatCleanupLogger.warning(
+            "chat attachment reconcile failed, possible orphan: \(attachmentID, privacy: .public)"
+          )
+        }
       }
     }
   }.value

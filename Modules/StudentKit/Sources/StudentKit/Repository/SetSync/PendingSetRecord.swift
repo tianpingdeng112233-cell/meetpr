@@ -6,7 +6,7 @@ struct ConfirmedSetVideoRemoval: Equatable, Sendable {
   let videoID: UUID
 }
 
-struct PendingSetRecord: Codable, Sendable, Identifiable {
+struct PendingSetRecord: Codable, Equatable, Sendable, Identifiable {
   let id: UUID
   let studentID: UUID
   let dayID: UUID
@@ -14,7 +14,9 @@ struct PendingSetRecord: Codable, Sendable, Identifiable {
   var draft: TodayWorkoutSetRowDraft
   let recordedAt: Date
   var loggedDate: String
+  // Retain the original coding key for already persisted refusals.
   var videoRemovalError: String?
+  var restoredAfterRefusal: Bool?
   var confirmedVideoID: UUID?
   var deleting = false
   var rejected = false
@@ -30,6 +32,63 @@ struct PendingSetRecord: Codable, Sendable, Identifiable {
     TodayWorkoutViewModel.makeLog(
       from: draft, studentID: studentID, completed: draft.completed,
       failed: draft.failed, loggedAt: recordedAt, loggedDate: loggedDate)
+  }
+}
+
+extension PendingSetRecord {
+  fileprivate func overlayIndex(in result: inout [TodayWorkoutSetRowDraft]) -> Int? {
+    if self.fallbackSetIndex != nil, let loggedID = self.draft.loggedSetID,
+      result.contains(where: { $0.isStudentAdded && $0.loggedSetID == loggedID })
+    {
+      // A cached plan can still contain the deleted slot after its added log
+      // arrives. Replace that slot with the server row before applying the receipt.
+      result.removeAll {
+        !$0.isStudentAdded
+          && ($0.id == self.draft.id
+            || ($0.planExerciseID == self.draft.planExerciseID
+              && $0.prescribed.setIndex == self.draft.prescribed.setIndex))
+      }
+    }
+    return result.firstIndex {
+      ($0.loggedSetID != nil && $0.loggedSetID == self.draft.loggedSetID)
+        || $0.id == self.draft.id
+        || ($0.planExerciseID == self.draft.planExerciseID
+          && $0.prescribed.setIndex == self.draft.prescribed.setIndex
+          && $0.isStudentAdded == self.draft.isStudentAdded)
+    }
+  }
+
+  fileprivate func applyRemoval(at index: Int?, to rows: inout [TodayWorkoutSetRowDraft]) {
+    if videoRemovalError != nil || restoredAfterRefusal == true {
+      // The server kept this set. Prefer the canonical row or a newer local edit.
+      if index == nil { rows.append(draft) }
+    } else if let index {
+      rows.remove(at: index)
+    }
+  }
+
+  func afterPresentingRefusal(in records: [PendingSetRecord]) -> [PendingSetRecord] {
+    var next = records.filter { $0.id != id }
+    guard confirmedVideoID == nil, !next.contains(where: { $0.sameSlot(as: self) }) else {
+      return next
+    }
+    // Keep a non-pending receipt until the server row is visible. Cold start
+    // may have consumed the notice before a cached day could be loaded.
+    var receipt = self
+    receipt.videoRemovalError = nil
+    receipt.restoredAfterRefusal = true
+    receipt.synced = true
+    receipt.deleting = false
+    next.append(receipt)
+    return next
+  }
+
+  func sameSlot(as other: PendingSetRecord) -> Bool {
+    dayID == other.dayID
+      && (draft.id == other.draft.id
+        || (draft.loggedSetID != nil && draft.loggedSetID == other.draft.loggedSetID)
+        || (draft.planExerciseID == other.draft.planExerciseID
+          && draft.prescribed.setIndex == other.draft.prescribed.setIndex))
   }
 }
 
@@ -51,27 +110,9 @@ func overlayPendingSets(
       if record.synced { result.removeAll { $0.loggedSetID == record.draft.loggedSetID } }
       continue
     }
-    if record.fallbackSetIndex != nil, let loggedID = record.draft.loggedSetID,
-      result.contains(where: { $0.isStudentAdded && $0.loggedSetID == loggedID })
-    {
-      // A cached plan can still contain the deleted slot after its added log
-      // arrives. Replace that slot with the server row before applying the receipt.
-      result.removeAll {
-        !$0.isStudentAdded
-          && ($0.id == record.draft.id
-            || ($0.planExerciseID == record.draft.planExerciseID
-              && $0.prescribed.setIndex == record.draft.prescribed.setIndex))
-      }
-    }
-    let index = result.firstIndex {
-      ($0.loggedSetID != nil && $0.loggedSetID == record.draft.loggedSetID)
-        || $0.id == record.draft.id
-        || ($0.planExerciseID == record.draft.planExerciseID
-          && $0.prescribed.setIndex == record.draft.prescribed.setIndex
-          && $0.isStudentAdded == record.draft.isStudentAdded)
-    }
-    if record.deleting {
-      if let index { result.remove(at: index) }
+    let index = record.overlayIndex(in: &result)
+    if record.deleting || record.restoredAfterRefusal == true {
+      record.applyRemoval(at: index, to: &result)
     } else if let index, record.draftOnly == true {
       result[index] = record.draft
     } else if let index {
@@ -115,5 +156,16 @@ extension TodayWorkoutSetRowDraft {
       intensity: old.intensity,
       percentageAnchor: old.percentageAnchor, loadMode: old.loadMode, reps: old.reps,
       repsMax: old.repsMax, restSeconds: old.restSeconds, coachNote: old.coachNote)
+  }
+}
+
+extension SetSyncQueue {
+  var pendingSetCount: Int {
+    var slots: [PendingSetRecord] = []
+    for record in records
+    where record.isPending && !slots.contains(where: { $0.sameSlot(as: record) }) {
+      slots.append(record)
+    }
+    return slots.count
   }
 }

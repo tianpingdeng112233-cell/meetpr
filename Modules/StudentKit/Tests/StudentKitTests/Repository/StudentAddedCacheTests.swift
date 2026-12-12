@@ -127,3 +127,34 @@ func confirmedDeletionCleansOnlyItsDeliveredClipAfterBackendSuccess(status: Int)
     try await repository.deleteAddedSet(id: UUID(), studentID: UUID(), videoID: UUID())
   }
 }
+
+@MainActor
+@Test(arguments: [204, 409, 503])
+func plainRemovalRetainsOnlyUnconfirmedWorkAfterRestart(status: Int) async throws {
+  let student = UUID()
+  let day = UUID()
+  var row = SetSyncQueueTests.draft()
+  row.isExtra = true
+  row.loggedSetID = UUID()
+  let storage = MemorySetSyncStorage()
+  let api = APIClient(transport: { _ in
+    APIResponse(data: Data(#"{"error":"SET_HAS_COACH_FEEDBACK"}"#.utf8), statusCode: status)
+  })
+  let logs = BackendStudentTrainingLogRepository(
+    api: api, session: AddedCacheSession(student: student))
+  let sender = SetSyncSender(logs: logs)
+  let queue = try SetSyncQueue(studentID: student, storage: storage, send: sender.send)
+  try queue.enqueue(dayID: day, trainingDate: .now, draft: row, deleting: true)
+  await queue.drain()
+  queue.stop()
+  let reopened = try SetSyncQueue(studentID: student, storage: storage, send: sender.send)
+  #expect(reopened.pendingCount == (status == 503 ? 1 : 0))
+  #expect(reopened.overlay(dayID: day, drafts: [row]).count == (status == 409 ? 1 : 0))
+  var message: String?
+  reopened.onVideoRemovalRefused = { _, reason in
+    message = reason
+    return true
+  }
+  reopened.presentVideoRemovalRefusal()
+  #expect(message == (status == 409 ? StudentStrings.localized(.addedRated) : nil))
+}
