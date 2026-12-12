@@ -156,12 +156,33 @@ struct GlobalAuthButton: View {
   var isLogin = false
   let action: () -> Void
 
-  private var ink: Color {
-    guard isLogin else { return Color.MeetPR.inkOnGold }
-    return colorScheme == .dark ? Color.MeetPR.bgBase : Color.MeetPR.textPrimary
+  private struct LoginColors {
+    let background: Color
+    let ink: Color
+
+    static let light = Self(background: rgb(227, 181, 124), ink: rgb(74, 46, 12))
+    static let lightDisabled = Self(background: rgb(239, 217, 189), ink: rgb(160, 134, 103))
+    static let dark = Self(background: rgb(138, 90, 34), ink: rgb(255, 244, 230))
+    static let darkDisabled = Self(background: rgb(74, 48, 24), ink: rgb(143, 116, 88))
+
+    private static func rgb(_ red: Double, _ green: Double, _ blue: Double) -> Color {
+      Color(red: red / 255, green: green / 255, blue: blue / 255)
+    }
+  }
+
+  private var loginColors: LoginColors? {
+    guard isLogin else { return nil }
+    let dimmed = isDisabled && !isLoading
+    if colorScheme == .dark {
+      return dimmed ? .darkDisabled : .dark
+    }
+    return dimmed ? .lightDisabled : .light
   }
 
   var body: some View {
+    let colors = loginColors
+    let ink = colors?.ink ?? Color.MeetPR.inkOnGold
+    let defaultBackground = isDisabled ? Color.MeetPR.surfaceRaised : Color.MeetPR.gold500
     Button(action: action) {
       HStack(spacing: MeetPRSpacing.space2) {
         if isLoading {
@@ -180,8 +201,7 @@ struct GlobalAuthButton: View {
       .foregroundStyle(isDisabled && !isLogin ? Color.MeetPR.textDisabled : ink)
       .frame(maxWidth: .infinity)
       .frame(minHeight: isLogin ? MeetPRSpacing.point52 : 54)
-      .background(isDisabled && !isLogin ? Color.MeetPR.surfaceRaised : Color.MeetPR.gold500)
-      .opacity(isLogin && isDisabled ? 0.4 : 1)
+      .background(colors?.background ?? defaultBackground)
       .clipShape(.rect(cornerRadius: MeetPRRadius.point14))
       .shadow(
         color: isDisabled ? .clear : Color.MeetPR.gold500.opacity(0.22),
