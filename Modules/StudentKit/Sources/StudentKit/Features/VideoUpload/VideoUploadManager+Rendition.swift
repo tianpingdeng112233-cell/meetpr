@@ -191,6 +191,7 @@ extension VideoUploadManager {
       #endif
       try await lowExporter.exportForUpload(
         from: fileURL(for: record), to: lowURL(for: record))
+      VideoLocationRedactor.redact(at: lowURL(for: record))
       size = try Self.fileSize(at: lowURL(for: record))
     } catch {
       try Task.checkCancellation()

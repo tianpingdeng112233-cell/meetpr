@@ -40,7 +40,10 @@ let package = Package(
         .product(name: "ChatUI", package: "ChatUI"),
         .product(name: "ViewInspector", package: "ViewInspector"),
       ],
-      resources: [.copy("Resources/PlanHandoff"), .copy("Resources/CycleOutlook")],
+      resources: [
+        .copy("Resources/PlanHandoff"), .copy("Resources/CycleOutlook"),
+        .copy("Resources/VideoLocation"),
+      ],
       swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]
     ),
   ]

@@ -23,6 +23,10 @@ func analyticsPrivacyBodyScrollsWithoutTruncationAndKeepsActionsOutside(track: M
   let policy = try #require(
     URL(string: track == .china ? "https://meetpr.cn/privacy/" : "https://meetpr.app/privacy"))
   #expect(try inspected.find(link: policy).url() == policy)
+  let terms = try #require(
+    URL(string: track == .china ? "https://meetpr.cn/terms/" : "https://meetpr.app/terms/"))
+  let termsLabel = try inspected.find(link: terms).labelView().text().string()
+  #expect(termsLabel == AppShellStrings.serviceTerms)
   try inspected.find(button: AppShellStrings.acknowledge).tap()
   #expect(confirmations == 1)
 }
@@ -43,9 +47,24 @@ func analyticsPrivacyBodyScrollsWithoutTruncationAndKeepsActionsOutside(track: M
   let catalog = try #require(
     JSONSerialization.jsonObject(with: Data(contentsOf: catalogURL)) as? [String: Any])
   let strings = try #require(catalog["strings"] as? [String: Any])
+  let accountCopy = [
+    ("zh-Hans", "与你的账号关联", "匿名设备标识", "不出境"),
+    ("zh-Hant", "與你的帳號關聯", "匿名裝置標識", "不出境"),
+    ("en", "linked to your account", "anonymous device identifier", "transferred overseas"),
+  ]
   for key in ["appShell.privacy.analytics.body", "appShell.privacy.analytics.body.global"] {
     let entry = try #require(strings[key] as? [String: Any], "Missing key: \(key)")
     let localizations = try #require(entry["localizations"] as? [String: Any])
+    if key == "appShell.privacy.analytics.body" {
+      for (language, account, identifier, transfer) in accountCopy {
+        let localization = try #require(localizations[language] as? [String: Any])
+        let unit = try #require(localization["stringUnit"] as? [String: Any])
+        let text = try #require(unit["value"] as? String)
+        #expect(text.contains(account))
+        #expect(!text.contains(identifier))
+        #expect(!text.contains(transfer))
+      }
+    }
     for language in ["en", "zh-Hans"] {
       let localization = try #require(localizations[language] as? [String: Any])
       let unit = try #require(localization["stringUnit"] as? [String: Any])
@@ -55,4 +74,22 @@ func analyticsPrivacyBodyScrollsWithoutTruncationAndKeepsActionsOutside(track: M
       #expect(text.contains(language == "en" ? "becomes anonymous records" : "无法识别你的匿名记录"))
     }
   }
+}
+
+@MainActor
+@Test func analyticsPrivacyConsentFollowsTheAcceptedVersion() throws {
+  let suite = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let versionKey = "meetpr.analytics.privacy_notice_accepted_version"
+  #expect(AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults))
+  #expect(!AnalyticsRootModifier.shouldShowNotice(mode: .disabled, defaults: defaults))
+  defaults.set(true, forKey: "meetpr.analytics.privacy_notice_confirmed")
+  #expect(AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults))
+  defaults.set("2026-11-01", forKey: versionKey)
+  #expect(AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults))
+  AnalyticsRootModifier.acceptCurrentNotice(defaults: defaults)
+  #expect(defaults.string(forKey: versionKey) == "2026-12-12")
+  #expect(!AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults))
+  #expect(!AnalyticsRootModifier.shouldShowNotice(mode: .disabled, defaults: defaults))
 }
