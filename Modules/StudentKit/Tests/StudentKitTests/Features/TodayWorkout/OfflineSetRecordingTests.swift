@@ -149,6 +149,7 @@ import Testing
 }
 
 actor OfflineSetTestRepository: StudentAddedLogRepository {
+  private(set) var ledgerReads = 0
   let missing: Bool
   var added: [StudentAddedSetLog] = []
   init(missing: Bool = false) { self.missing = missing }
@@ -161,7 +162,8 @@ actor OfflineSetTestRepository: StudentAddedLogRepository {
   func fetchLogs(studentID: UUID, in range: ClosedRange<Date>) -> [StudentSetLog] { [] }
   func fetchLogsForExercise(studentID: UUID, planExerciseID: UUID) -> [StudentSetLog] { [] }
   func fetchAllLogs(studentID: UUID, in range: ClosedRange<Date>) -> StudentWorkoutLogs {
-    StudentWorkoutLogs(planned: [], added: added)
+    if range.lowerBound == Date(timeIntervalSince1970: 0) { ledgerReads += 1 }
+    return StudentWorkoutLogs(planned: [], added: added, isCompleteLedger: true)
   }
   func recordAddedSet(_ log: StudentAddedSetLog) -> StudentAddedSetLog {
     added.append(log)
@@ -187,4 +189,19 @@ struct SetSyncPlanFixture: StudentPlanRepository {
       days: [StudentPlanDay(id: dayID, date: Date(), exercises: exercises)])
   }
   func fetchCycleDays(studentID: UUID) async throws -> [StudentPlanDay] { [] }
+}
+
+@MainActor
+@Test func switchingDaysReusesTheLedgerButAnExplicitRefreshRechecksIt() async throws {
+  let student = StudentDemoSeed.studentID
+  let plan = StudentAddedTestPlan.unsettledDemo()
+  let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+  let logs = OfflineSetTestRepository()
+  let model = TodayWorkoutViewModel(plans: plans, logs: logs)
+  await model.load(dayID: plan.days[0].id, studentID: student)
+  await model.load(dayID: plan.days[1].id, studentID: student)
+  #expect(model.currentDay?.id == plan.days[1].id)
+  #expect(await logs.ledgerReads == 1)
+  await model.refreshCurrentPlan(dayID: plan.days[1].id, studentID: student)
+  #expect(await logs.ledgerReads == 2)
 }

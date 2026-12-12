@@ -33,3 +33,7 @@
 复核发现退出钩子执行期间仍保留旧令牌，普通请求若此时才首次进入 APIClient，也能被放行。Session 现在只对已登录状态和正在执行的聊天附件清理授权，两者均须通过令牌归属校验。仅在实际 cleanupChatAttachment 分离任务内设置 TaskLocal，避免把整个退出钩子都视为附件清理。
 
 回归测试在同一个退出钩子里先尝试普通请求，再调用真实的 cleanupChatAttachment。修复前普通请求抵达传输层且未抛出取消错误。修复后普通请求被取消，仅原会话的附件清理通过。使用当前 Networking 和会话相关源文件的临时 SwiftPM 定向测试全部 9 项通过，已清理该包产物。本次 3 个 Swift 文件通过严格 SwiftLint、swift-format 和空白检查。日志见 `/tmp/mpr-dec12-checks/auth-logout-{red,green,lint,format}.log`。本轮未重跑全包或模拟器。
+
+## 整合验收
+
+合入训练与解绑改动后，在 iOS 整合树完整运行 AppShell 155 项通过，含同账号同令牌重登及退出清理返修。StudentKit 1508 项通过，含 3 项个人资料既有已知问题。Standards、Spec 两轮独立复核均未发现新增阻塞，保留上文首发前的字符串限制。

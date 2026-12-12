@@ -162,3 +162,30 @@ import Testing
   }
 
 }
+
+@MainActor
+@Test func readingPreviewAndWakingUnchangedQueueDoNotRewriteTheLedger() throws {
+  let storage = CountingSetStorage()
+  let student = UUID()
+  let day = UUID()
+  let queue = try SetSyncQueue(studentID: student, storage: storage) { _ in .deleted }
+  let draft = SetSyncQueueTests.draft()
+  try queue.enqueue(dayID: day, trainingDate: .now, draft: draft)
+  _ = queue.overlay(dayID: day, drafts: [])
+  queue.retryNow()
+  #expect(storage.writes == 1)
+  let reopened = try SetSyncQueue(studentID: student, storage: storage) { _ in .deleted }
+  #expect(reopened.pendingCount == 1)
+}
+
+@MainActor private final class CountingSetStorage: SetSyncStorage {
+  private let store = MemorySetSyncStorage()
+  var writes = 0
+  func read(account: UUID, name: String) throws -> Data? {
+    store.read(account: account, name: name)
+  }
+  func write(_ data: Data, account: UUID, name: String) throws {
+    writes += 1
+    store.write(data, account: account, name: name)
+  }
+}

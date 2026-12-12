@@ -23,6 +23,7 @@ import Observation
   private var retryAttempt = 0
   private let sleep: @MainActor (Duration) async throws -> Void
   private let now: @MainActor () -> Date
+  @ObservationIgnored private var encoder = SetQueueEncoder()
   private let storage: any SetSyncStorage
   private let send: @MainActor (PendingSetRecord) async throws -> SetSyncReceipt
 
@@ -46,19 +47,10 @@ import Observation
     try pruneReceipts()
   }
 
-  var pendingCount: Int { records.filter(\.isPending).count }
-
-  var pendingSetCount: Int {
-    var slots: [PendingSetRecord] = []
-    for record in records where record.isPending && !slots.contains(where: { sameSlot($0, record) })
-    {
-      slots.append(record)
-    }
-    return slots.count
-  }
+  var pendingCount: Int { records.count(where: \.isPending) }
 
   func pendingCount(dayID: UUID) -> Int {
-    records.filter { $0.dayID == dayID && $0.isPending }.count
+    records.count { $0.dayID == dayID && $0.isPending }
   }
 
   func hasRejected(dayID: UUID) -> Bool {
@@ -87,7 +79,7 @@ import Observation
         ?? TodayWorkoutViewModel.gymDate(
           recordedAt, calendar: WorkoutDatePolicy.deviceCalendar),
       confirmedVideoID: confirmedVideoID, deleting: deleting)
-    if let previous = records.last(where: { $0.draftOnly != true && sameSlot($0, record) }) {
+    if let previous = records.last(where: { $0.draftOnly != true && $0.sameSlot(as: record) }) {
       record.loggedDate = previous.loggedDate
       record.fallbackSetIndex = previous.fallbackSetIndex
       if confirmedVideoID == nil {
@@ -101,10 +93,10 @@ import Observation
     {
       record.loggedDate = previous.loggedDate
     }
-    var next = records.filter { !($0.draftOnly == true && sameSlot($0, record)) }
+    var next = records.filter { !($0.draftOnly == true && $0.sameSlot(as: record)) }
     // Removing an unrecorded row is entirely local; no zero-valued write or
     // server deletion is needed. Recorded rows retain their ordered operations.
-    if !deleting || draft.hasSavedRecord || next.contains(where: { sameSlot($0, record) }) {
+    if !deleting || draft.hasSavedRecord || next.contains(where: { $0.sameSlot(as: record) }) {
       next.append(record)
     }
     try save(next)
@@ -118,7 +110,7 @@ import Observation
     let record = PendingSetRecord(
       id: UUID(), studentID: studentID, dayID: dayID, trainingDate: trainingDate,
       draft: draft, recordedAt: now(), loggedDate: "", draftOnly: true)
-    let next = records.filter { !($0.draftOnly == true && sameSlot($0, record)) } + [record]
+    let next = records.filter { !($0.draftOnly == true && $0.sameSlot(as: record)) } + [record]
     try save(next)
     records = next
     changed()
@@ -135,7 +127,9 @@ import Observation
     for index in next.indices where next[index].dayID == dayID && next[index].synced {
       let local = next[index].draft
       let server = drafts.first { $0.loggedSetID != nil && $0.loggedSetID == local.loggedSetID }
-      if next[index].deleting {
+      if next[index].restoredAfterRefusal == true {
+        next[index].confirmed = server != nil
+      } else if next[index].deleting {
         next[index].confirmed = server == nil
       } else if server.map({
         $0.recordedAt.map { $0 >= (local.recordedAt ?? next[index].recordedAt) } == true
@@ -146,7 +140,8 @@ import Observation
         next[index].confirmed = true
       }
     }
-    next.removeAll { $0.synced && ($0.confirmed || $0.loggedDate < receiptCutoff) }
+    let cutoff = receiptCutoff
+    next.removeAll { $0.synced && ($0.confirmed || $0.loggedDate < cutoff) }
     if (try? save(next)) != nil { records = next }
     return overlayPendingSets(drafts, dayID: dayID, records: records)
   }
@@ -239,22 +234,14 @@ import Observation
   }
 
   private func nextRecord() -> PendingSetRecord? {
-    let pending = records.filter(\.isPending)
-    let eligible = pending.filter { record in
-      !record.rejected
-        && !pending.contains {
-          $0.rejected && sameSlot($0, record)
-        }
+    let blocked = records.filter { $0.isPending && $0.rejected }
+    var first: PendingSetRecord?
+    for record in records where record.isPending && !record.rejected {
+      guard !blocked.contains(where: { $0.sameSlot(as: record) }) else { continue }
+      if priorityDay == nil || record.dayID == priorityDay { return record }
+      if first == nil { first = record }
     }
-    return eligible.first(where: { $0.dayID == priorityDay }) ?? eligible.first
-  }
-
-  private func sameSlot(_ first: PendingSetRecord, _ second: PendingSetRecord) -> Bool {
-    first.dayID == second.dayID
-      && (first.draft.id == second.draft.id
-        || (first.draft.loggedSetID != nil && first.draft.loggedSetID == second.draft.loggedSetID)
-        || (first.draft.planExerciseID == second.draft.planExerciseID
-          && first.draft.prescribed.setIndex == second.draft.prescribed.setIndex))
+    return first
   }
 
   private func wake() {
@@ -297,7 +284,7 @@ extension SetSyncQueue {
     guard let record = records.first(where: { $0.videoRemovalError != nil }),
       let message = record.videoRemovalError, onVideoRemovalRefused?(record, message) == true
     else { return }
-    let remaining = records.filter { $0.id != record.id }
+    let remaining = record.afterPresentingRefusal(in: records)
     guard (try? save(remaining)) != nil else { return }
     records = remaining
     changed()
@@ -327,18 +314,25 @@ extension SetSyncQueue {
     case .deleted: canonicalID = nil
     }
     if let canonicalID {
+      if var scope = completionGate.videoWait(dayID: record.dayID)?.scope {
+        scope.bind(record.draft, to: canonicalID)
+        try completionGate.rememberVideoScope(scope, dayID: record.dayID)
+      }
       for slot in next.indices
       where next[slot].draftOnly != true
-        && next[slot].confirmedVideoID == nil && sameSlot(next[slot], record)
+        && next[slot].confirmedVideoID == nil && next[slot].sameSlot(as: record)
       {
         next[slot].draft.loggedSetID = canonicalID
         if case .added = receipt { next[slot].draft.studentAddedDayID = record.dayID }
       }
     }
     // Keep the latest acknowledgement until a server snapshot confirms it.
-    next = next.enumerated().filter { offset, entry in
-      !entry.synced || !next.dropFirst(offset + 1).contains { sameSlot($0, entry) }
-    }.map(\.element)
+    // Earlier acknowledgements were already compacted. Only the current
+    // operation can now supersede an older receipt or be superseded itself.
+    let superseded = next.dropFirst(index + 1).contains { $0.sameSlot(as: record) }
+    next.removeAll {
+      $0.synced && ($0.id == record.id ? superseded : $0.sameSlot(as: record))
+    }
     try save(next)
     records = next
     changed()
@@ -352,7 +346,8 @@ extension SetSyncQueue {
         && ($0.draft.isStudentAdded || $0.fallbackSetIndex != nil)
     }.map { $0.fallbackSetIndex ?? $0.draft.prescribed.setIndex }
     let available = max(setIndex, (reserved.max() ?? -1) + 1)
-    for index in next.indices where next[index].draftOnly != true && sameSlot(next[index], record) {
+    for index in next.indices
+    where next[index].draftOnly != true && next[index].sameSlot(as: record) {
       next[index].fallbackSetIndex = available
     }
     try save(next)
@@ -392,6 +387,7 @@ extension SetSyncQueue {
   }
 
   private func save(_ next: [PendingSetRecord]) throws {
-    try storage.write(JSONEncoder().encode(next), account: studentID, name: "sets")
+    guard next != records else { return }
+    try storage.write(encoder.encode(next), account: studentID, name: "sets")
   }
 }

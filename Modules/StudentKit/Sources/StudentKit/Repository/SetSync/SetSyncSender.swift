@@ -18,7 +18,7 @@ import RepositoryContracts
       let status: Int
       switch error {
       case APIError.httpStatus(let code, _), APIClientError.httpStatus(let code, _): status = code
-      case StudentAddedLogError.coachFeedback where record.confirmedVideoID != nil:
+      case StudentAddedLogError.coachFeedback where record.deleting:
         throw SetSyncFailure.videoRemovalRefused(StudentStrings.localized(.addedRated))
       default: throw error
       }
@@ -26,6 +26,13 @@ import RepositoryContracts
       if record.confirmedVideoID != nil {
         throw SetSyncFailure.videoRemovalRefused(
           TodayWorkoutViewModel.videoRemovalErrorMessage(for: error))
+      }
+      if record.deleting, status == 409,
+        let code = BackendErrorEnvelope.machineCode(from: error),
+        ["SET_HAS_COACH_FEEDBACK", "SET_HAS_ATTACHMENT", "SET_NOT_STUDENT_ADDED"].contains(code)
+      {
+        throw SetSyncFailure.videoRemovalRefused(
+          TodayWorkoutViewModel.recordingErrorMessage(for: error))
       }
       throw SetSyncFailure.rejected
     }
