@@ -54,11 +54,7 @@ import ViewInspector
   }
   let store = InMemoryTokenStore()
   let session = Session(auth: NetworkingAuthRepository(api: api), tokenStore: store)
-  session.bindToErrors(api.errorStream)
-  api.bindUnauthorizedRecovery { [weak session] token in
-    guard let session else { throw CancellationError() }
-    return try await session.recoverAccessToken(rejectedAccessToken: token)
-  }
+  session.bind(to: api)
   try await session.login(phone: "13800000001", password: "password123")
   let token = try #require(await store.accessToken())
   await #expect(throws: (any Error).self) {
@@ -135,7 +131,7 @@ func refreshRejectionShowsNoticeOnlyWhenSuspended(suspended: Bool) async throws 
   let server = SuspensionSetServer(login: login, receipt: response)
   let api = APIClient { request in await server.respond(to: request.url?.path) }
   let session = Session(auth: NetworkingAuthRepository(api: api), tokenStore: InMemoryTokenStore())
-  session.bindToErrors(api.errorStream)
+  session.bind(to: api)
   try await session.login(phone: "13800000001", password: "password123")
   let studentID = try await session.currentUser().id
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)

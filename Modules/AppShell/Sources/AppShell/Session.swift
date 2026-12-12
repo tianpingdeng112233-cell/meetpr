@@ -1,5 +1,6 @@
 // swiftlint:disable sorted_imports
 import CoreModels
+import CryptoKit
 import Foundation
 import Networking
 import OSLog
@@ -43,7 +44,10 @@ public final class Session {
   @ObservationIgnored private let onLogout: (@Sendable () async -> Void)?
   @ObservationIgnored private var errorTask: Task<Void, Never>?
   @ObservationIgnored private var bootstrapTask: Task<Void, Never>?
-  @ObservationIgnored private var refreshTask: Task<TokenPair, Error>?
+  // Preserve ownership of requests prepared before a rotation without retaining
+  // old bearer credentials. Discard them after logout cleanup or before login.
+  @ObservationIgnored private var issuedTokens: Set<SHA256.Digest> = []
+  @ObservationIgnored private var refreshTask: Task<String, Error>?
   @ObservationIgnored var timezoneReportsInFlight: Set<TimezoneReport> = []
   /// Every login/bootstrap/logout gets a new generation. Completion handlers
   /// must match it before they are allowed to write credentials or UI state.
@@ -128,6 +132,7 @@ public final class Session {
       guard isCurrentSession(generation) else { return }
       await tokenStore.saveUser(cachedUser)
       guard isCurrentSession(generation) else { return }
+      rememberAccessToken(tokens.accessToken)
       state = .authenticated(cachedUser)
       if reportsTimezoneOnBootstrap {
         await reportTimezoneIfNeeded(
@@ -153,13 +158,14 @@ public final class Session {
   }
 
   public func logout() async {
-    let generation = beginSessionTransition()
+    let generation = beginSessionTransition(keepingCleanupTokens: true)
     // Remove the authenticated role subtree before session cleanup mutates its
     // dependencies. The logout hook still has access to the current token, so
     // chat can finish orphan-attachment cleanup before credentials disappear.
     state = .authenticating
     await onLogout?()
     guard isCurrentSession(generation) else { return }
+    issuedTokens.removeAll()
     await tokenStore.clear()
     guard isCurrentSession(generation) else { return }
     state = .anonymous
@@ -168,18 +174,38 @@ public final class Session {
 }
 
 extension Session {
-  public func bindToErrors(_ errorStream: AsyncStream<APIError>) {
+  private var canAuthorizeRequest: Bool {
+    if case .authenticated = state { return true }
+    return state == .authenticating && RequestAuthorization.isChatAttachmentCleanup
+  }
+
+  public func bind(to api: APIClient) {
+    api.bindAuthorization { [weak self] token in
+      let fingerprint = SHA256.hash(data: Data(token.utf8))
+      guard let self, self.canAuthorizeRequest, self.issuedTokens.contains(fingerprint) else {
+        throw CancellationError()
+      }
+      let generation = self.sessionGeneration
+      return RequestAuthorization(
+        isCurrent: { [weak self] in
+          guard let self else { return false }
+          return self.isCurrentSession(generation) && self.issuedTokens.contains(fingerprint)
+        },
+        recover: { [weak self] in
+          guard let self, self.isCurrentSession(generation) else { throw CancellationError() }
+          return try await self.recoverAccessToken(rejectedAccessToken: token)
+        })
+    }
     errorTask?.cancel()
-    errorTask = Task { [weak self] in
-      for await error in errorStream {
+    errorTask = Task { [weak self, stream = api.errorStream] in
+      for await failure in stream {
         guard let self else { return }
-        switch error {
-        case .accountSuspended(let token):
-          let generation = self.sessionGeneration
-          guard case .authenticated = self.state, await self.tokenStore.accessToken() == token,
-            self.isCurrentSession(generation)
-          else { continue }
-          await self.logoutForSuspension()
+        guard let authorization = failure.authorization, authorization.isCurrent(),
+          case .authenticated = self.state, await self.tokenStore.accessToken() == failure.token,
+          authorization.isCurrent()
+        else { continue }
+        switch failure.error {
+        case .accountSuspended: await self.logoutForSuspension()
         case .authInvalid: await self.logout()
         default: continue
         }
@@ -187,7 +213,11 @@ extension Session {
     }
   }
 
-  public func recoverAccessToken(rejectedAccessToken: String) async throws -> String {
+  func rememberAccessToken(_ token: String) {
+    issuedTokens.insert(SHA256.hash(data: Data(token.utf8)))
+  }
+
+  func recoverAccessToken(rejectedAccessToken: String) async throws -> String {
     let generation = sessionGeneration
     guard case .authenticated = state else {
       throw SessionStateReaderError.missingAccessToken
@@ -206,6 +236,9 @@ extension Session {
     // A concurrent request may already have rotated the token after this
     // request was sent. Reuse that token instead of rotating refresh tokens again.
     if currentAccessToken != rejectedAccessToken {
+      guard issuedTokens.contains(SHA256.hash(data: Data(rejectedAccessToken.utf8))) else {
+        throw CancellationError()
+      }
       return currentAccessToken
     }
     return try await refreshAccessToken()
@@ -213,31 +246,36 @@ extension Session {
 
   func refreshAccessToken() async throws -> String {
     let generation = sessionGeneration
-    let task: Task<TokenPair, Error>
+    let task: Task<String, Error>
     if let refreshTask {
       task = refreshTask
     } else {
-      guard let refreshToken = await tokenStore.refreshToken() else {
-        throw SessionStateReaderError.missingAccessToken
-      }
-      guard isCurrentSession(generation) else { throw CancellationError() }
-
-      task = Task { [auth] in
-        try await auth.refresh(refreshToken: refreshToken)
-      }
+      // Register before the first suspension. The owner also commits and
+      // clears the flight, so a late waiter cannot clear a newer refresh.
+      task = Task { try await self.performRefresh(generation: generation) }
       refreshTask = task
     }
+    let access = try await task.value
+    guard isCurrentSession(generation) else { throw CancellationError() }
+    return access
+  }
 
+  private func performRefresh(generation: UInt) async throws -> String {
+    defer { if isCurrentSession(generation) { refreshTask = nil } }
+    guard isCurrentSession(generation) else { throw CancellationError() }
+    guard let refreshToken = await tokenStore.refreshToken() else {
+      throw SessionStateReaderError.missingAccessToken
+    }
+    guard isCurrentSession(generation) else { throw CancellationError() }
     do {
-      let tokens = try await task.value
+      let tokens = try await auth.refresh(refreshToken: refreshToken)
       guard isCurrentSession(generation) else { throw CancellationError() }
       await tokenStore.save(access: tokens.accessToken, refresh: tokens.refreshToken)
       guard isCurrentSession(generation) else { throw CancellationError() }
-      refreshTask = nil
+      rememberAccessToken(tokens.accessToken)
       return tokens.accessToken
     } catch {
-      guard isCurrentSession(generation) else { throw error }
-      refreshTask = nil
+      guard isCurrentSession(generation) else { throw CancellationError() }
       if (error as? AuthRepositoryError)?.isSuspension == true {
         await logoutForSuspension()
         throw SessionStateReaderError.authenticationExpired
@@ -259,9 +297,10 @@ extension Session {
     if (error as? AuthRepositoryError)?.isSuspension == true { showsSuspensionNotice = true }
   }
 
-  func beginSessionTransition() -> UInt {
+  func beginSessionTransition(keepingCleanupTokens: Bool = false) -> UInt {
     clearLoginBlockReason()
     sessionGeneration &+= 1
+    if !keepingCleanupTokens { issuedTokens.removeAll() }
     refreshTask?.cancel()
     refreshTask = nil
     return sessionGeneration
@@ -313,6 +352,7 @@ extension Session {
     guard isCurrentSession(generation) else { throw CancellationError() }
     await tokenStore.saveUser(result.user)
     guard isCurrentSession(generation) else { throw CancellationError() }
+    rememberAccessToken(result.accessToken)
     state = .authenticated(result.user)
     return result
   }
