@@ -58,6 +58,7 @@ extension VideoUploadManager {
     }
     do {
       try await exporter.exportForUpload(from: sourceURL, to: destination)
+      VideoLocationRedactor.redact(at: destination)
     } catch {
       exportDiagnostics.report(.export, error: error)
       try? FileManager.default.removeItem(at: destination)
