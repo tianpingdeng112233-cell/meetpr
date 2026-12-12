@@ -11,26 +11,32 @@ struct AnalyticsRootModifier: ViewModifier {
 
   @Environment(\.scenePhase) private var scenePhase
   @State private var didConfigure = false
-  @State private var showingNotice: Bool
-  @State private var noticeDismissed: Bool
+  @Environment(\.isLaunchSplashVisible) private var splashVisible
+  @State private var showingNotice = false
+  @State private var noticeDismissed = true
 
-  init(session: Session, mode: AnalyticsMode) {
-    self.session = session
-    self.mode = mode
-    _showingNotice = State(initialValue: Self.shouldShowNotice(mode: mode))
-    _noticeDismissed = State(initialValue: !Self.shouldShowNotice(mode: mode))
+  private var needsNotice: Bool {
+    guard session.hasBootstrapped else { return false }
+    return shouldShowPrivacyNotice(
+      authenticated: RootView.isAuthenticated(session.state),
+      accepted: session.privacyConsent.accepted,
+      demo: mode == .disabled
+    )
   }
 
   func body(content: Content) -> some View {
     content
       .environment(
         \.isStudentPresentationBlocked,
-        showingNotice || !noticeDismissed || FrictionFeedbackController.shared.pendingPrompt != nil
+        needsNotice || !noticeDismissed || FrictionFeedbackController.shared.pendingPrompt != nil
       )
+      .onChange(of: needsNotice && !splashVisible, initial: true) { _, present in
+        if present { noticeDismissed = false }
+        showingNotice = present
+      }
       .sheet(isPresented: $showingNotice, onDismiss: noticeDidDismiss) {
         AnalyticsPrivacyNotice {
-          UserDefaults.standard.set(true, forKey: Self.noticeKey)
-          Analytics.shared.confirmPrivacyNotice()
+          session.privacyConsent.confirm()
           showingNotice = false
         }
         .interactiveDismissDisabled()
@@ -45,7 +51,7 @@ struct AnalyticsRootModifier: ViewModifier {
           },
           accessTokenProvider: { await session.analyticsAccessToken() },
           mode: mode,
-          privacyNoticeConfirmed: !showingNotice
+          privacyNoticeConfirmed: session.privacyConsent.accepted
         )
         Analytics.shared.track(.appOpen, props: ["cold": .bool(true)])
       }
@@ -64,11 +70,4 @@ struct AnalyticsRootModifier: ViewModifier {
   }
 
   private func noticeDidDismiss() { noticeDismissed = true }
-
-  private static let noticeKey = "meetpr.analytics.privacy_notice_confirmed"
-
-  private static func shouldShowNotice(mode: AnalyticsMode) -> Bool {
-    guard case .live = mode else { return false }
-    return !UserDefaults.standard.bool(forKey: noticeKey)
-  }
 }

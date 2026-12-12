@@ -26,66 +26,75 @@ public struct GlobalLoginView: View {
 
     AuthFormScrollView(fillsViewport: true) {
       VStack(alignment: .leading, spacing: 0) {
-        GlobalAuthHero(
-          title: text(buildTrack == .china ? "auth.chinaSlogan" : "auth.globalSlogan"))
-
         Spacer(minLength: MeetPRSpacing.space6)
+        MeetPRMark(height: 144 * 605 / 2443)
+          .frame(maxWidth: .infinity)
+          .padding(.bottom, 44)
 
-        VStack(alignment: .leading, spacing: MeetPRSpacing.point14) {
+        VStack(alignment: .leading, spacing: 0) {
           GlobalEmailField(
-            text("auth.email"),
+            text(buildTrack == .china ? "auth.account" : "auth.email"),
             text: $viewModel.email,
-            placeholder: text("auth.emailPlaceholder"),
+            placeholder: text(
+              buildTrack == .china ? "auth.accountPlaceholder" : "auth.emailPlaceholder"),
             errorMessage: emailError,
-            usesEmailTypography: buildTrack == .china
+            usesEmailTypography: buildTrack == .china, isLogin: true
           )
           .authScrollTarget("global.login.email")
+          .padding(.bottom, MeetPRSpacing.point18)
 
           AuthSecureField(
             text("auth.password"),
             text: $viewModel.password,
+            placeholder: text("auth.loginPasswordPlaceholder"),
             errorMessage: passwordError,
-            usesEmailTypography: buildTrack == .china
+            usesEmailTypography: buildTrack == .china, isLogin: true
           )
           .authScrollTarget("global.login.password")
 
-          if let message = viewModel.blockedAccountMessage(for: session?.loginBlockReason) {
+          NavigationLink(text("auth.forgotLink")) {
+            GlobalForgotPasswordView(buildTrack: buildTrack) {
+              viewModel.toastMessage = nil
+              passwordResetMessage = text("auth.passwordUpdated")
+            }
+          }
+          .font(.subheadline.bold())
+          .foregroundStyle(Color.MeetPR.goldCTA)
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
+          .padding(.bottom, MeetPRSpacing.point6)
+
+          if let message = viewModel.toastMessage {
+            GlobalAuthToast(message: message)
+              .accessibilityIdentifier("global.login.toast")
+              .padding(.bottom, MeetPRSpacing.space3)
+          } else if let message = viewModel.blockedAccountMessage(for: session?.loginBlockReason) {
             StudentAccountNotice(
               message: message, linkTitle: text("auth.createStudentAccount"), buildTrack: buildTrack
             )
-          } else if let message = passwordResetMessage ?? viewModel.toastMessage {
-            GlobalAuthToast(
-              message: message,
-              color: passwordResetMessage == nil ? Color.MeetPR.danger : Color.MeetPR.success
-            )
-            .accessibilityIdentifier("global.login.toast")
+            .padding(.bottom, MeetPRSpacing.space3)
+          } else if let passwordResetMessage {
+            GlobalAuthToast(message: passwordResetMessage, color: Color.MeetPR.success)
+              .padding(.bottom, MeetPRSpacing.space3)
           }
 
           GlobalAuthButton(
             title: text("auth.signIn"),
             isLoading: viewModel.isSubmitting,
-            isDisabled: !viewModel.canSubmitEmail
+            isDisabled: !viewModel.canSubmitEmail,
+            isLogin: true
           ) {
             guard let session else { return }
             Task { await viewModel.signInWithEmail(using: session) }
           }
           .accessibilityIdentifier("global.login.submit")
 
-          HStack {
-            NavigationLink(text("auth.createAccount")) {
-              GlobalRegisterView(buildTrack: buildTrack)
-            }
-            Spacer()
-            NavigationLink(text("auth.forgotLink")) {
-              GlobalForgotPasswordView(buildTrack: buildTrack) {
-                passwordResetMessage = text("auth.passwordUpdated")
-              }
-            }
-          }
-          .font(.MeetPR.body(size: MeetPRFontMetrics.size13, weight: .semibold))
-          .foregroundStyle(Color.MeetPR.goldText)
+          AuthConsentRow(hasAgreed: $viewModel.hasAgreed, buildTrack: buildTrack)
+            .disabled(viewModel.isSubmitting)
+            .padding(.top, MeetPRSpacing.point5)
+        }
 
-          if buildTrack == .global {
+        if buildTrack == .global {
+          VStack(spacing: MeetPRSpacing.point14) {
             HStack(spacing: MeetPRSpacing.space3) {
               Rectangle().fill(Color.MeetPR.borderSubtle).frame(height: MeetPRSpacing.point1)
               Text(text("auth.or"))
@@ -114,38 +123,36 @@ public struct GlobalLoginView: View {
             }
             .disabled(viewModel.isSubmitting)
             .accessibilityIdentifier("global.login.google")
-
           }
+        }
 
+        Spacer(minLength: MeetPRSpacing.space6)
+        NavigationLink {
+          GlobalRegisterView(buildTrack: buildTrack)
+        } label: {
           HStack(spacing: MeetPRSpacing.space1) {
-            Text(text("auth.consent"))
-              .foregroundStyle(Color.MeetPR.textMuted)
-            if buildTrack == .china {
-              Link(AppShellStrings.serviceTerms, destination: LegalLinks.terms(for: .china))
-                .foregroundStyle(Color.MeetPR.goldText).underline()
-            }
-            Link(
-              text("auth.privacy"),
-              destination: LegalLinks.privacy(for: buildTrack)
-            )
-            .foregroundStyle(Color.MeetPR.goldText)
-            .underline()
+            Text(text("auth.noAccount")).foregroundStyle(Color.MeetPR.textSecondary)
+            Text(text("auth.signUp")).bold().foregroundStyle(Color.MeetPR.goldCTA)
           }
-          .inAppWebLinks()
-          .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
-          .frame(maxWidth: .infinity)
+          .font(.subheadline)
+          .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.minimumHitTarget)
         }
       }
       .padding(.horizontal, MeetPRSpacing.space6)
-      .padding(.top, 44)
-      .padding(.bottom, MeetPRSpacing.point26)
+      .padding(.top, MeetPRSpacing.point26)
       .frame(maxWidth: 520, alignment: .leading)
     }
     .background { GlobalAuthBackground() }
     .hideNavigationBar()
     .onChange(of: viewModel.email) { session?.clearLoginBlockReason() }
     .onChange(of: viewModel.password) { session?.clearLoginBlockReason() }
-    .task { if buildTrack == .global, let session { await viewModel.prepareApple(using: session) } }
+    .onChange(of: viewModel.isSubmitting) {
+      if viewModel.isSubmitting { passwordResetMessage = nil }
+    }
+    .task(id: viewModel.hasAgreed) {
+      guard buildTrack == .global, viewModel.hasAgreed, let session else { return }
+      await viewModel.prepareApple(using: session)
+    }
   }
 
   private var appleButton: some View {
@@ -192,8 +199,19 @@ public struct GlobalLoginView: View {
       RoundedRectangle(cornerRadius: MeetPRRadius.point14)
         .stroke(Color.MeetPR.borderSubtle, lineWidth: MeetPRSpacing.point1)
     }
-    .disabled(viewModel.appleNonceHash == nil || viewModel.isSubmitting)
-    .opacity(viewModel.appleNonceHash == nil ? 0.55 : 1)
+    .disabled(!viewModel.hasAgreed || viewModel.appleNonceHash == nil || viewModel.isSubmitting)
+    .allowsHitTesting(viewModel.hasAgreed)
+    .accessibilityHidden(!viewModel.hasAgreed)
+    .overlay {
+      if !viewModel.hasAgreed {
+        Button {
+          viewModel.requireConsent()
+        } label: {
+          Color.clear.contentShape(.rect)
+        }
+        .accessibilityLabel(text("auth.apple"))
+      }
+    }
     .accessibilityIdentifier("global.login.apple")
   }
 

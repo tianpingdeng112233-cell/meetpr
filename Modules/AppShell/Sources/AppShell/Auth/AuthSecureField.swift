@@ -8,6 +8,7 @@ struct AuthSecureField: View {
   private let helperText: String?
   private let errorMessage: String?
   private let usesEmailTypography: Bool
+  private let isLogin: Bool
 
   @Binding private var text: String
   @FocusState private var isFocused: Bool
@@ -19,7 +20,8 @@ struct AuthSecureField: View {
     placeholder: String = "",
     helperText: String? = nil,
     errorMessage: String? = nil,
-    usesEmailTypography: Bool = false
+    usesEmailTypography: Bool = false,
+    isLogin: Bool = false
   ) {
     self.label = label
     self._text = text
@@ -27,12 +29,13 @@ struct AuthSecureField: View {
     self.helperText = helperText
     self.errorMessage = errorMessage
     self.usesEmailTypography = usesEmailTypography
+    self.isLogin = isLogin
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.point6) {
       HStack(spacing: MeetPRSpacing.point10) {
-        VStack(alignment: .leading, spacing: MeetPRSpacing.point5) {
+        VStack(alignment: .leading, spacing: isLogin ? 16 : MeetPRSpacing.point5) {
           Text(label)
             .font(
               usesEmailTypography
@@ -90,7 +93,7 @@ struct AuthSecureField: View {
               width: MeetPRSpacing.point34,
               height: MeetPRSpacing.point34
             )
-            .background(Color.MeetPR.surfaceRaised)
+            .background(isLogin ? .clear : Color.MeetPR.surfaceRaised)
             .clipShape(.rect(cornerRadius: MeetPRRadius.point9))
             // The mockup's chip is 34pt; grow the *tappable* area to the 44pt
             // minimum without letting it push the row wider.
@@ -101,12 +104,14 @@ struct AuthSecureField: View {
             .contentShape(.rect)
             .padding(-(MeetPRSpacing.minimumHitTarget - MeetPRSpacing.point34) / 2)
         }
+        .offset(y: isLogin ? 16 : 0)
         .accessibilityLabel(
           isPasswordVisible ? AppShellStrings.hidePassword : AppShellStrings.showPassword
         )
       }
-      .padding(.horizontal, MeetPRSpacing.point14)
+      .padding(.horizontal, isLogin ? MeetPRSpacing.space4 : MeetPRSpacing.point14)
       .padding(.vertical, MeetPRSpacing.space3)
+      .frame(minHeight: isLogin ? 96 : nil)
       // 4a's password card draws `0 2px 10px rgba(17,24,39,.04)` — lighter and
       // tighter than `meetPRCardSurface(.card)`'s `0 4px 18px @6%`, so the
       // geometry is spelled out here. `cardShadow` is that same ink at 6% (and
