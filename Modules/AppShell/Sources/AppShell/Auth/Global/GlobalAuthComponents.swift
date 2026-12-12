@@ -149,18 +149,24 @@ extension View {
 
 @available(iOS 17.0, macOS 14.0, *)
 struct GlobalAuthButton: View {
+  @Environment(\.colorScheme) private var colorScheme
   let title: String
   let isLoading: Bool
   let isDisabled: Bool
   var isLogin = false
   let action: () -> Void
 
+  private var ink: Color {
+    guard isLogin else { return Color.MeetPR.inkOnGold }
+    return colorScheme == .dark ? Color.MeetPR.bgBase : Color.MeetPR.textPrimary
+  }
+
   var body: some View {
     Button(action: action) {
       HStack(spacing: MeetPRSpacing.space2) {
         if isLoading {
           ProgressView()
-            .tint(Color.MeetPR.inkOnGold)
+            .tint(ink)
         } else {
           Text(title)
             .font(.MeetPR.body(size: MeetPRFontMetrics.size16, weight: .bold))
@@ -171,7 +177,7 @@ struct GlobalAuthButton: View {
           }
         }
       }
-      .foregroundStyle(isDisabled ? Color.MeetPR.textDisabled : Color.MeetPR.inkOnGold)
+      .foregroundStyle(isDisabled && !isLogin ? Color.MeetPR.textDisabled : ink)
       .frame(maxWidth: .infinity)
       .frame(minHeight: isLogin ? MeetPRSpacing.point52 : 54)
       .background(isDisabled && !isLogin ? Color.MeetPR.surfaceRaised : Color.MeetPR.gold500)
