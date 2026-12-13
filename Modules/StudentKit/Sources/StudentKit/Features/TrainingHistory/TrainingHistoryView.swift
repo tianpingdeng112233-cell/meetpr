@@ -56,7 +56,9 @@ public struct TrainingHistoryView: View {
     let services = videoUploads ?? .demo()
     self._uploads = State(initialValue: VideoAttachmentViewModel(manager: services.manager))
     self._replay = State(
-      initialValue: CompletedVideoReplayModel(services: services, feedback: feedbackViewModel))
+      initialValue: CompletedVideoReplayModel(
+        services: services, feedback: invitation == nil ? feedbackViewModel : nil,
+        allowsRetry: invitation == nil))
     self._model = State(
       initialValue: ProgressDataModel(
         studentID: studentID, plans: plans, logs: logs, e1rm: e1rm,
@@ -110,6 +112,7 @@ public struct TrainingHistoryView: View {
 
       .refreshable { await reload() }
     }
+    .preference(key: CalendarTabBarHiddenKey.self, value: path.contains(.history) ? [.growth] : [])
     .onChange(of: meets?.returnToGrowthHome, initial: true) { _, requested in
       if requested == true {
         path = []

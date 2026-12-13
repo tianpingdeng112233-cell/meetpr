@@ -31,7 +31,8 @@ final class ProgressDataModel {
     self.e1rm = e1rm
     self.studentID = studentID
     self.onboarding = onboarding
-    history = TrainingHistoryViewModel(plans: plans, logs: logs, personalHistoryOnly: isUnbound)
+    history = TrainingHistoryViewModel(
+      plans: plans, logs: logs, personalHistoryOnly: isUnbound, e1rm: e1rm)
     growth = GrowthCurveViewModel(
       plans: plans, e1rm: e1rm, onboarding: onboarding, logs: isUnbound ? nil : logs)
     self.feedback =

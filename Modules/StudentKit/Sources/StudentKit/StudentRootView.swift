@@ -39,6 +39,7 @@ public struct StudentRootView: View {
   @State private var notifications: StudentNotificationsCoordinator?
   @State private var exerciseNavigation = ExerciseNoteNavigation()
   @State private var reportHidesTabBar = false
+  @State private var calendarTabs = Set<StudentTab>()
   @State private var selectedTab = StudentTabShellPresentation.defaultTab
   @State private var trainingPlanRefreshTrigger = StudentTrainingPlanRefreshTrigger()
   @State private var trainingJumpToken = 0
@@ -335,9 +336,10 @@ extension StudentRootView {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .buttonStyle(PressScaleButtonStyle())
+    .onPreferenceChange(CalendarTabBarHiddenKey.self) { calendarTabs = $0 }
     .onPreferenceChange(ReportTabBarHiddenKey.self) { reportHidesTabBar = $0 }
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      if !(selectedTab == .coach && reportHidesTabBar)
+      if !calendarTabs.contains(selectedTab) && !(selectedTab == .coach && reportHidesTabBar)
         && (selectedTab != .profile || !profileNavigationActive)
       {
         MeetPRTabBar(
