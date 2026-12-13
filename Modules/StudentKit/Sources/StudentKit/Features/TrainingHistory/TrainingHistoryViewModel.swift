@@ -27,6 +27,18 @@ public final class TrainingHistoryViewModel {
   private(set) var catalog: [Exercise] = []
   public private(set) var state: State = .idle
 
+  private(set) var calendarData: StudentCalendarData?
+  private let e1rm: (any E1RMRepository)?
+
+  func estimates(studentID: UUID) async throws -> [E1RMHistoryPoint] {
+    guard let e1rm else { return [] }
+    var result = [E1RMHistoryPoint]()
+    for family in LiftFamily.allCases {
+      result += try await e1rm.fetchHistory(studentId: studentID, family: family)
+    }
+    return result
+  }
+
   let personalHistoryOnly: Bool
   private let plans: any StudentPlanRepository
   private let logs: any StudentTrainingLogRepository
@@ -36,52 +48,47 @@ public final class TrainingHistoryViewModel {
     plans: any StudentPlanRepository,
     logs: any StudentTrainingLogRepository,
     personalHistoryOnly: Bool = false,
+    e1rm: (any E1RMRepository)? = nil,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.personalHistoryOnly = personalHistoryOnly
+    self.e1rm = e1rm
     self.plans = plans
     self.logs = logs
     self.now = now
   }
 
   public func load(studentID: UUID) async {
+    await load(studentID: studentID, includeCalendar: false)
+  }
+
+  func load(studentID: UUID, includeCalendar: Bool) async {
     let isInitialLoad = state == .idle
     if isInitialLoad { state = .loading }
     do {
       let plan = personalHistoryOnly ? nil : try await plans.fetchCurrentPlan(studentID: studentID)
-      let days = personalHistoryOnly ? [] : try await plans.fetchCycleDays(studentID: studentID)
+      let days: [StudentPlanDay]
+      if let plan {
+        days = StudentPlanSequence.orderedDays(in: plan)
+      } else {
+        days = personalHistoryOnly ? [] : try await plans.fetchCycleDays(studentID: studentID)
+      }
       let weeks = Self.groupByWeek(days, startDate: plan?.startDate)
       let timestamp = now()
-      // Quick-log anchors the selected date at local noon, including records
-      // saved before noon. Include that anchor without admitting tomorrow.
-      let todayNoon =
-        WorkoutDatePolicy.deviceCalendar.date(
-          bySettingHour: 12, minute: 0, second: 0, of: timestamp
-        ) ?? timestamp
-      let fetchedLogs: [StudentSetLog]
-      if let repository = logs as? any StudentAddedLogRepository {
-        let all = try await repository.fetchAllLogs(
-          studentID: studentID,
-          in: Self.allHistoryStart...max(timestamp, todayNoon))
-        fetchedLogs = all.planned
-        if let reader = plans as? any ExerciseCatalogReading {
-          do {
-            catalog = try await reader.fetchExerciseCatalog()
-          } catch {
-            if error.isTaskCancellation { throw error }
-            catalog = days.flatMap(\.exercises).map(\.exercise)
-          }
-        } else {
-          catalog = days.flatMap(\.exercises).map(\.exercise)
-        }
-        addedLogs = all.added
-      } else {
-        fetchedLogs = try await logs.fetchLogs(
-          studentID: studentID,
-          in: Self.allHistoryStart...max(timestamp, todayNoon))
+      let fetchedLogs = try await fetchHistory(studentID: studentID, days: days, at: timestamp)
+      if includeCalendar || calendarData != nil {
+        let cycles = try await additionalCycles(for: plan, studentID: studentID)
+        calendarData = await StudentCalendarData.project(
+          days: days, logs: fetchedLogs, added: addedLogs, catalog: catalog, now: timestamp,
+          additionalCycles: cycles)
       }
       state = .loaded(weeks: weeks, logs: fetchedLogs)
     } catch {
+      if includeCalendar, calendarData == nil, case .loaded(let weeks, let records) = state {
+        calendarData = await StudentCalendarData.project(
+          days: weeks.flatMap(\.days), logs: records, added: addedLogs, catalog: catalog, now: now()
+        )
+      }
       if error.isTaskCancellation {
         if isInitialLoad { state = .idle }
         return
@@ -89,6 +96,61 @@ public final class TrainingHistoryViewModel {
       if case .loaded = state { return }
       state = .error(error.localizedDescription)
     }
+  }
+
+  private func fetchHistory(studentID: UUID, days: [StudentPlanDay], at timestamp: Date)
+    async throws -> [StudentSetLog]
+  {
+    // Quick-log anchors the selected date at local noon, including records
+    // saved before noon. Include that anchor without admitting tomorrow.
+    let todayNoon =
+      WorkoutDatePolicy.deviceCalendar.date(
+        bySettingHour: 12, minute: 0, second: 0, of: timestamp
+      ) ?? timestamp
+    let fetchedLogs: [StudentSetLog]
+    if let repository = logs as? any StudentAddedLogRepository {
+      let all = try await repository.fetchAllLogs(
+        studentID: studentID,
+        in: Self.allHistoryStart...max(timestamp, todayNoon))
+      fetchedLogs = all.planned
+      if let reader = plans as? any ExerciseCatalogReading {
+        do {
+          catalog = try await reader.fetchExerciseCatalog()
+        } catch {
+          if error.isTaskCancellation { throw error }
+          catalog = days.flatMap(\.exercises).map(\.exercise)
+        }
+      } else {
+        catalog = days.flatMap(\.exercises).map(\.exercise)
+      }
+      addedLogs = all.added
+    } else {
+      fetchedLogs = try await logs.fetchLogs(
+        studentID: studentID,
+        in: Self.allHistoryStart...max(timestamp, todayNoon))
+    }
+    return fetchedLogs
+  }
+
+  // A missing snapshot must not hide the student's other recorded sessions.
+  private func additionalCycles(for plan: StudentPlanView?, studentID: UUID) async throws
+    -> [[StudentPlanDay]]
+  {
+    guard !personalHistoryOnly, let plan else { return [] }
+    var visited: Set<UUID> = [plan.cycleID]
+    var cycles: [[StudentPlanDay]] = []
+    for entry in plan.handoff?.plans ?? [] where visited.insert(entry.id).inserted {
+      do {
+        if let snapshot = try await plans.fetchPlan(id: entry.id, studentID: studentID),
+          snapshot.cycleID == entry.id
+        {
+          cycles.append(snapshot.days)
+        }
+      } catch {
+        if error.isTaskCancellation { throw error }
+      }
+    }
+    return cycles
   }
 
   /// Groups cycle days into plan weeks by date offset from the plan start.

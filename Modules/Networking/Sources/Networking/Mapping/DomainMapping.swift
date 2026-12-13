@@ -118,17 +118,15 @@ extension PlanSetDTO {
 
 extension SetLogDTO {
   public func toDomain(calendar: Calendar = .current) -> StudentSetLog {
-    StudentSetLog(
+    let timestamp = StudentSetLog.resolvedLoggedAt(
+      serverLoggedAt: loggedAt, loggedDate: loggedDate, calendar: calendar)
+    return StudentSetLog(
       id: id,
       studentID: studentID,
       planExerciseID: planExerciseID,
       exerciseID: exerciseID,
       setIndex: setIndex,
-      loggedAt: StudentSetLog.resolvedLoggedAt(
-        serverLoggedAt: loggedAt,
-        loggedDate: loggedDate,
-        calendar: calendar
-      ),
+      loggedAt: timestamp,
       loggedDate: loggedDate,
       weightKg: weightKg,
       reps: reps,
@@ -137,7 +135,8 @@ extension SetLogDTO {
       completed: completed,
       failed: failed,
       isWarmup: isWarmup,
-      filledBy: filledBy, assumed: assumed
+      filledBy: filledBy, assumed: assumed,
+      isSyntheticLoggedAt: timestamp != loggedAt
     )
   }
 }

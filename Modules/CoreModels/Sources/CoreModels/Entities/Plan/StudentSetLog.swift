@@ -9,6 +9,8 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
   public let studentID: UUID
   public let planExerciseID: UUID
   public let exerciseID: UUID?
+  /// True only for a local noon substituted for a backfilled server write time.
+  public let isSyntheticLoggedAt: Bool
   public let setIndex: Int
   public let loggedAt: Date
   public let loggedDate: String?
@@ -40,7 +42,8 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     failed: Bool = false,
     isWarmup: Bool = false,
     filledBy: String? = nil,
-    assumed: Bool = false
+    assumed: Bool = false,
+    isSyntheticLoggedAt: Bool = false
   ) {
     self.id = id
     self.studentID = studentID
@@ -59,6 +62,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     self.isWarmup = isWarmup
     self.filledBy = filledBy
     self.assumed = assumed
+    self.isSyntheticLoggedAt = isSyntheticLoggedAt
   }
 
   public init(from decoder: Decoder) throws {
@@ -80,6 +84,8 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     isWarmup = try container.decodeIfPresent(Bool.self, forKey: .isWarmup) ?? false
     filledBy = try container.decodeIfPresent(String.self, forKey: .filledBy)
     assumed = try container.decodeIfPresent(Bool.self, forKey: .assumed) ?? false
+    isSyntheticLoggedAt =
+      try container.decodeIfPresent(Bool.self, forKey: .isSyntheticLoggedAt) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -105,6 +111,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     try container.encode(isWarmup, forKey: .isWarmup)
     try container.encodeIfPresent(filledBy, forKey: .filledBy)
     try container.encode(assumed, forKey: .assumed)
+    if isSyntheticLoggedAt { try container.encode(true, forKey: .isSyntheticLoggedAt) }
   }
 
   /// Gym-day cutoff shared with the backend `trainingDay` (04:00 local):
@@ -172,6 +179,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     case studentID = "studentId"
     case planExerciseID = "planExerciseId"
     case exerciseID = "exerciseId"
+    case isSyntheticLoggedAt
     case setIndex
     case loggedAt
     case loggedDate

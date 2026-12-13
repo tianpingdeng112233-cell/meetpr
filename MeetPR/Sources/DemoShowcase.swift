@@ -30,7 +30,10 @@
       let training = DemoShowcaseTraining(today: self.today)
       plan = training.plan
       logs = training.logs
-      points = Self.estimates(training: training, today: self.today)
+      points =
+        DemoShowcaseTraining.calendarExample
+        ? DemoShowcaseTraining.sampleEstimates(today: self.today)
+        : Self.estimates(training: training, today: self.today)
     }
 
     static func id(_ number: Int) -> UUID {
