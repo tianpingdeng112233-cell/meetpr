@@ -30,3 +30,12 @@ XcodeBuildMCP 指定 iPhone 17e（iOS 27.2），MeetPR-DemoStudent，仅合成�
 - iPhone 17e 的 DemoStudent 测试宿主仅使用内存仓库。原配置依赖包未开 @testable，单次 test_sim 传 ENABLE_TESTABILITY=YES、SWIFT_OPTIMIZATION_LEVEL=-Onone、SWIFT_COMPILATION_MODE=incremental、-parallel-testing-enabled NO、-only-testing:MeetPRTests/AnalyticsNoticeHostTests。未改发版配置。3/3 通过。XCTest 附件来自 test_sim_2026-12-14T08-30-48-721Z_pid49643_56d4c84a.xcresult。
 - [同意提示](evidence/127-ios/AnalyticsNotice.png) 可见暂不同意、同意和原政策链接。宿主单独加载真实弹层，没有切换真实账户或开启 Demo 分析。[补记三组](evidence/127-ios/QuickLog.png) 使用原 QuickLogSheet 和 TodayWorkoutViewModel.quickLog，核对三条真实内存记录。当前版本全天训练列表不挂旧补记按钮，未擅自恢复入口，未声称由训练首屏点入。
 - 对照 [自动附片](evidence/127-ios/Attached.png) 与 [失败重传提示](evidence/127-ios/Retry.png)，两种状态下均没有去掉视频的控件。宿主真实选组后、未点发送时出站队列为空。与 ChatUI 的 failedAttachmentMustRecoverBeforeRetrySendsSameIntent 联合验证失败不会仅发送数据，重试仍用同一个意图。
+
+## 发版线更新至 7fa1ccb1
+
+- 初次提交 eee9bced 后 #558 进入 release/1.0。与其合并时保留两个地区的政策和服务条款链接、CN 正文、聊天与训练视频去定位。旧版 2026-12-12 的许可保留原值，只有本卡明确同意 2.3 才采集。拒绝记录只避免同版重复提示。旧键、历史布尔许可和演示模式均不能开启采集。#559 仍为其他独立候选，若合并，需复核授权时机和账号隔离，不能重复提示。
+- 合并时旧判断接口无法表达拒绝和新许可，扩展 558 的版本测试先遇到缺少注入 defaults 及记录选择的错误。把决定写入和启动判断接入同一隔离存储后，AppShell 159 项两次通过。日志 558-red.log、558-green.log、558-release-shell.log。没有修改发版编译设置。
+- iPhone 17e 上按相同宿主参数重验 3/3。更新[同意截图](evidence/127-ios/AnalyticsNotice.png)，两链接、同意和暂不同意均可见，正文未截断。源附件 test_sim_2026-12-14T08-45-58-409Z_pid99402_2733041d.xcresult。双地区正文与链接见组件测试，英文和繁体披露仍按发版清单复核。
+- 去定位、视频上传等聚焦 12 项通过。未改变 #558 无法解析视频元数据时的既有处理，测试覆盖 MOV、MP4 样例，不承诺任意文件均可识别。独立 Standards 和 Spec 复审通过。
+- [旧提交 CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49245257576) 与本地编译并行时，前台中断和元数据取消两个自动重试测试在等待 uploaded 时超时。保留原测试和等待条件，合并后原样并行聚焦 3 轮各 2 项通过，约 1.02 秒。最终 CI 依最新提交判定。
+- StudentKit 合并后串行 1547 项通过，含原有 3 项已知问题。合计五模块 2033 项。见 558-final-student.log。

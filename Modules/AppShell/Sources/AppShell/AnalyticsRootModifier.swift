@@ -18,8 +18,9 @@ struct AnalyticsRootModifier: ViewModifier {
   init(session: Session, mode: AnalyticsMode) {
     self.session = session
     self.mode = mode
-    _showingNotice = State(initialValue: Self.shouldShowNotice(mode: mode))
-    _noticeDismissed = State(initialValue: !Self.shouldShowNotice(mode: mode))
+    let needsNotice = Self.shouldShowNotice(mode: mode)
+    _showingNotice = State(initialValue: needsNotice)
+    _noticeDismissed = State(initialValue: !needsNotice)
   }
 
   func body(content: Content) -> some View {
@@ -71,8 +72,7 @@ struct AnalyticsRootModifier: ViewModifier {
   }
 
   private func decide(_ accepted: Bool) {
-    let choice = accepted ? Self.noticeVersion : Self.declinedVersion
-    UserDefaults.standard.set(choice, forKey: Self.noticeKey)
+    Self.recordDecision(accepted)
     if accepted { activate() } else { Analytics.shared.stopCollection() }
     showingNotice = false
   }
@@ -123,9 +123,13 @@ struct AnalyticsRootModifier: ViewModifier {
       stillConsented: { Self.consented })
   }
 
-  private static func shouldShowNotice(mode: AnalyticsMode) -> Bool {
+  static func recordDecision(_ accepted: Bool, defaults: UserDefaults = .standard) {
+    defaults.set(accepted ? noticeVersion : declinedVersion, forKey: noticeKey)
+  }
+
+  static func shouldShowNotice(mode: AnalyticsMode, defaults: UserDefaults = .standard) -> Bool {
     guard case .live = mode else { return false }
-    return needsDecision(UserDefaults.standard.string(forKey: noticeKey))
+    return needsDecision(defaults.string(forKey: noticeKey))
   }
 }
 
