@@ -1,5 +1,6 @@
 import CoreModels
 import Foundation
+import Networking
 import RepositoryContracts
 import Testing
 
@@ -85,8 +86,8 @@ private actor DelayedReplyBindRepository: BindRepository {
   }
   func myBindRequest() async throws -> BindRequest? { try await inner.myBindRequest() }
   func cancelBindRequest(id: UUID) async throws { try await inner.cancelBindRequest(id: id) }
-  func unbind() async throws {
-    try await inner.unbind()
+  func unbind(expectedBindingID: UUID) async throws {
+    try await inner.unbind(expectedBindingID: expectedBindingID)
     serverEnded = true
     await withCheckedContinuation { reply = $0 }
   }
@@ -118,4 +119,42 @@ private actor DelayedReplyBindRepository: BindRepository {
   await bind.deliverReply()
   try await unbinding.value
   #expect(gate.state == .needsCode(prefillDisplayName: nil, notice: nil))
+}
+
+@MainActor
+@Test func staleConfirmationRefreshesWithoutEndingTheNewBinding() async throws {
+  let suite = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let original = BindFixtures.request(status: .accepted)
+  let replacement = BindFixtures.request(status: .accepted, id: UUID())
+  let bind = InMemoryBindRepository(studentId: original.studentId, seed: original)
+  let gate = BindGateViewModel(
+    studentId: original.studentId, bind: bind,
+    stash: UserDefaultsPendingBindCodeStore(suiteName: suite),
+    isOnboardingComplete: { true }, firstRunDefaults: defaults)
+  await gate.load()
+  await bind.setLatest(replacement)
+  await #expect(throws: (any Error).self) { try await gate.unbind(requestID: original.id) }
+  #expect(try await bind.myBindRequest() == replacement)
+  #expect(gate.state == .bound(replacement))
+}
+
+private struct UnbindSession: SessionStateReader {
+  func accessToken() async throws -> String { "test-token" }
+  func currentUser() async throws -> User { throw SessionStateReaderError.missingCurrentUser }
+}
+
+@Test func guardedUnbindSendsTheConfirmedIDAndSurfacesAConflict() async throws {
+  let target = UUID()
+  let api = APIClient(transport: { request in
+    #expect(request.url?.path.hasSuffix("/student/unbind") == true)
+    let body = try JSONDecoder().decode([String: UUID].self, from: #require(request.httpBody))
+    #expect(body == ["expected_binding_id": target])
+    return APIResponse(data: Data(#"{"error":"BINDING_CHANGED"}"#.utf8), statusCode: 409)
+  })
+  let repository = BackendBindRepository(api: api, session: UnbindSession())
+  await #expect(throws: BindingChangedError.self) {
+    try await repository.unbind(expectedBindingID: target)
+  }
 }

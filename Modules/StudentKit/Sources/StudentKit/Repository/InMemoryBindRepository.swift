@@ -87,8 +87,10 @@ public actor InMemoryBindRepository: BindRepository {
     )
   }
 
-  public func unbind() async throws {
-    guard let current = latest, current.status == .accepted else { throw BindRequestError.notFound }
+  public func unbind(expectedBindingID: UUID) async throws {
+    guard let current = latest, current.status == .accepted, current.id == expectedBindingID,
+      current.endedAt == nil
+    else { throw BindingChangedError() }
     latest = BindRequest(
       id: current.id, studentId: current.studentId, coachId: current.coachId,
       coachDisplayName: current.coachDisplayName, inviteCodeId: current.inviteCodeId,

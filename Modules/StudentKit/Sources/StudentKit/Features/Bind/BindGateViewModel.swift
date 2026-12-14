@@ -116,7 +116,13 @@ extension BindGateViewModel {
     isUnbinding = true
     unbindingRequestID = requestID
     defer { (isUnbinding, unbindingRequestID) = (false, nil) }
-    try await bind.unbind()
+    do {
+      try await bind.unbind(expectedBindingID: requestID)
+    } catch let conflict as BindingChangedError {
+      unbindingRequestID = nil
+      await refresh()
+      throw conflict
+    }
     defaults.set(request.id.uuidString, forKey: selfUnboundKey)
     guard case .bound(let current) = state, current.id == requestID else { return }
     fetchGeneration &+= 1

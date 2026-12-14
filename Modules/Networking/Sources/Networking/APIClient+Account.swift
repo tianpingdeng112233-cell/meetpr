@@ -27,8 +27,9 @@ extension APIClient {
 }
 
 extension APIClient {
-  public func unbindStudent(accessToken: String) async throws {
-    struct EmptyBody: Encodable {}
-    try await postNoContent(path: "/student/unbind", body: EmptyBody(), accessToken: accessToken)
+  public func unbindStudent(expectedBindingID: UUID, accessToken: String) async throws {
+    try await postNoContent(
+      path: "/student/unbind", body: ["expected_binding_id": expectedBindingID],
+      accessToken: accessToken)
   }
 }

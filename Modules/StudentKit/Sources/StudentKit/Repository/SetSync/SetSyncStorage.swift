@@ -36,3 +36,30 @@ import Foundation
     values["\(account)-\(name)"] = data
   }
 }
+
+/// Keep the original atomic JSON array on disk, but only encode changed rows.
+/// Cache entries include the full value so failed writes and later retries are safe.
+struct SetQueueEncoder {
+  private var fragments: [UUID: (record: PendingSetRecord, data: Data)] = [:]
+
+  mutating func encode(_ records: [PendingSetRecord]) throws -> Data {
+    let encoder = JSONEncoder()
+    var data = Data("[".utf8)
+    var retained: [UUID: (PendingSetRecord, Data)] = [:]
+    retained.reserveCapacity(records.count)
+    for record in records {
+      let fragment: Data
+      if let cached = fragments[record.id], cached.record == record {
+        fragment = cached.data
+      } else {
+        fragment = try encoder.encode(record)
+      }
+      if data.count > 1 { data.append(0x2C) }
+      data.append(fragment)
+      retained[record.id] = (record, fragment)
+    }
+    data.append(0x5D)
+    fragments = retained
+    return data
+  }
+}

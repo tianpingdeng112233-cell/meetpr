@@ -67,6 +67,9 @@
             videoID: detail?.id, video: detail, text: Self.comments[index], postedAt: posted,
             readAt: posted))
       }
+      if DemoShowcaseTraining.calendarExample {
+        videos = DemoShowcaseTraining.sampleVideos(scene.logs)
+      }
       self.videos = videos
       self.feedback = feedback
       self.markers = markers

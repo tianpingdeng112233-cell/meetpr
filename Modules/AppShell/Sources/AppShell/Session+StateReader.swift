@@ -15,6 +15,7 @@ extension Session: SessionStateReader {
     guard isCurrentSession(generation) else {
       throw SessionStateReaderError.missingAccessToken
     }
+    rememberAccessToken(accessToken)
     if Self.shouldRefresh(accessToken: accessToken) {
       return try await refreshAccessToken()
     }

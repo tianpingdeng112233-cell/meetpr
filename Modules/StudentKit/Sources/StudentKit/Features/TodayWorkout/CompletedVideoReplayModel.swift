@@ -12,13 +12,16 @@ final class CompletedVideoReplayModel {
   }
 
   private(set) var videos: [StudentVideo] = []
+  private(set) var videosLoaded = false
   private var attachments: [UUID: VideoAttachment] = [:]
   var selected: Request?
   let feedback: FeedbackInboxViewModel?
   private let services: VideoUploadServices
+  let allowsRetry: Bool
   @ObservationIgnored nonisolated(unsafe) private var observer: Task<Void, Never>?
 
-  init(services: VideoUploadServices, feedback: FeedbackInboxViewModel?) {
+  init(services: VideoUploadServices, feedback: FeedbackInboxViewModel?, allowsRetry: Bool = true) {
+    self.allowsRetry = allowsRetry
     self.services = services
     self.feedback = feedback
   }
@@ -44,12 +47,21 @@ final class CompletedVideoReplayModel {
       let remote = try? await repository.fetchVideos(studentID: studentID)
     {
       videos = remote
+      videosLoaded = true
+    } else if !Task.isCancelled {
+      videosLoaded = false
     }
     await feedback?.load(studentID: studentID)
   }
 
+  func historyVideo(setLogID: UUID?) -> CompletedSetVideo? {
+    // Unbound students may replay delivered clips, but cannot retry a failed replacement.
+    let candidates = allowsRetry ? local : local.filter { $0.status == .uploaded }
+    return CompletedSetVideo.resolve(setLogID: setLogID, videos: videos, local: candidates)
+  }
+
   func uploadState(setLogID: UUID?) -> VideoAttachment? {
-    guard let setLogID else { return nil }
+    guard allowsRetry, let setLogID else { return nil }
     let latest = local.filter { $0.setLogID == setLogID }.max { $0.recordedAt < $1.recordedAt }
     guard let latest, VideoDeliveryPresentation.hasFailure(latest) else { return nil }
     return latest
