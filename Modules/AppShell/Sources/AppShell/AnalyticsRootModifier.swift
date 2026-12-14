@@ -12,23 +12,30 @@ struct AnalyticsRootModifier: ViewModifier {
 
   @Environment(\.scenePhase) private var scenePhase
   @State private var didConfigure = false
-  @State private var showingNotice: Bool
-  @State private var noticeDismissed: Bool
+  @Environment(\.isLaunchSplashVisible) private var splashVisible
+  @State private var showingNotice = false
+  @State private var noticeDismissed = true
 
-  init(session: Session, mode: AnalyticsMode) {
-    self.session = session
-    self.mode = mode
-    let needsNotice = Self.shouldShowNotice(mode: mode)
-    _showingNotice = State(initialValue: needsNotice)
-    _noticeDismissed = State(initialValue: !needsNotice)
+  private var needsNotice: Bool {
+    guard session.hasBootstrapped else { return false }
+    return session.privacyConsent.shouldPrompt(
+      authenticated: RootView.isAuthenticated(session.state), demo: mode == .disabled)
+  }
+
+  func shouldShowSheet(splashVisible: Bool) -> Bool {
+    needsNotice && !splashVisible
   }
 
   func body(content: Content) -> some View {
     content
       .environment(
         \.isStudentPresentationBlocked,
-        showingNotice || !noticeDismissed || FrictionFeedbackController.shared.pendingPrompt != nil
+        needsNotice || !noticeDismissed || FrictionFeedbackController.shared.pendingPrompt != nil
       )
+      .onChange(of: shouldShowSheet(splashVisible: splashVisible), initial: true) { _, present in
+        if present { noticeDismissed = false }
+        showingNotice = present
+      }
       .sheet(isPresented: $showingNotice, onDismiss: noticeDidDismiss) {
         AnalyticsPrivacyNotice(
           onConfirm: { decide(true) },
@@ -36,30 +43,15 @@ struct AnalyticsRootModifier: ViewModifier {
         )
         .interactiveDismissDisabled()
       }
-      .task {
-        guard !didConfigure else { return }
-        didConfigure = true
-        guard case .live = mode else { return }
-        let coldOpen = AnalyticsColdOpen(consented: !showingNotice && Self.consented)
-        session.analyticsIdentityChanged = { [weak session] in
-          guard let session else { return }
-          Self.configureAnalytics(session)
-          if coldOpen.claim(ready: Analytics.shared.canCollect) {
-            Analytics.shared.track(.appOpen, props: ["cold": .bool(true)])
-          }
-        }
-        if session.hasBootstrapped || session.state != .anonymous {
-          session.analyticsIdentityChanged?()
-        }
-      }
+      .task { observeIdentity() }
       .onChange(of: scenePhase) { _, phase in
         switch phase {
         case .background:
           Analytics.shared.didEnterBackground()
         case .active:
-          if !Self.consented {
+          if !session.privacyConsent.accepted {
             Analytics.shared.stopCollection()
-            showingNotice = Self.shouldShowNotice(mode: mode)
+            if shouldShowSheet(splashVisible: splashVisible) { showingNotice = true }
           } else {
             Analytics.shared.willEnterForeground()
           }
@@ -71,38 +63,43 @@ struct AnalyticsRootModifier: ViewModifier {
       }
   }
 
+  private func observeIdentity() {
+    guard !didConfigure else { return }
+    didConfigure = true
+    guard case .live = mode else { return }
+    let coldOpen = AnalyticsColdOpen(consented: session.privacyConsent.accepted)
+    session.analyticsIdentityChanged = { [weak session] in
+      guard let session else { return }
+      Self.configureAnalytics(session)
+      if coldOpen.claim(
+        ready: Analytics.shared.canCollect, restoredLogin: session.restoredLogin)
+      {
+        Analytics.shared.track(.appOpen, props: ["cold": .bool(true)])
+      }
+    }
+    if session.hasBootstrapped || session.state != .anonymous {
+      session.analyticsIdentityChanged?()
+    }
+  }
+
   private func decide(_ accepted: Bool) {
-    Self.recordDecision(accepted)
-    if accepted { activate() } else { Analytics.shared.stopCollection() }
+    Self.applyDecision(accepted, session: session)
     showingNotice = false
   }
 
   private func noticeDidDismiss() { noticeDismissed = true }
 
-  private func activate() {
-    guard case .live = mode else { return }
-    Self.configureAnalytics(session)
-  }
-
-  // Acknowledgement for the previous queue-before-consent implementation is insufficient.
-  private nonisolated static let noticeKey = "meetpr.analytics.notice.version"
-  private nonisolated static let noticeVersion = "2.3"
-  private nonisolated static let declinedVersion = "declined:" + noticeVersion
-  nonisolated static func needsDecision(_ version: String?) -> Bool {
-    version != noticeVersion && version != declinedVersion
-  }
-  nonisolated static func accepts(_ version: String?, live: Bool) -> Bool {
-    live && version == noticeVersion
-  }
-  nonisolated static var consented: Bool {
-    accepts(UserDefaults.standard.string(forKey: noticeKey), live: true)
+  static func applyDecision(_ accepted: Bool, session: Session) {
+    guard RootView.isAuthenticated(session.state) else { return }
+    if accepted { session.privacyConsent.confirm() } else { session.privacyConsent.decline() }
+    session.analyticsIdentityChanged?()
   }
 
   @MainActor private static func configureAnalytics(_ session: Session) {
     let analytics = Analytics.shared
     analytics.stopCollection()
     FrictionFeedbackController.shared.beginSession()
-    guard consented else { return }
+    guard session.privacyConsent.accepted else { return }
     let account: UUID?
     switch session.state {
     case .authenticating: return
@@ -111,7 +108,7 @@ struct AnalyticsRootModifier: ViewModifier {
     }
     let generation = session.currentSessionGeneration()
     let owner = AnalyticsLogin.owner(
-      user: account, environment: BuildConfig.backendBaseURL, policy: noticeVersion,
+      user: account, environment: BuildConfig.backendBaseURL, policy: PrivacyConsent.version,
       resume: session.restoredLogin)
     analytics.configure(
       baseURL: BuildConfig.backendBaseURL,
@@ -120,16 +117,7 @@ struct AnalyticsRootModifier: ViewModifier {
         await session?.analyticsAccessToken(generation: generation, userID: account)
       }, privacyNoticeConfirmed: true, owner: owner, account: account,
       requiresAccount: account != nil,
-      stillConsented: { Self.consented })
-  }
-
-  static func recordDecision(_ accepted: Bool, defaults: UserDefaults = .standard) {
-    defaults.set(accepted ? noticeVersion : declinedVersion, forKey: noticeKey)
-  }
-
-  static func shouldShowNotice(mode: AnalyticsMode, defaults: UserDefaults = .standard) -> Bool {
-    guard case .live = mode else { return false }
-    return needsDecision(defaults.string(forKey: noticeKey))
+      stillConsented: { PrivacyConsent().accepted })
   }
 }
 
@@ -155,7 +143,12 @@ enum AnalyticsLogin {
 final class AnalyticsColdOpen {
   private var pending: Bool
   init(consented: Bool) { pending = consented }
-  func claim(ready: Bool) -> Bool {
+  func claim(ready: Bool, restoredLogin: Bool) -> Bool {
+    // Never carry an unresolved launch into a later interactive login.
+    guard restoredLogin else {
+      pending = false
+      return false
+    }
     guard ready, pending else { return false }
     pending = false
     return true

@@ -46,3 +46,9 @@ XcodeBuildMCP 指定 iPhone 17e（iOS 27.2），MeetPR-DemoStudent，仅合成�
 - 本地抽取原 getter，用单独进程占住主执行器至多 400ms。同时读 macOS 的常量，修改前等待约 398ms，修改后不足 1 微秒。原 2 例本地并行修改前超时，修改后每轮都通过。独立 Standards 与 Spec 复核通过。
 - 多项目同时编译时，另有涉及主线程回调的上传测试超时。先后两批 19 和 22 个相关测试按原并行参数聚焦均通过。没有改变背景回调线程。整套 StudentKit 串行 1547 项通过。待负载降低后按 CI 原命令 swift test --package-path Modules/StudentKit --parallel --enable-code-coverage 完整 1547 项通过（8.276s，含 3 个既有已知问题），上述两例分别 1.546s 和 1.634s。见 /tmp/mpr126-ios/ci-local-fix-clean.log。并行负载仍可能影响同机测试。
 - release/1.0 的 789a0e95 已含 #562，对照确认 PrivacyInfo.xcprivacy 增补 UserID 的分析用途。未改动该清单。
+
+## 发版线合入 #559、#562 并切出 1.0 (50) 后
+
+- 本轮同步至 release/1.0 已有的 b75c7ccd，替代上文对 #559 的预判。这里的代码不在 beta/1.0-50 标签中。本任务没有改动工程版本、隐私清单、签名或标签，未切包。保留 #559 登录、注册及 Apple、Google 登录前必勾，匿名和演示不弹。旧会话仅在启动恢复且开屏结束后显示更新提示。使用 #559 的版本键，旧 2026-12-12 和布尔许可不打开分析。登录成功并保存凭证后才写 2026-12-14，通过会话回调启用，不沿用 124 同意前排队的旧规则。恢复时暂不同意仍可训练，同版不重复提示。
+- 集成先复现旧 PrivacyConsent.confirmPrivacyNotice 接口失效。改由已完成登录的状态变化回调统一绑定，测试直接核对凭证完成后首次发布会话时的同意版本。首次合并 166 项通过，再加未决冷启不能跟随下次主动登录的失败用例，改为只认启动时已有同意、原登录代次的启动，重测 AppShell 167 项通过。见 /tmp/mpr126-ios/559-{red,green,switch-red,switch-green}.log。五模块合计 2041 项，含 3 项既有已知问题。
+- iPhone 17e 上 DemoStudent 合成宿主 3/3，更新[隐私政策已更新](evidence/127-ios/AnalyticsNotice.png)截图，服务条款、隐私政策、暂不同意和同意均完整。test_sim_2026-12-14T09-33-46-551Z_pid99402_2f7a1cac.xcresult。账号恢复及未登录不弹由组件和会话测试验证，不用真实账号或线上服务。Standards 与 Spec 独立静态复核通过。即将发版时仍须核对披露、真机升级及视频弱网。

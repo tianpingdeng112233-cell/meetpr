@@ -83,27 +83,52 @@ func analyticsPrivacyBodyScrollsWithoutTruncationAndKeepsActionsOutside(track: M
 }
 
 @MainActor
-@Test func analyticsPrivacyConsentFollowsTheAcceptedVersion() throws {
+@Test(arguments: [false, true], [false, true])
+func analyticsPrivacyConsentFollowsTheAcceptedVersion(restoring: Bool, legacy: Bool) async throws {
   let suite = UUID().uuidString
   let defaults = try #require(UserDefaults(suiteName: suite))
   defer { defaults.removePersistentDomain(forName: suite) }
   let versionKey = "meetpr.analytics.privacy_notice_accepted_version"
-  #expect(AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults))
-  #expect(!AnalyticsRootModifier.shouldShowNotice(mode: .disabled, defaults: defaults))
-  defaults.set(true, forKey: "meetpr.analytics.privacy_notice_confirmed")
-  #expect(AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults))
-  defaults.set("2026-11-01", forKey: versionKey)
-  #expect(AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults))
+  if legacy { defaults.set(true, forKey: "meetpr.analytics.privacy_notice_confirmed") }
+  let user = AuthTestSupport.user(role: .coachedStudent)
+  let tokens =
+    restoring
+    ? InMemoryTokenStore(access: "access", refresh: "refresh", user: user)
+    : InMemoryTokenStore()
+  let session = Session(auth: GlobalAuthRepositorySpy(user: user), tokenStore: tokens)
+  var gateOpenCount = 0
+  session.privacyConsent = PrivacyConsent(defaults: defaults)
+  session.analyticsIdentityChanged = { [weak session] in
+    if session?.privacyConsent.accepted == true { gateOpenCount += 1 }
+  }
+  let live = AnalyticsRootModifier(session: session, mode: .live)
+  let demo = AnalyticsRootModifier(session: session, mode: .disabled)
+  #expect(!live.shouldShowSheet(splashVisible: false))
+  await session.bootstrap()
+  #expect(session.state == (restoring ? .authenticated(user) : .anonymous))
+  #expect(!live.shouldShowSheet(splashVisible: true))
+  #expect(live.shouldShowSheet(splashVisible: false) == restoring)
+  #expect(!demo.shouldShowSheet(splashVisible: false))
+  #expect(!session.privacyConsent.shouldPrompt(authenticated: true, demo: true))
+  #expect(!session.privacyConsent.accepted)
+  #expect(gateOpenCount == 0)
+  if !legacy {
+    defaults.set("2026-11-01", forKey: versionKey)
+    #expect(live.shouldShowSheet(splashVisible: false) == restoring)
+  }
+  guard restoring else { return }
   defaults.set("2026-12-12", forKey: versionKey)
-  #expect(AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults))
-  let decisionKey = "meetpr.analytics.notice.version"
-  AnalyticsRootModifier.recordDecision(false, defaults: defaults)
-  #expect(defaults.string(forKey: decisionKey) == "declined:2.3")
-  #expect(!AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults))
-  #expect(!AnalyticsRootModifier.accepts(defaults.string(forKey: decisionKey), live: true))
-  AnalyticsRootModifier.recordDecision(true, defaults: defaults)
-  #expect(defaults.string(forKey: decisionKey) == "2.3")
-  #expect(defaults.string(forKey: versionKey) == "2026-12-12")
-  #expect(!AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults))
-  #expect(!AnalyticsRootModifier.shouldShowNotice(mode: .disabled, defaults: defaults))
+  #expect(live.shouldShowSheet(splashVisible: false))
+  #expect(!session.privacyConsent.accepted)
+  AnalyticsRootModifier.applyDecision(false, session: session)
+  #expect(!session.privacyConsent.accepted)
+  #expect(gateOpenCount == 0)
+  #expect(!live.shouldShowSheet(splashVisible: false))
+  #expect(session.state == .authenticated(user))
+  AnalyticsRootModifier.applyDecision(true, session: session)
+  #expect(defaults.string(forKey: versionKey) == "2026-12-14")
+  #expect(gateOpenCount == 1)
+  #expect(!session.privacyConsent.shouldPrompt(authenticated: true, demo: true))
+  #expect(!live.shouldShowSheet(splashVisible: false))
+  #expect(!demo.shouldShowSheet(splashVisible: false))
 }

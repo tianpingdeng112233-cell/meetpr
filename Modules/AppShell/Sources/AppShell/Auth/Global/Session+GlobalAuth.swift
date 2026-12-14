@@ -129,7 +129,7 @@ extension Session {
     guard isCurrentSession(generation) else { throw CancellationError() }
     do {
       let result = try await operation()
-      return try await establishSession(result, generation: generation)
+      return try await establishSession(result, generation: generation, confirmsPrivacy: true)
     } catch {
       guard isCurrentSession(generation) else { throw error }
       await tokenStore.clear()

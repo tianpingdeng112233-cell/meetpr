@@ -33,6 +33,7 @@ struct GlobalEmailField: View {
   private let placeholder: String
   private let errorMessage: String?
   private let usesEmailTypography: Bool
+  private let isLogin: Bool
 
   @Binding private var text: String
   @FocusState private var isFocused: Bool
@@ -42,18 +43,20 @@ struct GlobalEmailField: View {
     text: Binding<String>,
     placeholder: String,
     errorMessage: String? = nil,
-    usesEmailTypography: Bool = false
+    usesEmailTypography: Bool = false,
+    isLogin: Bool = false
   ) {
     self.label = label
     _text = text
     self.placeholder = placeholder
     self.errorMessage = errorMessage
     self.usesEmailTypography = usesEmailTypography
+    self.isLogin = isLogin
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.point6) {
-      VStack(alignment: .leading, spacing: MeetPRSpacing.point5) {
+      VStack(alignment: .leading, spacing: isLogin ? 16 : MeetPRSpacing.point5) {
         Text(label)
           .font(
             usesEmailTypography
@@ -79,8 +82,9 @@ struct GlobalEmailField: View {
         #endif
         .accessibilityLabel(label)
       }
-      .padding(.horizontal, MeetPRSpacing.point14)
+      .padding(.horizontal, isLogin ? MeetPRSpacing.space4 : MeetPRSpacing.point14)
       .padding(.vertical, MeetPRSpacing.space3)
+      .frame(minHeight: isLogin ? 96 : nil)
       .background(Color.MeetPR.surfaceCard)
       .clipShape(.rect(cornerRadius: MeetPRRadius.point14))
       .shadow(
@@ -145,29 +149,59 @@ extension View {
 
 @available(iOS 17.0, macOS 14.0, *)
 struct GlobalAuthButton: View {
+  @Environment(\.colorScheme) private var colorScheme
   let title: String
   let isLoading: Bool
   let isDisabled: Bool
+  var isLogin = false
   let action: () -> Void
 
+  private struct LoginColors {
+    let background: Color
+    let ink: Color
+
+    static let light = Self(background: rgb(227, 181, 124), ink: rgb(74, 46, 12))
+    static let lightDisabled = Self(background: rgb(239, 217, 189), ink: rgb(160, 134, 103))
+    static let dark = Self(background: rgb(138, 90, 34), ink: rgb(255, 244, 230))
+    static let darkDisabled = Self(background: rgb(74, 48, 24), ink: rgb(143, 116, 88))
+
+    private static func rgb(_ red: Double, _ green: Double, _ blue: Double) -> Color {
+      Color(red: red / 255, green: green / 255, blue: blue / 255)
+    }
+  }
+
+  private var loginColors: LoginColors? {
+    guard isLogin else { return nil }
+    let dimmed = isDisabled && !isLoading
+    if colorScheme == .dark {
+      return dimmed ? .darkDisabled : .dark
+    }
+    return dimmed ? .lightDisabled : .light
+  }
+
   var body: some View {
+    let colors = loginColors
+    let ink = colors?.ink ?? Color.MeetPR.inkOnGold
+    let defaultBackground = isDisabled ? Color.MeetPR.surfaceRaised : Color.MeetPR.gold500
     Button(action: action) {
       HStack(spacing: MeetPRSpacing.space2) {
         if isLoading {
           ProgressView()
-            .tint(Color.MeetPR.inkOnGold)
+            .tint(ink)
         } else {
           Text(title)
             .font(.MeetPR.body(size: MeetPRFontMetrics.size16, weight: .bold))
             .tracking(0.32)
-          Image(systemName: "arrow.right")
-            .font(.system(size: MeetPRFontMetrics.size16, weight: .bold))
+          if !isLogin {
+            Image(systemName: "arrow.right")
+              .font(.system(size: MeetPRFontMetrics.size16, weight: .bold))
+          }
         }
       }
-      .foregroundStyle(isDisabled ? Color.MeetPR.textDisabled : Color.MeetPR.inkOnGold)
+      .foregroundStyle(isDisabled && !isLogin ? Color.MeetPR.textDisabled : ink)
       .frame(maxWidth: .infinity)
-      .frame(height: 54)
-      .background(isDisabled ? Color.MeetPR.surfaceRaised : Color.MeetPR.gold500)
+      .frame(minHeight: isLogin ? MeetPRSpacing.point52 : 54)
+      .background(colors?.background ?? defaultBackground)
       .clipShape(.rect(cornerRadius: MeetPRRadius.point14))
       .shadow(
         color: isDisabled ? .clear : Color.MeetPR.gold500.opacity(0.22),
@@ -199,26 +233,21 @@ struct GlobalAuthToast: View {
 
 @available(iOS 17.0, macOS 14.0, *)
 struct GlobalAuthBackground: View {
+  @Environment(\.colorScheme) private var colorScheme
+
   var body: some View {
-    GeometryReader { proxy in
-      ZStack {
-        Color.MeetPR.bgBase
-        RadialGradient(
-          stops: [
-            .init(color: Color.MeetPR.gold500.opacity(0.08), location: 0),
-            .init(color: Color.MeetPR.gold500.opacity(0), location: 0.7),
-          ],
-          center: .top,
-          startRadius: 0,
-          endRadius: 1
-        )
-        .scaleEffect(
-          x: proxy.size.width * 0.9,
-          y: proxy.size.height * 0.44,
-          anchor: .top
-        )
-      }
-    }
+    let dark = colorScheme == .dark
+    let gold = Color(red: 217 / 255, green: 119 / 255, blue: 6 / 255)
+    LinearGradient(
+      stops: [
+        .init(color: gold.opacity(dark ? 0.32 : 0.20), location: 0),
+        .init(color: gold.opacity(dark ? 0.14 : 0.09), location: 0.45),
+        .init(color: gold.opacity(0), location: 1),
+      ],
+      startPoint: .top,
+      endPoint: .bottom
+    )
+    .background(Color.MeetPR.bgBase)
     .ignoresSafeArea()
     .allowsHitTesting(false)
   }
