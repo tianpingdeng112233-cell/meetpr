@@ -17,8 +17,9 @@ struct AnalyticsRootModifier: ViewModifier {
   init(session: Session, mode: AnalyticsMode) {
     self.session = session
     self.mode = mode
-    _showingNotice = State(initialValue: Self.shouldShowNotice(mode: mode))
-    _noticeDismissed = State(initialValue: !Self.shouldShowNotice(mode: mode))
+    let needsNotice = Self.shouldShowNotice(mode: mode)
+    _showingNotice = State(initialValue: needsNotice)
+    _noticeDismissed = State(initialValue: !needsNotice)
   }
 
   func body(content: Content) -> some View {
@@ -29,7 +30,7 @@ struct AnalyticsRootModifier: ViewModifier {
       )
       .sheet(isPresented: $showingNotice, onDismiss: noticeDidDismiss) {
         AnalyticsPrivacyNotice {
-          UserDefaults.standard.set(true, forKey: Self.noticeKey)
+          Self.acceptCurrentNotice()
           Analytics.shared.confirmPrivacyNotice()
           showingNotice = false
         }
@@ -65,10 +66,16 @@ struct AnalyticsRootModifier: ViewModifier {
 
   private func noticeDidDismiss() { noticeDismissed = true }
 
-  private static let noticeKey = "meetpr.analytics.privacy_notice_confirmed"
+  private static let acceptedVersionKey = "meetpr.analytics.privacy_notice_accepted_version"
+  // 隐私政策 v2.2 生效日（meetpr-site#21）；已于 2026-12-12 部署生效；若再改版须同步改这里与安卓 src/analytics/legal.ts
+  private static let currentNoticeVersion = "2026-12-12"
 
-  private static func shouldShowNotice(mode: AnalyticsMode) -> Bool {
+  static func acceptCurrentNotice(defaults: UserDefaults = .standard) {
+    defaults.set(currentNoticeVersion, forKey: acceptedVersionKey)
+  }
+
+  static func shouldShowNotice(mode: AnalyticsMode, defaults: UserDefaults = .standard) -> Bool {
     guard case .live = mode else { return false }
-    return !UserDefaults.standard.bool(forKey: noticeKey)
+    return defaults.string(forKey: acceptedVersionKey) != currentNoticeVersion
   }
 }

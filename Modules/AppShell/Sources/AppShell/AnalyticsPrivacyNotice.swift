@@ -38,11 +38,14 @@ struct AnalyticsPrivacyNotice: View {
       }
       .frame(maxHeight: bodyHeight > 0 ? bodyHeight : nil)
       VStack(alignment: .leading, spacing: 20) {
-        Link(
-          AppShellStrings.privacyPolicy,
-          destination: buildTrack == .china
-            ? LegalLinks.privacy(for: .china) : Self.globalPrivacyURL
-        )
+        HStack(spacing: 20) {
+          Link(
+            AppShellStrings.privacyPolicy,
+            destination: buildTrack == .china
+              ? LegalLinks.privacy(for: .china) : Self.globalPrivacyURL
+          )
+          Link(AppShellStrings.serviceTerms, destination: LegalLinks.terms(for: buildTrack))
+        }
         .inAppWebLinks()
         Button(AppShellStrings.acknowledge, action: onConfirm)
           .buttonStyle(.borderedProminent)
