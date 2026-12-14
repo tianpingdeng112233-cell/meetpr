@@ -39,3 +39,10 @@ XcodeBuildMCP 指定 iPhone 17e（iOS 27.2），MeetPR-DemoStudent，仅合成�
 - 去定位、视频上传等聚焦 12 项通过。未改变 #558 无法解析视频元数据时的既有处理，测试覆盖 MOV、MP4 样例，不承诺任意文件均可识别。独立 Standards 和 Spec 复审通过。
 - [旧提交 CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49245257576) 与本地编译并行时，前台中断和元数据取消两个自动重试测试在等待 uploaded 时超时。保留原测试和等待条件，合并后原样并行聚焦 3 轮各 2 项通过，约 1.02 秒。最终 CI 依最新提交判定。
 - StudentKit 合并后串行 1547 项通过，含原有 3 项已知问题。合计五模块 2033 项。见 558-final-student.log。
+
+## 并行执行时的前台判断
+
+- 旧提交与 [cdb53a97 的 CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49247846976) 两次完整并行均在 VideoExportInterruptionTests 的前台中断和元数据取消两例超时。两条路径在故障与自动重试之间各读两次前台状态，中间实际等待至少一秒。macOS 不用 UIKit，但读取固定的 true 时也在等待 MainActor。保留 iOS 的隔离和前台判定，macOS 直接异步返回原结果。没有修改用例、断言、超时、重试机制及 CI。
+- 本地抽取原 getter，用单独进程占住主执行器至多 400ms。同时读 macOS 的常量，修改前等待约 398ms，修改后不足 1 微秒。原 2 例本地并行修改前超时，修改后每轮都通过。独立 Standards 与 Spec 复核通过。
+- 多项目同时编译时，另有涉及主线程回调的上传测试超时。先后两批 19 和 22 个相关测试按原并行参数聚焦均通过。没有改变背景回调线程。整套 StudentKit 串行 1547 项通过。待负载降低后按 CI 原命令 swift test --package-path Modules/StudentKit --parallel --enable-code-coverage 完整 1547 项通过（8.276s，含 3 个既有已知问题），上述两例分别 1.546s 和 1.634s。见 /tmp/mpr126-ios/ci-local-fix-clean.log。并行负载仍可能影响同机测试。
+- release/1.0 的 789a0e95 已含 #562，对照确认 PrivacyInfo.xcprivacy 增补 UserID 的分析用途。未改动该清单。
