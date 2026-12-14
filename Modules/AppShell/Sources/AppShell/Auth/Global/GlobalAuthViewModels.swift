@@ -72,6 +72,15 @@ final class GlobalLoginViewModel {
   var password = ""
   var isSubmitting = false
   var toastMessage: String?
+  var hasAgreed = false {
+    didSet {
+      if hasAgreed, toastMessage == consentPrompt { toastMessage = nil }
+    }
+  }
+
+  private var consentPrompt: String {
+    EmailAuthStrings.text("auth.consentRequired", track: buildTrack)
+  }
   private(set) var appleChallenge: AuthChallenge?
 
   @ObservationIgnored private let googleOAuth: any GoogleOAuthAuthorizing
@@ -103,10 +112,12 @@ final class GlobalLoginViewModel {
   }
 
   func prepareApple(using session: Session) async {
-    if appleNonceHash != nil { return }
+    guard requireConsent(), appleNonceHash == nil else { return }
     do {
-      appleChallenge = try await session.fetchAuthChallenge()
+      let challenge = try await session.fetchAuthChallenge()
+      if hasAgreed { appleChallenge = challenge }
     } catch {
+      guard hasAgreed, !Task.isCancelled else { return }
       toastMessage = GlobalAuthErrorMessage.message(for: error, buildTrack: buildTrack)
     }
   }
@@ -131,6 +142,7 @@ final class GlobalLoginViewModel {
     authorizationCode: String?,
     using session: Session
   ) async {
+    guard requireConsent() else { return }
     guard let challenge = appleChallenge, challenge.expiresAt > Date(), !isSubmitting else {
       appleChallenge = nil
       await prepareApple(using: session)
@@ -149,7 +161,17 @@ final class GlobalLoginViewModel {
     }
   }
 
+  @discardableResult
+  func requireConsent() -> Bool {
+    guard hasAgreed else {
+      toastMessage = consentPrompt
+      return false
+    }
+    return true
+  }
+
   private func submit(using session: Session, _ operation: () async throws -> Void) async {
+    guard requireConsent() else { return }
     session.clearLoginBlockReason()
     isSubmitting = true
     toastMessage = nil
@@ -221,6 +243,15 @@ final class GlobalRegisterViewModel {
   var password = ""
   var isSubmitting = false
   var toastMessage: String?
+  var hasAgreed = false {
+    didSet {
+      if hasAgreed, toastMessage == consentPrompt { toastMessage = nil }
+    }
+  }
+
+  private var consentPrompt: String {
+    EmailAuthStrings.text("auth.consentRequired", track: buildTrack)
+  }
 
   var canSubmit: Bool {
     GlobalAuthValidation.isValidEmail(email)
@@ -232,6 +263,10 @@ final class GlobalRegisterViewModel {
 
   func submit(using session: Session) async {
     guard canSubmit else { return }
+    guard hasAgreed else {
+      toastMessage = consentPrompt
+      return
+    }
     isSubmitting = true
     toastMessage = nil
     codeError = nil

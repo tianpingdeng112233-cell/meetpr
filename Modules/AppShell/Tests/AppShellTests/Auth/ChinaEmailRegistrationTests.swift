@@ -43,6 +43,7 @@ import ViewInspector
   model.password = "password123"
   model.confirmPassword = "password123"
   model.code = "123456"
+  model.hasAgreed = true
   await model.submit(using: session)
   #expect(session.state == .anonymous)
   #expect(model.codeError != nil)
@@ -77,6 +78,7 @@ import ViewInspector
     auth: InMemoryAuthRepository(
       forcedError: .backend(statusCode: 401, code: .invalidSignupCode, issues: [])),
     tokenStore: InMemoryTokenStore())
+  model.hasAgreed = true
   await model.submit(using: failed)
   #expect(model.codeError != nil)
   #expect(model.canSendCode)
@@ -92,6 +94,7 @@ import ViewInspector
   model.password = "password123"
   model.confirmPassword = "password123"
   model.code = "123456"
+  model.hasAgreed = true
   await model.submit(
     using: Session(
       auth: InMemoryAuthRepository(
@@ -124,6 +127,7 @@ import ViewInspector
   model.password = "password123"
   model.confirmPassword = "password123"
   model.code = "999999"
+  model.hasAgreed = true
   await model.submit(
     using: Session(
       auth: InMemoryAuthRepository(

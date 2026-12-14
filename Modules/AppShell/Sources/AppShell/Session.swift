@@ -36,6 +36,7 @@ public final class Session {
   /// True once the cold-start session restore has settled, whatever it settled on.
   public private(set) var hasBootstrapped = false
 
+  @ObservationIgnored var privacyConsent = PrivacyConsent()
   @ObservationIgnored let auth: any AuthRepository
   @ObservationIgnored let tokenStore: any TokenStoring
   @ObservationIgnored let timezoneStore: any TimezoneStoring
@@ -342,7 +343,9 @@ extension Session: @unchecked Sendable {}
 
 extension Session {
   @discardableResult
-  func establishSession(_ result: AuthResult, generation: UInt) async throws -> AuthResult? {
+  func establishSession(
+    _ result: AuthResult, generation: UInt, confirmsPrivacy: Bool = false
+  ) async throws -> AuthResult? {
     guard isCurrentSession(generation) else { throw CancellationError() }
     guard BuildConfig.allowsAppLogin(for: result.user.role) else {
       await blockLogin(generation: generation)
@@ -353,6 +356,7 @@ extension Session {
     await tokenStore.saveUser(result.user)
     guard isCurrentSession(generation) else { throw CancellationError() }
     rememberAccessToken(result.accessToken)
+    if confirmsPrivacy { privacyConsent.confirm() }
     state = .authenticated(result.user)
     return result
   }

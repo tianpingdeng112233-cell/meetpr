@@ -289,6 +289,8 @@ actor GlobalAuthRepositorySpy: AuthRepository {
   private var updates: [String] = []
   private var registrationTimezone: String?
   private(set) var refreshCount = 0
+  private(set) var emailAttempts = 0
+  private(set) var challengeRequests = 0
 
   init(
     user: User,
@@ -311,7 +313,8 @@ actor GlobalAuthRepositorySpy: AuthRepository {
   }
 
   func fetchChallenge() async throws -> AuthChallenge {
-    AuthChallenge(nonce: "challenge", expiresAt: Date().addingTimeInterval(600))
+    challengeRequests += 1
+    return AuthChallenge(nonce: "challenge", expiresAt: Date().addingTimeInterval(600))
   }
 
   func signInWithApple(
@@ -332,11 +335,13 @@ actor GlobalAuthRepositorySpy: AuthRepository {
     password: String,
     timezone: String
   ) async throws -> AuthResult {
+    emailAttempts += 1
     registrationTimezone = timezone
     return result
   }
 
   func loginWithEmail(email: String, password: String) async throws -> AuthResult {
+    emailAttempts += 1
     if !emailLoginResults.isEmpty {
       return emailLoginResults.removeFirst()
     }

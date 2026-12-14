@@ -11,27 +11,36 @@ struct AnalyticsRootModifier: ViewModifier {
 
   @Environment(\.scenePhase) private var scenePhase
   @State private var didConfigure = false
-  @State private var showingNotice: Bool
-  @State private var noticeDismissed: Bool
+  @Environment(\.isLaunchSplashVisible) private var splashVisible
+  @State private var showingNotice = false
+  @State private var noticeDismissed = true
 
-  init(session: Session, mode: AnalyticsMode) {
-    self.session = session
-    self.mode = mode
-    let needsNotice = Self.shouldShowNotice(mode: mode)
-    _showingNotice = State(initialValue: needsNotice)
-    _noticeDismissed = State(initialValue: !needsNotice)
+  private var needsNotice: Bool {
+    guard session.hasBootstrapped else { return false }
+    return shouldShowPrivacyNotice(
+      authenticated: RootView.isAuthenticated(session.state),
+      accepted: session.privacyConsent.accepted,
+      demo: mode == .disabled
+    )
+  }
+
+  func shouldShowSheet(splashVisible: Bool) -> Bool {
+    needsNotice && !splashVisible
   }
 
   func body(content: Content) -> some View {
     content
       .environment(
         \.isStudentPresentationBlocked,
-        showingNotice || !noticeDismissed || FrictionFeedbackController.shared.pendingPrompt != nil
+        needsNotice || !noticeDismissed || FrictionFeedbackController.shared.pendingPrompt != nil
       )
+      .onChange(of: shouldShowSheet(splashVisible: splashVisible), initial: true) { _, present in
+        if present { noticeDismissed = false }
+        showingNotice = present
+      }
       .sheet(isPresented: $showingNotice, onDismiss: noticeDidDismiss) {
         AnalyticsPrivacyNotice {
-          Self.acceptCurrentNotice()
-          Analytics.shared.confirmPrivacyNotice()
+          session.privacyConsent.confirm()
           showingNotice = false
         }
         .interactiveDismissDisabled()
@@ -46,7 +55,7 @@ struct AnalyticsRootModifier: ViewModifier {
           },
           accessTokenProvider: { await session.analyticsAccessToken() },
           mode: mode,
-          privacyNoticeConfirmed: !showingNotice
+          privacyNoticeConfirmed: session.privacyConsent.accepted
         )
         Analytics.shared.track(.appOpen, props: ["cold": .bool(true)])
       }
