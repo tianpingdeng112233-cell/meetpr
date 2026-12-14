@@ -26,7 +26,7 @@ import Testing
       },
       accessTokenProvider: { nil },
       mode: .live,
-      privacyNoticeConfirmed: false,
+      privacyNoticeConfirmed: true,
       appVersion: "1.0",
       build: "10",
       crashDirectory: try makeTemporaryDirectory()))

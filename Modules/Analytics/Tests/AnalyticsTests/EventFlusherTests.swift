@@ -4,6 +4,49 @@ import Testing
 
 @testable import Analytics
 
+@Test func identitySwitchOnRetryCannotAuthorizePreviousOwnerBody() async throws {
+  actor Token {
+    var token = "account-A"
+    func change() { token = "account-B" }
+  }
+  let token = Token()
+  let recorder = RequestRecorder()
+  let queue = EventQueueStore(directory: try makeTemporaryDirectory())
+  await queue.enqueue(makeEvent())
+  let flusher = EventFlusher(
+    queue: queue, baseURL: try #require(URL(string: "https://example.com")),
+    transport: { request, body in
+      await recorder.append(request, body: body)
+      await token.change()
+      return (Data(), try makeHTTPResponse(status: await recorder.count() == 1 ? 500 : 204))
+    }, accessTokenProvider: { await token.token }, session: AnalyticsSessionStore(),
+    appVersion: "1", build: "49", privacyGateOpen: true, configResolved: true,
+    retryDelays: [.milliseconds(1)])
+  await flusher.flush()
+  #expect(await recorder.count() == 1)
+  #expect(await queue.count() == 1)
+}
+
+@Test func offlineBatchUsesCaptureBuildAndSchemaAfterRelaunch() async throws {
+  let dir = try makeTemporaryDirectory()
+  let queue = EventQueueStore(directory: dir)
+  await queue.enqueue(makeEvent(), origin: .init(appVersion: "1", build: "49"))
+  let restored = EventQueueStore(directory: dir)
+  await restored.enqueue(makeEvent(), origin: .init(appVersion: "1", build: "50"))
+  let recorder = RequestRecorder()
+  let flusher = makeFlusher(queue: restored) { request, body in
+    await recorder.append(request, body: body)
+    return (Data(), try makeHTTPResponse(status: 204))
+  }
+  await flusher.flush()
+  await flusher.flush()
+  let batches = try await recorder.snapshot().map {
+    try #require(try JSONSerialization.jsonObject(with: $0.1) as? [String: Any])
+  }
+  #expect(batches.compactMap { $0["build"] as? String } == ["49", "50"])
+  #expect(await restored.count() == 0)
+}
+
 @Test func flusherDeletesOnlyAfterExact204() async throws {
   let queue = EventQueueStore(directory: try makeTemporaryDirectory())
   await queue.enqueue(makeEvent())

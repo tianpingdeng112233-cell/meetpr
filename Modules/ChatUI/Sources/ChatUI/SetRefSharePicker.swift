@@ -14,7 +14,8 @@ public struct SetRefSharePicker: View {
   private let onStaged: @MainActor () -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var presentation = SetRefPickerPresentation()
-  @State private var includesVideo = true
+  @State private var visit: MessageVisit?
+  @State private var sent = false
   @State private var question = ""
   @State private var isLoading = true
   @State private var isConfirming = false
@@ -57,12 +58,12 @@ public struct SetRefSharePicker: View {
             ForEach(presentation.groups) { group in
               SetRefExerciseCard(group: group, presentation: presentation) { candidate in
                 presentation.select(candidate.id)
-                includesVideo = candidate.video?.state != .failed
+                visit?.select(candidate, explicit: true)
                 errorMessage = nil
               }
             }
             if let video = presentation.selectedCandidate?.video {
-              SetRefVideoToggle(video: video, includesVideo: $includesVideo)
+              SetRefVideoStatus(video: video)
             }
           }
           if recovered != nil || (!isLoading && !presentation.candidates.isEmpty) {
@@ -126,16 +127,23 @@ public struct SetRefSharePicker: View {
       }
     }
     .interactiveDismissDisabled(isConfirming)
-    .task { if recovered == nil { await loadCandidates() } }
+    .task {
+      visit = MessageVisit(kind: "share")
+      visit?.record("open")
+      if recovered == nil { await loadCandidates() }
+    }
+    .onDisappear { if !sent { visit?.record("exit") } }
   }
 
   private func loadCandidates() async {
     do {
-      presentation.load(
-        candidates: try await context.candidates(), initialSetLogID: initialSetLogID)
-      includesVideo = presentation.selectedCandidate?.video?.state != .failed
+      let selection = try await context.loadSelection()
+      guard !Task.isCancelled else { return }
+      presentation.load(candidates: selection.candidates, initialSetLogID: initialSetLogID)
+      visit?.coverage(selection)
     } catch {
       guard !Task.isCancelled else { return }
+      visit?.coverage(nil)
       errorMessage = ChatStrings.trainingLoadFailed
     }
     isLoading = false
@@ -153,20 +161,22 @@ public struct SetRefSharePicker: View {
           clientID = try coordinator.sendEdited(recovered, text: question)
         } else {
           guard let candidate = presentation.selectedCandidate else { return }
-          let video: SetRefVideoSelection?
-          if includesVideo, let shareVideo = candidate.video {
-            guard let selection = await shareVideo.selection() else {
-              errorMessage = ChatStrings.videoUnavailable
+          if candidate.video == nil {
+            let current = try await context.loadSelection()
+            guard let refreshed = current.candidates.first(where: { $0.id == candidate.id }),
+              refreshed.video == nil
+            else {
+              presentation.load(candidates: current.candidates, initialSetLogID: candidate.id)
+              errorMessage = ChatStrings.trainingShareFailed
               return
             }
-            video = selection
-          } else {
-            video = nil
           }
           let intent = try coordinator.makeSetRefIntent(
-            in: conversationID, source: candidate.source, note: question, video: video)
-          clientID = coordinator.sendSetRef(intent)
+            in: conversationID, candidate: candidate, note: question)
+          visit?.select(candidate, explicit: false)
+          clientID = coordinator.sendSetRef(intent, visit: visit)
         }
+        sent = true
         // The presenting screen owns late responses, even after the picker is dismissed.
         if let onBlocked {
           onStaged()
@@ -256,18 +266,13 @@ private struct SetRefCandidateCell: View {
   }
 }
 
-private struct SetRefVideoToggle: View {
+private struct SetRefVideoStatus: View {
   let video: SetRefShareVideo
-  @Binding var includesVideo: Bool
 
   var body: some View {
-    Toggle(isOn: $includesVideo) {
-      VStack(alignment: .leading, spacing: MeetPRSpacing.xs) {
-        Text(ChatStrings.includeVideo).font(.MeetPR.body)
-        Text(status).font(.MeetPR.caption).foregroundStyle(Color.MeetPR.textSecondary)
-      }
-    }
-    .disabled(video.state == .failed)
+    Label(status, systemImage: video.state == .failed ? "exclamationmark.triangle" : "video")
+      .font(.MeetPR.footnote)
+      .foregroundStyle(video.state == .failed ? Color.MeetPR.danger : Color.MeetPR.textPrimary)
   }
 
   private var status: String {

@@ -67,6 +67,7 @@ public final class TodayWorkoutViewModel {
   var accessoryVideosLoaded = false
   private(set) var accessorySavingIDs: Set<UUID> = []
   private(set) var accessoryBatchInFlight = false
+  @ObservationIgnored var telemetry = WorkoutTelemetry()
   let restRing: RestRingSession
   public var restTimer: RestTimerState? {
     guard restRing.model.phase == .running, let endsAt = restRing.model.endsAt else { return nil }
@@ -302,6 +303,7 @@ public final class TodayWorkoutViewModel {
 
   private func prepareForLoad(studentID: UUID) {
     if currentStudentID != studentID {
+      if currentStudentID != nil { telemetry = WorkoutTelemetry() }
       resetPlanForAccountChange()
       restoreAllDayEffortChoices(studentID: studentID)
       studentDraftCache = [:]
@@ -1003,9 +1005,13 @@ public final class TodayWorkoutViewModel {
       !rows[index].isStudentAdded, !allDayWriting
     else { return }
     let row = rows[index]
-    _ = await persist(
-      rowIndex: index, completed: !row.failed,
-      failed: row.completed && !row.failed && !row.needsTrainingResult)
+    let operation = telemetry.operation("single", day: currentDay?.id)
+    let failed = row.completed && !row.failed && !row.needsTrainingResult
+    let saved = await persist(rowIndex: index, completed: !row.failed, failed: failed)
+    telemetry.finish(operation, affected: saved ? 1 : 0)
+    guard saved else { return }
+    telemetry.result(
+      row, operation: operation, outcome: row.failed ? "cleared" : failed ? "failed" : "completed")
   }
 
   @discardableResult
@@ -1198,6 +1204,12 @@ public final class TodayWorkoutViewModel {
         await saveAllDayRow(rowIndex: index, completed: true)
       else { return false }
     }
+    let original = currentDrafts ?? []
+    let remaining = completionWrites.filter { !$0.isStudentAdded && !$0.isExtra }
+    let hadResults = original.contains {
+      !$0.isExtra && !$0.isStudentAdded && !$0.needsTrainingResult
+    }
+    let operation = telemetry.operation(hadResults ? "partial_all" : "all", day: day.id)
     let fill = completionWrites.filter { row in
       !row.isExtra && !row.isStudentAdded
         && (editedDraftFields[draftIdentity(for: row)] != nil
@@ -1208,7 +1220,12 @@ public final class TodayWorkoutViewModel {
         weightKg: row.actualWeight, reps: row.actualReps ?? row.prescribed.reps ?? 0,
         rpe: row.actualRPE)
     }
-    return await completeDay(day, presentsCelebration: true, fill: fill)
+    let success = await completeDay(day, presentsCelebration: true, fill: fill)
+    telemetry.finish(operation, affected: success ? remaining.count : 0)
+    if success {
+      for row in remaining { telemetry.result(row, operation: operation, outcome: "completed") }
+    }
+    return success
   }
 
   private func finishIfAllRecorded(dayID: UUID) async {
@@ -1349,6 +1366,9 @@ public final class TodayWorkoutViewModel {
         return false
       }
       isCompletionSending = false
+      if presentsCelebration, currentDay?.id == day.id {
+        telemetry.saved(day: day.id, rows: currentDrafts ?? [])
+      }
       await applyCompletionMutation(
         fallback: day.replacingCompletion(
           completedAt: completion.completedAt,
@@ -1416,6 +1436,7 @@ public final class TodayWorkoutViewModel {
       completedAt: result.completedAt, source: result.source,
       actualDate: result.actualCompletionDate)
     replaceCurrentDay(completed)
+    telemetry.saved(day: day.id, rows: currentDrafts ?? [])
     await applyCompletionMutation(fallback: completed, studentID: studentID)
   }
 
@@ -1459,21 +1480,29 @@ public final class TodayWorkoutViewModel {
     return try await complete()
   }
 
+  private func beginQuickLog(day: StudentPlanDay, plan: QuickLogPlan) {
+    let attemptKey = "\(day.id.uuidString)|\(plan.loggedDate)"
+    if quickLogAttemptKey != attemptKey {
+      quickLogAttemptKey = attemptKey
+      quickLogWrittenSlots = []
+    }
+  }
+
   func quickLog(plan: QuickLogPlan) async -> QuickLogOutcome {
     guard !pastDayIsReadOnly else { return .noIncludedSets }
     guard plan.hasIncludedSets else { return .noIncludedSets }
     guard let studentID = currentStudentID, let day = currentDay else {
       return .partialFailure(writtenCount: 0, failedIndex: 0)
     }
-    let attemptKey = "\(day.id.uuidString)|\(plan.loggedDate)"
-    if quickLogAttemptKey != attemptKey {
-      quickLogAttemptKey = attemptKey
-      quickLogWrittenSlots = []
-    }
-
+    beginQuickLog(day: day, plan: plan)
     actionErrorMessage = nil
     recordingGeneration += 1
     let entries = plan.entries(studentID: studentID)
+    let operation = telemetry.operation("backfill", day: day.id)
+    let initialCount = quickLogWrittenSlots.count
+    defer {
+      telemetry.finish(operation, affected: max(0, quickLogWrittenSlots.count - initialCount))
+    }
     for (index, entry) in entries.enumerated() {
       let slot = QuickLogSlot(
         planExerciseID: entry.log.planExerciseID,
@@ -1486,6 +1515,7 @@ public final class TodayWorkoutViewModel {
       }
       do {
         let persisted = try await logs.recordSet(entry.log)
+        telemetry.backfilled(entry.draft, log: persisted, operation: operation)
         quickLogWrittenSlots.insert(slot)
         mergePersistedLog(persisted)
         applyQuickLogWrite(persisted, draft: entry.draft)
@@ -1771,7 +1801,9 @@ public final class TodayWorkoutViewModel {
 
     do {
       let previouslyCompleted = drafts[rowIndex].completed
+      let recorder = telemetry.capture()
       let persisted = try await logs.recordSet(log)
+      telemetry.logged(draft, completed: completed, failed: failed, recorder: recorder)
       mergePersistedLog(persisted)
       await repairChangedSetHistory(draft, setID: persisted.id, studentID: studentID)
       let prEvent: PRBreakthroughEvent?
@@ -2634,6 +2666,8 @@ extension TodayWorkoutViewModel {
       actionErrorMessage = Self.recordingErrorMessage(for: error)
       return false
     }
+    telemetry.logged(
+      drafts[rowIndex], completed: completed, failed: failed, recorder: telemetry.capture())
     recordingGeneration += 1
     drafts[rowIndex] = draft
     state = .loaded(plan: day, drafts: drafts)
@@ -2846,11 +2880,17 @@ extension TodayWorkoutViewModel {
       $0.planExerciseID == exerciseID && !$0.isBlankAddedRow && $0.needsTrainingResult
         && (!$0.isWarmup || $0.actualWeight != nil)
     }.map(\.id)
+    let operation = telemetry.operation("exercise", day: day.id)
+    var changed = 0
+    defer { telemetry.finish(operation, affected: changed) }
     for id in ids {
       guard currentDay?.id == day.id,
         let index = currentDrafts?.firstIndex(where: { $0.id == id }),
+        let row = currentDrafts?[index],
         await saveAllDayRow(rowIndex: index, completed: true)
       else { return false }
+      changed += 1
+      telemetry.result(row, operation: operation, outcome: "completed")
     }
     guard currentDay?.id == day.id else { return false }
     allDayCollapsed[day.id, default: []].insert(exerciseID)

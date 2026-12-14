@@ -1,3 +1,4 @@
+import Analytics
 import Foundation
 
 public struct StudentRestTimerDurations: Equatable, Sendable {
@@ -109,7 +110,13 @@ public struct UserDefaultsRestTimerSettingsStore: StudentRestTimerSettingsStorin
       RestRingSettings.validDuration(settings.accessorySeconds),
       let data = try? JSONEncoder().encode(settings)
     else { return }
-    defaults.set(data, forKey: "meetpr.student.rest_ring.v1.\(studentID.uuidString)")
+    let key = "meetpr.student.rest_ring.v1.\(studentID.uuidString)"
+    if let recorder = Analytics.shared.student, let old = defaults.data(forKey: key),
+      let prior = try? JSONDecoder().decode(RestRingSettings.self, from: old)
+    {
+      prior.reportChanges(to: settings, recorder: recorder)
+    }
+    defaults.set(data, forKey: key)
   }
 
   public func accessorySeconds(for studentID: UUID) -> Int {
@@ -220,4 +227,28 @@ private struct PersistedPreference: Codable {
 extension StudentRestTimerSettingsStoring {
   public func ringSettings(for studentID: UUID) -> RestRingSettings { RestRingSettings() }
   public func saveRingSettings(_ settings: RestRingSettings, for studentID: UUID) {}
+}
+
+extension RestRingSettings {
+  func reportChanges(to new: Self, recorder: StudentRecorder) {
+    for (kind, current, next) in [
+      ("main", mainSeconds, new.mainSeconds), ("accessory", accessorySeconds, new.accessorySeconds),
+    ] where current != next {
+      recorder.record(
+        .timer,
+        [
+          "stage": .enumCase("setting"), "kind": .enumCase(kind),
+          "setting": .enumCase("duration"), "preset_sec": .int(next),
+        ])
+    }
+    for (setting, current, next) in [
+      ("sound", sound, new.sound), ("vibration", vibration, new.vibration),
+    ] where current != next {
+      recorder.record(
+        .timer,
+        [
+          "stage": .enumCase("setting"), "setting": .enumCase(setting), "is_enabled": .bool(next),
+        ])
+    }
+  }
 }

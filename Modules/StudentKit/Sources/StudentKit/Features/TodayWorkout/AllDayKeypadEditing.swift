@@ -58,7 +58,14 @@ extension WorkoutKeypadSession {
       cells: cells,
       at: .init(rowID: draft.id, field: field),
       onChange: { cell, text in if let text { save(cell, text) } },
-      allowsEmptyWeight: false, allowsBackgroundInteraction: true, onCommit: save)
+      allowsEmptyWeight: false, allowsBackgroundInteraction: true,
+      onCommit: { cell, text in
+        save(cell, text)
+        guard cell.rowID == draft.id, dayID == viewModel.currentDay?.id else { return }
+        viewModel.telemetry.edited(
+          before: draft, after: viewModel.currentDrafts?.first { $0.id == cell.rowID },
+          field: cell.field, day: dayID)
+      })
     configureAllDayActions(draft: draft, viewModel: viewModel)
   }
 }

@@ -1,3 +1,5 @@
+import Analytics
+import ChatUI
 import CoreModels
 import Foundation
 import Observation
@@ -5,6 +7,8 @@ import Observation
 /// Playback state shared by the chat's video covers and its full-screen presenter.
 @MainActor @Observable
 final class FeedbackVideoPlaybackModel {
+  @ObservationIgnored var capture: () -> StudentRecorder? = { Analytics.shared.student }
+  private(set) var visit: FeedbackVisit?
   var selection: FeedbackVideoPlaybackItem?
   private(set) var resolvingFeedbackID: UUID?
   private(set) var failedFeedbackID: UUID?
@@ -19,6 +23,8 @@ final class FeedbackVideoPlaybackModel {
     guard resolvingFeedbackID == nil, let videoID = item.videoID, let video = item.video else {
       return
     }
+    visit = FeedbackVisit(item: item, entry: "coach", recorder: capture())
+    visit?.record("click", kind: "video")
     let request = UUID()
     requestID = request
     resolvingFeedbackID = item.id
@@ -33,6 +39,7 @@ final class FeedbackVideoPlaybackModel {
         id: videoID, url: url, badge: FeedbackVideoPresentation.badge(video))
     } catch {
       guard requestID == request, !error.isTaskCancellation else { return }
+      visit?.record("failed", kind: "video")
       failedFeedbackID = item.id
     }
   }
@@ -41,6 +48,7 @@ final class FeedbackVideoPlaybackModel {
     requestID = UUID()
     resolvingFeedbackID = nil
     failedFeedbackID = nil
+    visit = nil
     selection = nil
   }
 

@@ -83,6 +83,7 @@ public struct FeedbackVideoPlayerView: View {
   let badge: VideoBadgeInfo?
   let requiresCoachExportConfirmation: Bool
   let currentSecondsBinding: Binding<Double>?
+  private let visit: FeedbackVisit?
   private let markers: [VideoMarker]?
   private let markersFailed: Bool
   private let selectedAnnotationMarker: Binding<VideoMarker?>?
@@ -96,6 +97,7 @@ public struct FeedbackVideoPlayerView: View {
     workbenchConfiguration: FeedbackVideoWorkbenchConfiguration? = nil,
     currentSeconds: Binding<Double>? = nil,
     markers: [VideoMarker]? = nil,
+    visit: FeedbackVisit? = nil,
     badge: VideoBadgeInfo? = nil,
     requiresCoachExportConfirmation: Bool = false,
     markersFailed: Bool = false,
@@ -109,6 +111,7 @@ public struct FeedbackVideoPlayerView: View {
     self.refreshURL = refreshURL
     self.workbenchConfiguration = workbenchConfiguration
     currentSecondsBinding = currentSeconds
+    self.visit = visit
     self.markers = markers
     self.badge = workbenchConfiguration == nil && badge?.hasContent == false ? nil : badge
     self.requiresCoachExportConfirmation = requiresCoachExportConfirmation
@@ -146,11 +149,16 @@ public struct FeedbackVideoPlayerView: View {
       }
       .onReceive(
         NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification)
-      ) { _ in
+      ) { notification in
+        if (notification.object as? AVPlayerItem) === player.currentItem {
+          visit?.record("failed", kind: "video")
+        }
         playbackFailed = true
       }
       .onReceive(player.publisher(for: \.currentItem?.status).removeDuplicates()) { status in
+        if status == .readyToPlay { visit?.record("opened", kind: "video") }
         if status == .failed {
+          visit?.record("failed", kind: "video")
           playbackFailed = true
         }
       }
@@ -216,7 +224,10 @@ public struct FeedbackVideoPlayerView: View {
 
       if let annotationMarker, let annotationURL = annotationMarker.annotationURL {
         FeedbackVideoAnnotationOverlay(
-          url: annotationURL, close: closeAnnotation, loadFailed: annotationLoadFailed)
+          url: annotationURL, close: closeAnnotation, loadFailed: annotationLoadFailed,
+          visit: visit, markerID: annotationMarker.id
+        )
+        .id(annotationMarker.id)
       }
 
       if badge != nil || markersFailed || markers?.isEmpty == false {
@@ -281,6 +292,7 @@ public struct FeedbackVideoPlayerView: View {
   }
 
   private func selectMarker(_ marker: VideoMarker) {
+    visit?.record("marker", kind: "marker", markerID: marker.id)
     guard marker.annotationURL != nil else {
       closeAnnotation()
       seek(toMilliseconds: marker.timeMilliseconds)

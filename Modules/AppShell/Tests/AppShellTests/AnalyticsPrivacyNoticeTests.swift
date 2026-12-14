@@ -11,7 +11,10 @@ func analyticsPrivacyBodyScrollsWithoutTruncationAndKeepsActionsOutside(track: M
   throws
 {
   var confirmations = 0
-  let inspected = try AnalyticsPrivacyNotice(buildTrack: track) { confirmations += 1 }.inspect()
+  var declines = 0
+  let inspected = try AnalyticsPrivacyNotice(
+    buildTrack: track, onConfirm: { confirmations += 1 }, onDecline: { declines += 1 }
+  ).inspect()
   let scroll = try inspected.find(ViewType.ScrollView.self)
   let body = try scroll.find(text: AppShellStrings.analyticsPrivacyBody(for: track))
   #expect(try body.lineLimit() == nil)
@@ -23,7 +26,10 @@ func analyticsPrivacyBodyScrollsWithoutTruncationAndKeepsActionsOutside(track: M
   let policy = try #require(
     URL(string: track == .china ? "https://meetpr.cn/privacy/" : "https://meetpr.app/privacy"))
   #expect(try inspected.find(link: policy).url() == policy)
-  try inspected.find(button: AppShellStrings.acknowledge).tap()
+  try inspected.find(button: AppShellStrings.analyticsDecline).tap()
+  #expect(declines == 1)
+  #expect(confirmations == 0)
+  try inspected.find(button: AppShellStrings.analyticsAgree).tap()
   #expect(confirmations == 1)
 }
 

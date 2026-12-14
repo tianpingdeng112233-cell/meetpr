@@ -7,6 +7,7 @@ import SwiftUI
 struct AnalyticsPrivacyNotice: View {
   var buildTrack: MeetPRBuildTrack = BuildConfig.buildTrack
   let onConfirm: () -> Void
+  let onDecline: () -> Void
 
   @State private var titleHeight: CGFloat = 0
   @State private var bodyHeight: CGFloat = 0
@@ -44,9 +45,16 @@ struct AnalyticsPrivacyNotice: View {
             ? LegalLinks.privacy(for: .china) : Self.globalPrivacyURL
         )
         .inAppWebLinks()
-        Button(AppShellStrings.acknowledge, action: onConfirm)
-          .buttonStyle(.borderedProminent)
-          .frame(maxWidth: .infinity, alignment: .trailing)
+        HStack(spacing: 16) {
+          Button(AppShellStrings.analyticsDecline, action: onDecline)
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("analytics.notice.decline")
+          Spacer(minLength: 0)
+          Button(AppShellStrings.analyticsAgree, action: onConfirm)
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("analytics.notice.agree")
+        }
+        .controlSize(.large)
       }
       .fixedSize(horizontal: false, vertical: true)
       .onGeometryChange(for: CGFloat.self) {

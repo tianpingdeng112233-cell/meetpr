@@ -11,6 +11,7 @@ let package = Package(
     .library(name: "ChatUI", targets: ["ChatUI"])
   ],
   dependencies: [
+    .package(path: "../Analytics"),
     .package(path: "../CoreModels"),
     .package(path: "../RepositoryContracts"),
     .package(path: "../DesignSystem"),
@@ -20,6 +21,7 @@ let package = Package(
     .target(
       name: "ChatUI",
       dependencies: [
+        .product(name: "Analytics", package: "Analytics"),
         .product(name: "CoreModels", package: "CoreModels"),
         .product(name: "RepositoryContracts", package: "RepositoryContracts"),
         .product(name: "DesignSystem", package: "DesignSystem"),

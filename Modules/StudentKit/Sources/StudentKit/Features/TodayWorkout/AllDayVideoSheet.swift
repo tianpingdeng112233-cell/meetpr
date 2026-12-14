@@ -19,7 +19,8 @@ struct AllDayVideoSheet: View {
   var body: some View {
     NavigationStack {
       VideoAttachmentSection(
-        draftID: draft.id, slot: draft.pendingVideoSlot, studentID: studentID,
+        draftID: draft.id, target: draft.submissionTarget, slot: draft.pendingVideoSlot,
+        studentID: studentID,
         trainingDate: trainingDate, videoViewModel: videoViewModel,
         badge: currentBadge, playback: playback, initialSetLogID: draft.loggedSetID,
         resolveSetLogID: {

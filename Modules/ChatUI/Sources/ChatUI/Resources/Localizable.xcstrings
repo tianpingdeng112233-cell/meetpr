@@ -2238,19 +2238,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video upload failed. Retry from the training screen first."
+            "value": "Video upload failed. Sending will retry the upload."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "视频上传失败，请先在训练页重试"
+            "value": "视频上传失败，点发送将重试上传"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "影片上傳失敗，請先在訓練頁重試"
+            "value": "影片上傳失敗，點傳送將重試上傳"
           }
         }
       }
@@ -2353,19 +2353,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video ready"
+            "value": "This set’s video will be included."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "视频已就绪"
+            "value": "将一并发送这组视频"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "影片已就緒"
+            "value": "將一併傳送這組影片"
           }
         }
       }
@@ -2376,19 +2376,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This video is no longer available. Deselect it to continue."
+            "value": "Video unavailable. Retry the upload."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这段视频已不可用，请取消勾选后继续"
+            "value": "视频不可用，请重试上传"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這段影片已不可用，請取消勾選後繼續"
+            "value": "影片無法使用，請重試上傳"
           }
         }
       }
@@ -2399,19 +2399,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video is uploading. You can still send the message."
+            "value": "Your message will be sent once the video uploads."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "视频上传中，仍可继续发送"
+            "value": "视频上传中，上传完成后会一起发送"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "影片上傳中，仍可繼續傳送"
+            "value": "影片上傳中，上傳完成後會一起傳送"
           }
         }
       }
@@ -2445,19 +2445,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ask coach"
+            "value": "Share training set"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "问教练"
+            "value": "分享训练组"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "問教練"
+            "value": "分享訓練組"
           }
         }
       }

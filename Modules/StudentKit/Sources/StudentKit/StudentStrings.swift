@@ -179,6 +179,8 @@ enum StudentStrings {
     static let coachPhotoSettings = Key("student.coachPhotoSettings")
     static let coachPhotoUnavailable = Key("student.coachPhotoUnavailable")
     static let coachPhotoPermission = Key("student.coachPhotoPermission")
+    static let coachVideoResumeTraining = Key("student.coachVideoResumeTraining")
+    static let coachVideoFailedRetry = Key("student.coachVideoFailedRetry")
     static let coachShareSetVideo = Key("student.coachShareSetVideo")
     static let coachPhotoRetake = Key("student.coachPhotoRetake")
     static let coachPhotoTake = Key("student.coachPhotoTake")

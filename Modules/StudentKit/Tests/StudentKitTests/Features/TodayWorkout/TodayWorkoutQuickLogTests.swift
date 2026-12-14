@@ -1,3 +1,4 @@
+import Analytics
 import CoreModels
 import Foundation
 import RepositoryContracts
@@ -42,7 +43,12 @@ import Testing
     let selectedDate = quickLogNow.addingTimeInterval(-86_400)
     let plan = makeQuickLogTestPlan(drafts: fixture.drafts, selectedDate: selectedDate)
 
+    let events = EventSample()
+    fixture.viewModel.telemetry.capture = { events.recorder }
     let outcome = await fixture.viewModel.quickLog(plan: plan)
+    #expect(events.props("set_result").count == fixture.drafts.count)
+    #expect(events.props("set_result").allSatisfy { $0["method"] == .enumCase("backfill") })
+    #expect(events.count(.workoutLogStart) == 0)
 
     #expect(outcome == .completed)
     let stored = try await logs.fetchLogs(

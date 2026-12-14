@@ -8,6 +8,8 @@ public enum SetRefVideoUploadEvent: Equatable, Sendable {
 }
 
 public enum SetRefVideoSelection: Sendable {
+  case needsTrainingRetry
+  case required(SetRefShareVideo)
   case ready(videoID: UUID)
   case uploading(
     localAttachmentID: UUID,
@@ -16,6 +18,7 @@ public enum SetRefVideoSelection: Sendable {
 }
 
 public enum SetRefSendError: Error, Equatable, Sendable {
+  case needsTrainingRetry
   case videoUploadFailed
   case videoUploadRemoved
   case videoUploadEnded
@@ -31,4 +34,5 @@ public struct SetRefSendIntent: Sendable {
   public let setRef: SetRefV1
   public let body: String
   public let video: SetRefVideoSelection?
+  var pendingNote: String?
 }

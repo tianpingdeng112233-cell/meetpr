@@ -1,3 +1,4 @@
+import Analytics
 import ChatUI
 import Foundation
 
@@ -45,10 +46,14 @@ final class RecordingAlbumSave {
     saveToAlbum: Bool, authorize: @MainActor () async -> Bool?, isPresented: () -> Bool,
     accept: (Bool) -> Void, onDenied: () -> Void
   ) async -> Bool {
+    let recorder = Analytics.shared.student
     let permission = saveToAlbum ? await authorize() : nil
     guard isPresented() else { return false }
     accept(permission == true)
-    if permission == false { onDenied() }
+    if permission == false {
+      recorder?.record(.album, ["stage": .enumCase("denied")])
+      onDenied()
+    }
     return true
   }
 
@@ -203,7 +208,14 @@ final class RecordingAlbumSave {
         original: url, badge: badge, saveToAlbum: saveToAlbum, onPicked: onPicked)
       {
         Task {
-          do { try await saving.value } catch { onFailure() }
+          let recorder = Analytics.shared.student
+          do {
+            try await saving.value
+            recorder?.record(.album, ["stage": .enumCase("saved")])
+          } catch {
+            recorder?.record(.album, ["stage": .enumCase("failed")])
+            onFailure()
+          }
         }
       }
     }

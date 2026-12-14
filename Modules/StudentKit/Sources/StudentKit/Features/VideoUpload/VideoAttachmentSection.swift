@@ -9,6 +9,7 @@ import SwiftUI
 /// visually neutral; only a terminal failure surfaces upload semantics.
 @available(iOS 17.0, macOS 14.0, *)
 struct VideoAttachmentSection: View {
+  @State private var submission: VideoSubmission
   let draftID: UUID
   let slot: VideoAttachment.SetSlot?
   let studentID: UUID
@@ -17,13 +18,8 @@ struct VideoAttachmentSection: View {
   @State private var albumSaveFailed = false
   let badge: VideoBadgeInfo?
   let playback: SetEntryVideoPlayer
-  /// Set-log id when the row was already logged; nil until first commit.
   let initialSetLogID: UUID?
-  /// Lazily creates the set log (preserving completion state) so a video can
-  /// attach to a not-yet-completed set.
   let resolveSetLogID: @MainActor () async -> UUID?
-  /// Runs before presenting the camera/library picker so the host can flush
-  /// unsaved entry state that must survive any presentation churn.
   let onWillPick: (() -> Void)?
 
   @State private var resolvedSetLogID: UUID?
@@ -38,9 +34,7 @@ struct VideoAttachmentSection: View {
   @State private var playbackErrorMessage: String?
   @State private var isLoadingPlayback = false
   @State private var playbackLoadRevision = 0
-  /// True from the moment a video is chosen until the upload manager owns a
-  /// row for it. Covers the otherwise feedback-less window where the picked
-  /// file is copied from the picker, until `enqueue` emits its first `.pending` event.
+  /// Covers the picker copy until the manager publishes its pending row.
   @State private var isPreparing = false
   @State private var importTask: Task<Void, Never>?
 
@@ -50,7 +44,7 @@ struct VideoAttachmentSection: View {
   }
 
   init(
-    draftID: UUID,
+    draftID: UUID, target: VideoSubmission.Target? = nil,
     slot: VideoAttachment.SetSlot? = nil,
     studentID: UUID,
     trainingDate: Date,
@@ -61,6 +55,7 @@ struct VideoAttachmentSection: View {
     resolveSetLogID: @escaping @MainActor () async -> UUID?,
     onWillPick: (() -> Void)? = nil
   ) {
+    _submission = State(initialValue: VideoSubmission(studentID: studentID, target: target))
     self.draftID = draftID
     self.slot = slot
     self.studentID = studentID
@@ -186,6 +181,7 @@ struct VideoAttachmentSection: View {
       .permissionNotices(permissionPrompt)
       .fullScreenCover(isPresented: $showingCamera) {
         CameraRecorderView(
+          submission: submission,
           maxDurationSeconds: videoViewModel.maxDurationSeconds,
           isPresented: $showingCamera,
           onPicked: { url in
@@ -200,7 +196,8 @@ struct VideoAttachmentSection: View {
           },
           badge: { badge },
           onAlbumSaveFailure: { albumSaveFailed = true },
-          allDayFlow: true
+          allDayFlow: true,
+          startVisit: { CameraVisit(slot: slot, log: resolvedSetLogID ?? initialSetLogID) }
         )
       }
       .fullScreenCover(
@@ -322,7 +319,7 @@ extension VideoAttachmentSection {
     #if os(iOS)
       let session = VideoTrimSession(
         sourceURL: movie.url,
-        maxDurationSeconds: videoViewModel.maxDurationSeconds,
+        maxDurationSeconds: videoViewModel.maxDurationSeconds, submission: submission,
         onSave: { editedURL in
           activeLibraryTrimSession = nil
           libraryVideoToTrim = nil
@@ -350,7 +347,8 @@ extension VideoAttachmentSection {
   private func attach(sourceURL: URL) async {
     await videoViewModel.attach(
       sourceURL: sourceURL, draftID: draftID, studentID: studentID,
-      trainingDate: trainingDate, slot: slot, resolveSetLogID: { await ensureSetLogID() })
+      trainingDate: trainingDate, slot: slot, receipt: submission.consume(),
+      resolveSetLogID: { await ensureSetLogID() })
     // A local persistence failure may produce no row event. Restore the
     // controls explicitly so the error remains actionable.
     if videoViewModel.processingFailureMessage(forDraftID: draftID) != nil {

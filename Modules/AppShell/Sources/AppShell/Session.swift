@@ -32,7 +32,11 @@ public final class Session {
   static let logger = Logger(subsystem: "com.meetpr.app.appshell", category: "auth")
 
   public var showsSuspensionNotice = false
-  public internal(set) var state: State = .anonymous
+  public internal(set) var state: State = .anonymous {
+    didSet { if state != oldValue { analyticsIdentityChanged?() } }
+  }
+  @ObservationIgnored var analyticsIdentityChanged: (() -> Void)?
+  @ObservationIgnored private(set) var restoredLogin = true
   /// True once the cold-start session restore has settled, whatever it settled on.
   public private(set) var hasBootstrapped = false
 
@@ -118,8 +122,13 @@ public final class Session {
       refreshToken: refreshToken, cachedUser: cachedUser, generation: generation)
   }
 
-  public func analyticsAccessToken() async -> String? {
-    await tokenStore.accessToken()
+  func analyticsAccessToken(generation: UInt, userID: UUID?) async -> String? {
+    guard let userID, isCurrentSession(generation), case .authenticated(let user) = state,
+      user.id == userID, let token = await tokenStore.accessToken(),
+      isCurrentSession(generation), case .authenticated(let current) = state,
+      current.id == userID
+    else { return nil }
+    return token
   }
 
   private func settleBootstrapRefresh(
@@ -158,6 +167,7 @@ public final class Session {
   }
 
   public func logout() async {
+    restoredLogin = false
     let generation = beginSessionTransition(keepingCleanupTokens: true)
     // Remove the authenticated role subtree before session cleanup mutates its
     // dependencies. The logout hook still has access to the current token, so
@@ -353,6 +363,7 @@ extension Session {
     await tokenStore.saveUser(result.user)
     guard isCurrentSession(generation) else { throw CancellationError() }
     rememberAccessToken(result.accessToken)
+    restoredLogin = false
     state = .authenticated(result.user)
     return result
   }

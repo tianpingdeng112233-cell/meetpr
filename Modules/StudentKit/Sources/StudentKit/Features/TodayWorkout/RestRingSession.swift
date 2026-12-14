@@ -1,3 +1,4 @@
+import Analytics
 import Foundation
 import Observation
 
@@ -21,6 +22,17 @@ final class RestRingSession {
   private let now: () -> Date
   private let feedback: (RestRingModel.Alert) -> Void
   private var ticker: Task<Void, Never>?
+  @ObservationIgnored var capture: () -> StudentRecorder? = { Analytics.shared.student }
+  @ObservationIgnored var context: () -> (UUID?, TodayWorkoutSetRowDraft?) = { (nil, nil) }
+  private var activeTimer: (StudentRecorder, StudentProperties)?
+
+  private func track(_ stage: String, extra: StudentProperties = [:]) {
+    guard let recorder = activeTimer?.0 ?? capture() else { return }
+    let (day, row) = context()
+    var props = activeTimer?.1 ?? row?.eventContext(day: day) ?? [:]
+    props["stage"] = .enumCase(stage)
+    recorder.record(.timer, props.merging(extra) { _, updated in updated })
+  }
 
   init(
     controller: any RestTimerActivityControlling,
@@ -57,6 +69,7 @@ final class RestRingSession {
 
   func firstSettingsDidAppear() {
     guard presentation == .firstSettings, settings.needsFirstSettings else { return }
+    track("guide")
     settings.didPresentFirstSettings()
     persist(settings)
   }
@@ -79,12 +92,15 @@ final class RestRingSession {
     tick()
     switch model.phase {
     case .idle: start(seconds: seconds, exercise: exercise)
-    case .running: presentation = .countdown
+    case .running:
+      track("open")
+      presentation = .countdown
     case .done: end()
     }
   }
 
   func openSettings() {
+    track("open")
     hintIsVisible = false
     settings.useRing()
     persist(settings)
@@ -107,6 +123,20 @@ final class RestRingSession {
     ticker?.cancel()
     clock = now()
     model.start(seconds: seconds, exercise: exercise, at: clock)
+    if let recorder = capture() {
+      let (day, row) = context()
+      var data = row?.eventContext(day: day) ?? [:]
+      data["operation_id"] = .id(UUID())
+      data["plan_day_id"] = day.map(AnalyticsValue.id)
+      data["offset_min"] = .int(TimeZone.current.secondsFromGMT() / 60)
+      if let row {
+        data["kind"] = .enumCase(row.isAccessory ? "accessory" : "main")
+        data["preset_sec"] = .int(
+          row.isAccessory ? settings.accessorySeconds : settings.mainSeconds)
+      }
+      activeTimer = (recorder, data)
+      track("start", extra: ["start_sec": .int(model.totalSeconds)])
+    }
     applyAlertSettings()
     if let endsAt = model.endsAt {
       controller.start(endsAt: endsAt, totalSeconds: model.totalSeconds)
@@ -124,19 +154,32 @@ final class RestRingSession {
   func adjust(by delta: Int) {
     guard model.phase == .running else { return }
     clock = now()
+    let before = model.remaining(at: clock)
     feedback(
       model.adjust(
         by: delta, at: clock, foreground: foreground,
         vibration: settings.vibration, sound: settings.sound))
+    let change = model.remaining(at: clock) - before
+    if change != 0 {
+      track(change > 0 ? "add" : "subtract", extra: ["delta_sec": .int(abs(change))])
+    }
     if model.phase == .running, let endsAt = model.endsAt {
       controller.update(endsAt: endsAt, totalSeconds: model.totalSeconds)
     } else {
+      track("elapsed")
+      activeTimer = nil
       controller.end()
       if presentation == .countdown { presentation = nil }
     }
   }
 
-  func end() {
+  func end() { end(reason: "stop") }
+
+  private func end(reason: String) {
+    if model.phase == .running, activeTimer != nil {
+      track(model.remaining(at: now()) == 0 ? "elapsed" : reason)
+    }
+    activeTimer = nil
     ticker?.cancel()
     pendingBackgroundCompletion = false
     model.end()
@@ -145,7 +188,7 @@ final class RestRingSession {
   }
 
   func completeToday() {
-    end()
+    end(reason: "workout_end")
     presentation = nil
   }
 
@@ -168,6 +211,8 @@ final class RestRingSession {
       vibration: settings.vibration, sound: settings.sound)
     feedback(alert)
     if before == .running, model.phase != .running {
+      if activeTimer != nil { track("elapsed") }
+      activeTimer = nil
       if foreground { controller.end() } else { pendingBackgroundCompletion = true }
       if presentation == .countdown { presentation = nil }
     }

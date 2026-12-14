@@ -24,9 +24,10 @@ public actor EventQueueStore {
     self.now = now
   }
 
-  func enqueue(_ event: AnalyticsEnvelope) {
+  func enqueue(_ event: AnalyticsEnvelope, origin: EventOrigin? = nil) {
     loadIfNeeded()
     pruneExpired()
+    queue.origins[event.id] = origin
     queue.events.append(event)
     enforceCapacity()
     persist()
@@ -44,6 +45,20 @@ public actor EventQueueStore {
     loadIfNeeded()
     pruneExpiredAndPersistIfNeeded()
     return Array(queue.events.lazy.filter { !excludedIDs.contains($0.id) }.prefix(max(0, limit)))
+  }
+
+  func origin(for eventID: UUID) -> EventOrigin? {
+    queue.origins[eventID]
+  }
+
+  func batch(excluding ids: Set<UUID>) -> [AnalyticsEnvelope] {
+    let available = events(limit: capacity, excluding: ids)
+    guard let first = available.first else { return [] }
+    let origin = queue.origins[first.id]
+    return Array(
+      available.filter {
+        $0.schemaVersion == first.schemaVersion && queue.origins[$0.id] == origin
+      }.prefix(50))
   }
 
   func feedback() -> [FrictionFeedbackPayload] {
@@ -125,6 +140,8 @@ public actor EventQueueStore {
   }
 
   private func persist() {
+    let retained = Set(queue.events.map(\.id))
+    queue.origins = queue.origins.filter { retained.contains($0.key) }
     do {
       try FileManager.default.createDirectory(
         at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)

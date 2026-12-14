@@ -188,7 +188,7 @@ struct SetEntrySheet: View {
 
             if let videoViewModel, let studentID {
               VideoAttachmentSection(
-                draftID: draft.id,
+                draftID: draft.id, target: draft.submissionTarget,
                 slot: draft.pendingVideoSlot,
                 studentID: studentID,
                 trainingDate: trainingDate,
@@ -679,11 +679,6 @@ extension SetEntrySheet {
     syncDraftEdits()
     Task {
       if await viewModel.commitSet(rowIndex: rowIndex, failed: failed) {
-        SetEntryAnalytics.trackCommit(
-          draft: liveDraft,
-          videoViewModel: videoViewModel,
-          failed: failed
-        )
         dismiss()
       }
     }

@@ -6,6 +6,9 @@ struct CompletedVideoPlayerHeader: View {
   let close: () -> Void
   let onReview: (() -> Void)?
   let saveButton: VideoBadgeSaveButton?
+  var reviewReady = false
+  var onReviewShown: (() -> Void)?
+  @Environment(\.scenePhase) private var scene
 
   var body: some View {
     HStack(alignment: .top) {
@@ -34,6 +37,9 @@ struct CompletedVideoPlayerHeader: View {
           .contentShape(.rect)
         }
         .accessibilityIdentifier("completedVideo.review")
+        .onChange(of: reviewReady && scene == .active, initial: true) { _, ready in
+          if ready { onReviewShown?() }
+        }
       }
     }
     .buttonStyle(.plain)

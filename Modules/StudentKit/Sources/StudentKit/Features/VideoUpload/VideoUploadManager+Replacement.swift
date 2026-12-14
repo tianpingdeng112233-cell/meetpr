@@ -45,8 +45,12 @@ extension VideoUploadManager {
     if record.pendingDraftID != nil { record.status = .pending }
     try await repository.save(record)
     committed = true
+    delivery("replaced", record)
+    confirmedVideo(
+      attachmentID, student: record.studentID,
+      log: record.pendingDraftID == nil ? record.setLogID : nil, slot: record.pendingSetSlot)
     guard !removingRecordIDs.contains(attachmentID) else { throw CancellationError() }
     try? FileManager.default.removeItem(at: sourceURL)
-    await retry(attachmentID: attachmentID)
+    await retry(attachmentID: attachmentID, manual: false)
   }
 }

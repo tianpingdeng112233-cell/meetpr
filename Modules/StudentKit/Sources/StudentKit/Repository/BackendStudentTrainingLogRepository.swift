@@ -159,3 +159,35 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
     }
   }
 }
+
+/// Picker reads the current attachment facts together with the logs. A cached
+/// missing attachment is insufficient evidence for a data-only send.
+extension BackendStudentTrainingLogRepository: SharingLogReader {
+  func sharingLogs(studentID: UUID, range: ClosedRange<Date>) async throws -> SharingLogs {
+    let response = try await api.allStudentSetLogs(
+      studentID: studentID,
+      from: WireFormatting.dateOnlyString(from: range.lowerBound),
+      endDate: WireFormatting.exclusiveEndDateOnlyString(closedUpperBound: range.upperBound),
+      accessToken: try await session.accessToken())
+    var result = SharingLogs(
+      rows: response.planned.map { $0.toDomain() }, added: response.added,
+      unassigned: response.unassigned)
+    for row in response.planned where row.hasVideoSnapshot {
+      result.known.insert(row.id)
+      result.ready[row.id] = row.readyVideoID
+    }
+    return result
+  }
+}
+
+struct SharingLogs: Sendable {
+  var rows: [StudentSetLog]
+  var added: [StudentAddedSetLog] = []
+  var unassigned: [AllStudentSetLogsDTO.Unassigned] = []
+  var known = Set<UUID>()
+  var ready = [UUID: UUID]()
+}
+
+protocol SharingLogReader: Sendable {
+  func sharingLogs(studentID: UUID, range: ClosedRange<Date>) async throws -> SharingLogs
+}

@@ -6,14 +6,14 @@ extension VideoAttachmentViewModel {
   /// repository for an ID; a failed save or load-generation change keeps it.
   func attach(
     sourceURL: URL, draftID: UUID, studentID: UUID, trainingDate: Date,
-    slot: VideoAttachment.SetSlot? = nil,
+    slot: VideoAttachment.SetSlot? = nil, receipt: VideoSubmission.Receipt? = nil,
     resolveSetLogID: @MainActor () async -> UUID?
   ) async {
     clearProcessingFailure()
     do {
       let record = try await manager.retainForSet(
         sourceURL: sourceURL, draftID: draftID, studentID: studentID,
-        trainingDate: trainingDate, slot: slot)
+        trainingDate: trainingDate, slot: slot, receipt: receipt)
       apply(.updated(record, progress: 0))
       // No set ID yet (offline or the save is still queued) is the normal
       // pending path: the retained row stays and binds once the set saves.
@@ -24,6 +24,7 @@ extension VideoAttachmentViewModel {
         try? FileManager.default.removeItem(at: sourceURL)
       }
     } catch {
+      receipt?.fail()
       reportVideoProcessingFailure(draftID: draftID)
     }
   }
@@ -65,17 +66,20 @@ extension VideoAttachmentViewModel {
     }
   }
 
-  func retryPending(_ record: VideoAttachment, workout: TodayWorkoutViewModel?) async {
+  func retryPending(_ record: VideoAttachment, workout: TodayWorkoutViewModel?, manual: Bool = true)
+    async
+  {
     if let workout, let draft = matchingDraft(for: record, in: workout) {
       if let queue = workout.setSyncQueue,
         let pending = queue.records.first(where: {
           $0.isPending && $0.draft.id == draft.id && $0.trainingDate == record.trainingDate
         }), await !manager.needsReplacement(attachmentID: record.id)
       {
+        if manual { await manager.delivery("retry", record) }
         queue.retryNow(dayID: pending.dayID)
         return
       }
-      await retryPending(record) {
+      await retryPending(record, manual: manual) {
         if let id = workout.videoSetLogID(draftID: draft.id, trainingDate: record.trainingDate) {
           return id
         }
@@ -83,13 +87,14 @@ extension VideoAttachmentViewModel {
           draftID: draft.id, trainingDate: record.trainingDate)
       }
     } else {
-      await retryPending(record) { nil }
+      await retryPending(record, manual: manual) { nil }
     }
   }
 
   func retryPending(
-    _ record: VideoAttachment, resolveSetLogID: @MainActor () async -> UUID?
+    _ record: VideoAttachment, manual: Bool = true, resolveSetLogID: @MainActor () async -> UUID?
   ) async {
+    if manual { await manager.delivery("retry", record) }
     if await manager.needsReplacement(attachmentID: record.id) {
       missingAttachment = record
       return

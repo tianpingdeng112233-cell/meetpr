@@ -237,8 +237,17 @@ struct StudentBlackGoldChatView: View {
     .onChange(of: coordinator.feedbackItems, initial: true) { _, feedback in
       viewModel.updateReportedFeedback(feedback)
     }
+    .onChange(of: isVisible && isOnScreen, initial: true) { _, visible in
+      if visible {
+        sendCoordinator.chatVisit = MessageVisit(kind: "chat")
+        sendCoordinator.chatVisit?.record("open")
+      } else {
+        endChatVisit()
+      }
+    }
     .onAppear { isOnScreen = true }
     .onDisappear {
+      endChatVisit()
       isOnScreen = false
       viewModel.isReadingActive = false
     }
@@ -810,6 +819,7 @@ struct StudentBlackGoldChatView: View {
       videoID: selection.id,
       url: selection.url,
       markers: selection.markers,
+      visit: feedbackPlayback.visit,
       badge: selection.badge,
       markersFailed: selection.markersFailed,
       onSeek: { _ in },
@@ -837,6 +847,11 @@ struct StudentBlackGoldChatView: View {
 
   /// The student can actually see the timeline: entry positioning is done, the reason
   /// page is not covering it, and no menu, picker or media viewer sits on top.
+  private func endChatVisit() {
+    sendCoordinator.chatVisit?.record("exit")
+    sendCoordinator.chatVisit = nil
+  }
+
   private var isReadingTimeline: Bool {
     isOnScreen && isVisible && scenePhase == .active && didChooseInitialScrollPosition
       && !isPositioningEntry && viewModel.reportStep != .reason && !showsReportMenu
@@ -1059,6 +1074,7 @@ struct StudentFeedbackChatCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space3) {
       FeedbackChatSummary(feedback: feedback)
+        .modifier(VisibleFeedbackText(item: feedback, active: isVisible, opened: nil))
       if feedback.videoID != nil {
         if let video = feedback.video {
           Button {
@@ -1071,6 +1087,9 @@ struct StudentFeedbackChatCard: View {
           }
           .buttonStyle(.plain)
           .disabled(playback.resolvingFeedbackID != nil)
+          .modifier(
+            VisibleFeedbackText(item: feedback, active: isVisible, opened: nil, videoCover: true)
+          )
           .accessibilityIdentifier("coach.feedback.video.\(feedback.id)")
           .accessibilityLabel(
             StudentStrings.replacing(
@@ -1208,12 +1227,18 @@ private struct StudentPendingMessageRow: View {
           Label(StudentStrings.localized(.studentBlackGoldChatView025), systemImage: "clock")
             .font(.MeetPR.mono(size: MeetPRFontMetrics.size10))
             .foregroundStyle(Color.MeetPR.textDim)
-        case .failed:
+        case .failed(let error):
           Button(action: retry) {
             Label(
-              StudentStrings.localized(.studentBlackGoldChatView026), systemImage: "arrow.clockwise"
+              StudentStrings.localized(
+                error as? SetRefSendError == .needsTrainingRetry
+                  ? .coachVideoResumeTraining
+                  : error is SetRefSendError ? .coachVideoFailedRetry : .studentBlackGoldChatView026
+              ),
+              systemImage: "arrow.clockwise"
             )
-            .font(.MeetPR.mono(size: MeetPRFontMetrics.size10, weight: .bold))
+            .font(.MeetPR.footnote)
+            .frame(minHeight: MeetPRSpacing.minimumHitTarget)
             .foregroundStyle(Color.MeetPR.danger)
           }
         case .confirmed:

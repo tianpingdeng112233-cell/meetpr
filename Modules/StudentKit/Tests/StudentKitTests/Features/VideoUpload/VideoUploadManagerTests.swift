@@ -1,3 +1,4 @@
+import Analytics
 import CoreModels
 import Foundation
 import Networking
@@ -9,6 +10,9 @@ import Testing
   let harness = VideoUploadHarness(exporter: MockVideoExporter(duration: 30, exportedBytes: 2_560))
   let setLogID = UUID()
   let studentID = UUID()
+  let events = EventSample()
+  let owner = UUID()
+  await harness.manager.observeDeliveries { $0 == studentID ? (owner, events.recorder) : nil }
 
   let record = try await harness.manager.enqueue(
     sourceURL: harness.sourceURL,
@@ -17,6 +21,12 @@ import Testing
   )
   let uploaded = try await waitForStatus(harness.repository, id: record.id, oneOf: [.uploaded])
 
+  try await waitUntil { events.props("delivery").count == 2 }
+  let outcomes = events.props("delivery")
+  #expect(outcomes.compactMap { $0["stage"] } == [.enumCase("confirm"), .enumCase("linked")])
+  #expect(outcomes.first?["send_id"] == outcomes.last?["send_id"])
+  #expect(outcomes.last?["set_log_id"] == .id(setLogID))
+  #expect(outcomes.last?["attachment_id"] == .id(harness.service.remoteAttachmentID))
   // 2560 bytes at 1024-byte parts → 3 parts, uploaded serially in order.
   let calls = await harness.service.calls
   #expect(

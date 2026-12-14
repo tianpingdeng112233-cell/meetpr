@@ -48,8 +48,6 @@ public struct StudentRootView: View {
   @State private var workoutPlanHandoff: TodayWorkoutPlanHandoff?
   @State private var planRevision = 0
   @State private var planProjectionUpdate: StudentPlanView?
-  @State private var nextWorkoutSource: WorkoutSource?
-  @State private var workoutStartedAt: Date?
   @State private var pendingImportedHistoryReview: PendingImportedHistoryReview?
   @State private var importedHistoryReviewQueue: [PendingImportedHistoryReview] = []
   @State private var importedHistoryRefreshToken = 0
@@ -197,7 +195,7 @@ public struct StudentRootView: View {
           studentID: studentID,
           plans: plans,
           logs: logs,
-          videoManager: resolvedVideoUploads.manager
+          videoManager: resolvedVideoUploads.manager, replay: resolvedVideoUploads.replayRepository
         ).sharingContext()
       )
     } else {
@@ -276,7 +274,6 @@ extension StudentRootView {
           planRevision: planRevision,
           planProjectionUpdate: planProjectionUpdate,
           planRefreshRevision: trainingPlanRefreshTrigger.revision,
-          workoutStartedAt: $workoutStartedAt,
           notifications: notifications,
           onOpenPlanNotification: openPlanNotification,
           onPlanChanged: propagatePlanProjection,
@@ -396,7 +393,6 @@ extension StudentRootView {
       await weightEntry.load()
       guard invitation == nil else { return }
       handlePushRoute(pushRoute)
-      Analytics.shared.screen(.todayWorkout)
       await TrainingReminderBootstrap.reconcile(
         studentID: studentID,
         services: .live
@@ -422,18 +418,15 @@ extension StudentRootView {
         selectedTab = .training
       }
     }
-    .onChange(of: selectedTab) { _, newTab in
+    .onChange(of: selectedTab, initial: true) { oldTab, newTab in
       guard invitation == nil else { return }
-      trainingPlanRefreshTrigger.handleTabSelection(newTab)
+      if oldTab != newTab { trainingPlanRefreshTrigger.handleTabSelection(newTab) }
       switch newTab {
       case .coach:
         break
       case .training:
-        Task { await weightEntry.load() }
-        workoutStartedAt = Date()
+        if oldTab != newTab { Task { await weightEntry.load() } }
         Analytics.shared.screen(.todayWorkout)
-        Analytics.shared.workoutLogStarted(source: nextWorkoutSource ?? .calendar)
-        nextWorkoutSource = nil
       case .growth:
         Analytics.shared.screen(.progressHistory)
         Task { await runImportedHistoryBackfill() }

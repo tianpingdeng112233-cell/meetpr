@@ -1,0 +1,32 @@
+# 127 学员训练统计与分享训练组 · iOS
+
+2026-12-14 · T2 / P1 · [规格](../../specs/127-student-telemetry/SPEC.md) · [验收清单](../../specs/127-student-telemetry/ACCEPTANCE.md) · [协议](../../specs/127-student-telemetry/WIRE.md) · [讨论记录索引](../../specs/127-student-telemetry/TRACE.md)
+
+基线为 origin/release/1.0 的 0f8b3df5（#561）。远端 docs/126-injury-consent 已占 126，本卡改用 127，技术分支 codex/student-telemetry-126 不改号。沿用 1.0 (50) 候选清单，未切包。跨端同一规格，以下只记录本仓实装和自测。合并须等 David。
+
+## 操作和边界
+
+- A1 使用原有「使用数据说明」弹层，原正文和链接不变，保留明确同意或暂不同意。对照官网 origin/master 的 b956e6b，版本为 2.3。原「知道了」和 2.2 均不构成有效同意，拒绝后仍能使用业务。登录页原来的链接文案不能当作行为采集授权。没有增加注册弹窗、登录拦截或重新启用延期的 #496。DemoStudent 不采集。未同意时不创建分析队列、诊断和独立反馈，授权后不补记之前的冷启。同意只覆盖行为分析，用户主动提交体验反馈走原独立接口。
+- A2 登录状态改变时失效旧许可，按环境、同意版本、账号和登录代次隔离。冷启动恢复同一代次可重发，事件保留入队时的版本和 build。旧无归属队列保持原样，禁止套用新账号。已签名批次和独立反馈使用 X-MeetPR-Event-Auth，缺凭证不发送。服务端须先兼容独立反馈增加的 app_version 和 build。业务离线队列和分析队列分离。
+- A3 由 Analytics 生产编码器生成两份合成样本供后端 PostgreSQL 临时库回放。本仓不访问线上库。真实入库、去重和故障验收以 085 的证据为准。
+- A4 绑定申请、资料、回顾、成长按真实动作归因，取消与浏览不充当成功。训练页从首次有效操作开始，写组成功或进入可靠业务队列才记结果。区分逐组、整动作、长按补全、先记录再长按、补录、原始完成来源与后改。静默补齐由权威数据核对。键盘按有效编辑结算，批量目标的 field_edit 共用 fill 的 operation_id，单切 RPE/RIR 不作为清空。计时器沿用实际开始、调整与结束信号。
+- A5 录制按设备就绪、实际开录、镜头、权限和中断记录，开录耗时从就绪起算。剪辑基线采用系统选区。用户确认发送时冻结业务目标和 send_id，导出失败沿同一 ID。普通组携带计划组和动作序号，自加动作按实际训练日、动作和序号。绑定后沿用真实日志，自动续传不算新确认，手动重试、换片、移除分列。客户端上传完成不能证明送达，1h、24h 和观察不足以服务端首次就绪和目标挂接对账。
+- A6 文字前台停留和视频封面可见分别判断，加载失败不算完成组入口展示。点评主动点击、打点、标注加载与停留按会话记录。动作留言在创建会话前记确认，建会话失败和后续发送共用访问标识。聊天、动作留言、选组分列，不读正文。后续教练有消息与明确同组关联、后续训练次数复用由后端分开核对。
+- A7 / A7b 保留原选组范围。对照本人 scope=all 当天已完成或失败且非 assumed 的真实日志，加载失败和没有记录分开。旧接口没有 ready_video_id 时兼容视频墙，列表截断或本地已上传与服务端结果冲突时禁止降为仅数据。计划组有片须等真实日志挂接，失败需显式重试，未绑草稿引导回训练页重试。完成后候选缺失待独立跟踪，未看到可分享组不能推断记录丢失。
+- A8 上线前复核政策对新增互动分类、业务 UUID 关联和留存的披露，国内和 Global 均需核对。保护门禁包括服务端 085 / 0104 先行、人工确认和 T2 合并。若需回退，停止新版采集并回退应用，保留业务记录、原始队列和增量结构。不发布、不迁移、不删除数据。A9–A11 的网页和数据库验收分别在前后端仓办理。
+
+## 模拟器
+
+XcodeBuildMCP 指定 iPhone 17e（iOS 27.2），MeetPR-DemoStudent，仅合成学员数据。查看 [聊天加号菜单](evidence/127-ios/plus-open.jpg)、[未选择时按钮禁用](evidence/127-ios/picker-ready.jpg)、[选中计划组后仍须明确发送](evidence/127-ios/selected.jpg)。没有向真实教练发送消息，有视频、失败和重试走模拟传输测试。未做真机拍摄、生产账号升级、跨设备弱网上传或线上查询。
+
+## 回归和证据
+
+- 先红后绿，AnalyticsAPITests 首先复现未同意仍产生反馈、签名头缺失和反馈版本缺失，EventFlusherTests 首先复现切换账号后重试持有旧批次。StudentTelemetryTests 首先复现逐组和整动作混淆。新增接口先以未实现的编译失败验证，再用生产模块对相同输入核对事件。测试只使用合成数据。日志目录 /tmp/mpr126-ios，原始样本 /tmp/mpr126-ios.json 和 /tmp/mpr126-ios-legacy.json。
+- 收货指出补录入口自调用，已恢复原 attemptKey 和每轮写入槽位重置逻辑。补充同意冷启动、批填关联、目标冲突、待绑重试、普通组和自加动作确认、可见性与建会话失败的定向返修。
+- 08:12 远端 release/1.0 更新至 df3630d5。核实 #563 只增加伤病同意的规格和词汇，无本卡业务代码变化。独立复核又发现 scope=all 混合响应含孤立组时整页解码失败。mixedScopeKeepsCandidatesWhenARecordedSetHasLostItsPlan 先复现 logs[1].planExerciseId 为 null 的解码错误，修复后保留完整计划组和自加组。孤立组只提供 ID、日期与结果摘要给分母，不生成候选。detachedLogsAffectOnlyCoverageOnTheirRecordedDay 核对排除 assumed、异日并保留失败组。
+- Swift Testing 实跑 Analytics 34、AppShell 158、ChatUI 125、Networking 168 通过。最后一轮独立反馈签名和版本见 current-analytics.log。同意版本、冷启、登录代次和两个地区提示见 shell-stable.log。计划组挂片、失败重试和建会话确认见 chat-current2.log。孤立组修复前后见 orphan-proper-red.log 和 orphan-green.log。
+- StudentKit 并发全量中 TodayWorkoutQuickLogTests 已通过。旧视频诊断测试曾把未同意当作可写入队列，本轮因门禁收紧失败。改为显式同意的正常测试，另加无同意时不创建事件目录的负例。并发时多条上传异步等待同时超时，按原断言串行复跑，未放宽等待条件。详情见 student-full.log 和 student-serial.log。
+- StudentKit 以 swift test --package-path Modules/StudentKit --no-parallel --jobs 4 -Xswiftc -gnone 复跑 1,541 项通过，含 3 项原有个人资料 known issue。TodayWorkoutQuickLogTests、上传队列竞态、无同意视频诊断、选组、键盘和点评定向断言均通过。五模块共 2,026 项。94 个变更 Swift 文件的 SwiftLint strict、swift-format strict 和 git diff --check 均通过。
+- iPhone 17e 的 DemoStudent 测试宿主仅使用内存仓库。原配置依赖包未开 @testable，单次 test_sim 传 ENABLE_TESTABILITY=YES、SWIFT_OPTIMIZATION_LEVEL=-Onone、SWIFT_COMPILATION_MODE=incremental、-parallel-testing-enabled NO、-only-testing:MeetPRTests/AnalyticsNoticeHostTests。未改发版配置。3/3 通过。XCTest 附件来自 test_sim_2026-12-14T08-30-48-721Z_pid49643_56d4c84a.xcresult。
+- [同意提示](evidence/127-ios/AnalyticsNotice.png) 可见暂不同意、同意和原政策链接。宿主单独加载真实弹层，没有切换真实账户或开启 Demo 分析。[补记三组](evidence/127-ios/QuickLog.png) 使用原 QuickLogSheet 和 TodayWorkoutViewModel.quickLog，核对三条真实内存记录。当前版本全天训练列表不挂旧补记按钮，未擅自恢复入口，未声称由训练首屏点入。
+- 对照 [自动附片](evidence/127-ios/Attached.png) 与 [失败重传提示](evidence/127-ios/Retry.png)，两种状态下均没有去掉视频的控件。宿主真实选组后、未点发送时出站队列为空。与 ChatUI 的 failedAttachmentMustRecoverBeforeRetrySendsSameIntent 联合验证失败不会仅发送数据，重试仍用同一个意图。

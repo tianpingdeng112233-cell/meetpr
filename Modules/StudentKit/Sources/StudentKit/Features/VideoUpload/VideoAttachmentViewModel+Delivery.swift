@@ -31,9 +31,9 @@ extension VideoAttachmentViewModel {
         continue
       }
       if record.pendingDraftID != nil {
-        await retryPending(record, workout: workout)
+        await retryPending(record, workout: workout, manual: !afterReplacement)
       } else {
-        await manager.retry(attachmentID: record.id)
+        await manager.retry(attachmentID: record.id, manual: !afterReplacement)
       }
     }
   }

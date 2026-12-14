@@ -15,7 +15,7 @@ enum SetRefVideoResolution: Sendable {
 }
 
 struct SetRefSendOperation: Sendable {
-  let intent: SetRefSendIntent
+  var intent: SetRefSendIntent
   var videoResolution: SetRefVideoResolution
 
   var editableIntent: SetRefSendIntent {
@@ -27,6 +27,14 @@ struct SetRefSendOperation: Sendable {
 }
 
 extension ChatSendCoordinator {
+  func makeSetRefIntent(
+    in conversationID: UUID, candidate: SetRefShareCandidate, note: String?
+  ) throws -> SetRefSendIntent {
+    try makeSetRefIntent(
+      in: conversationID, source: candidate.source, note: note,
+      video: candidate.video.map(SetRefVideoSelection.required))
+  }
+
   public func makeSetRefIntent(
     in conversationID: UUID,
     source: SetRefSourceSnapshot,
@@ -43,21 +51,21 @@ extension ChatSendCoordinator {
       clientID: Self.makeClientID(),
       setRef: setRef,
       body: body,
-      video: video
+      video: video, pendingNote: source.source == .planned ? note : nil
     )
   }
 
   /// Enqueues an already-frozen intent. Repeated calls with the same intent
   /// reuse its client ID and cannot create a second in-flight operation.
   @discardableResult
-  public func sendSetRef(_ intent: SetRefSendIntent) -> String {
+  public func sendSetRef(_ intent: SetRefSendIntent, visit: MessageVisit? = nil) -> String {
     let videoResolution: SetRefVideoResolution
     switch intent.video {
     case .none:
       videoResolution = .resolved(nil)
     case .ready(let videoID):
       videoResolution = .resolved(videoID)
-    case .uploading:
+    case .uploading, .required, .needsTrainingRetry:
       videoResolution = .waiting
     }
     return enqueue(
@@ -67,7 +75,7 @@ extension ChatSendCoordinator {
       setRefOperation: SetRefSendOperation(
         intent: intent,
         videoResolution: videoResolution
-      )
+      ), visit: visit ?? MessageVisit(kind: "share")
     )
   }
 
@@ -106,9 +114,29 @@ extension ChatSendCoordinator {
       clientID: staged.clientID,
       setRef: staged.setRef,
       body: body,
-      video: staged.video
+      video: staged.video, pendingNote: note
     )
     return sendSetRef(intent)
+  }
+
+  func resolveSharedSet(
+    _ operation: SetRefSendOperation, key: ChatSendOperationKey, videoID: UUID?
+  ) async throws -> SetRefSendIntent {
+    let intent = operation.intent
+    guard intent.setRef.source == .planned, let videoID else { return intent }
+    guard case .required(let video) = intent.video,
+      let bound = await video.boundSource?(), bound.source == .logged, let id = bound.setLogId
+    else { throw SetRefSendError.videoUploadFailed }
+    try Task.checkCancellation()
+    let reference = try SetRefV1.normalizingSource(bound)
+    let body = SetRefCanonicalFormatter.body(for: reference, note: intent.pendingNote)
+    guard SetRefMessageLengthPolicy.isAllowed(body) else { throw SetRefSendError.messageTooLong }
+    let frozen = SetRefSendIntent(
+      conversationID: intent.conversationID, clientID: intent.clientID,
+      setRef: reference, body: body, video: .ready(videoID: videoID))
+    setRefOperations[key]?.intent = frozen
+    visits[key]?.bound(to: id)
+    return frozen
   }
 
   func resolveVideoID(
@@ -122,12 +150,30 @@ extension ChatSendCoordinator {
       break
     }
 
-    guard
-      case .uploading(let localAttachmentID, let events) = operation.intent.video
-    else {
-      return nil
+    // An upload stream is single-use. Re-resolve the same attachment on explicit retry.
+    let selection: SetRefVideoSelection?
+    if case .required(let video) = operation.intent.video {
+      selection = await video.selection()
+      try Task.checkCancellation()
+    } else {
+      selection = operation.intent.video
+    }
+    if case .needsTrainingRetry = selection { throw SetRefSendError.needsTrainingRetry }
+    if case .ready(let videoID) = selection {
+      setRefOperations[key]?.videoResolution = .resolved(videoID)
+      return videoID
+    }
+    guard case .uploading(let localAttachmentID, let events) = selection else {
+      throw SetRefSendError.videoUploadFailed
     }
 
+    return try await waitForVideo(events, localAttachmentID: localAttachmentID, key: key)
+  }
+
+  private func waitForVideo(
+    _ events: AsyncStream<SetRefVideoUploadEvent>, localAttachmentID: UUID,
+    key: ChatSendOperationKey
+  ) async throws -> UUID {
     for await event in events {
       try Task.checkCancellation()
       switch event {

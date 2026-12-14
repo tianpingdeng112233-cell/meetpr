@@ -5,6 +5,8 @@ import Network
 actor EventFlusher {
   typealias Sleeper = @Sendable (Duration) async throws -> Void
 
+  private let permit: CollectionPermit
+  private var isFlushing = false
   private let queue: EventQueueStore
   private let baseURL: URL
   private let transport: EventTransport
@@ -22,6 +24,7 @@ actor EventFlusher {
   private var lastScreen = AnalyticsScreen.dashboard
   private var eventPayloadTooLargeAttempts: [UUID: Int] = [:]
   private var deferredPayloadTooLargeEventIDs: Set<UUID> = []
+  private var deferredFeedbackIDs = Set<UUID>()
   private var feedbackPayloadTooLargeAttempts: [UUID: Int] = [:]
   private var periodicTask: Task<Void, Never>?
   private var reachability: AnalyticsReachability?
@@ -39,10 +42,12 @@ actor EventFlusher {
     build: String,
     privacyGateOpen: Bool,
     configResolved: Bool = false,
+    permit: CollectionPermit = CollectionPermit(),
     retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4), .seconds(8)],
     sleeper: @escaping Sleeper = { try await Task.sleep(for: $0) }
   ) {
     self.queue = queue
+    self.permit = permit
     self.baseURL = baseURL
     self.transport = transport
     self.accessTokenProvider = accessTokenProvider
@@ -86,11 +91,13 @@ actor EventFlusher {
   }
 
   func fetchConfig() async -> Bool {
+    guard privacyGateOpen, permit.active else { return false }
     defer { configResolved = true }
     let request = request(path: "events/config", method: "GET")
     do {
       let (data, response) = try await transport(request, Data())
-      guard let response = response as? HTTPURLResponse, response.statusCode == 200 else {
+      guard permit.active, let response = response as? HTTPURLResponse, response.statusCode == 200
+      else {
         return collectionEnabled
       }
       let config = try JSONDecoder().decode(AnalyticsConfig.self, from: data)
@@ -111,13 +118,17 @@ actor EventFlusher {
   }
 
   func flush() async {
-    guard privacyGateOpen, configResolved, collectionEnabled, sampledIn else { return }
+    guard !isFlushing, privacyGateOpen, permit.active, configResolved,
+      collectionEnabled, sampledIn
+    else { return }
+    isFlushing = true
+    defer { isFlushing = false }
     await flushEvents()
     await flushFeedback()
   }
 
   private func flushEvents() async {
-    let events = await queue.events(limit: 50, excluding: deferredPayloadTooLargeEventIDs)
+    let events = await queue.batch(excluding: deferredPayloadTooLargeEventIDs)
     guard !events.isEmpty else { return }
     await send(events: events)
   }
@@ -125,10 +136,11 @@ actor EventFlusher {
   private func send(events: [AnalyticsEnvelope]) async {
     guard !events.isEmpty else { return }
     let metadata = await session.current()
+    let origin = await queue.origin(for: events[0].id)
     let batch = EventBatch(
       anonID: metadata.anonID,
-      appVersion: appVersion,
-      build: build,
+      appVersion: origin?.appVersion ?? appVersion,
+      build: origin?.build ?? build,
       events: events
     )
     guard let body = try? encoder.encode(batch) else { return }
@@ -137,6 +149,7 @@ actor EventFlusher {
       return
     }
     let status = await send(path: "events", body: body)
+    guard permit.active else { return }
     debugLog("flush batch=\(events.count) status=\(status ?? -1)")
     switch status {
     case 204:
@@ -145,29 +158,36 @@ actor EventFlusher {
         deferredPayloadTooLargeEventIDs.remove(event.id)
       }
       await queue.removeEvents(ids: Set(events.map(\.id)))
-    case 413 where events.count > 1:
+    case 400, 422, 413:
+      guard events.count > 1 else {
+        await deferSingle(events[0], status: status)
+        return
+      }
       let midpoint = events.count / 2
       await send(events: Array(events[..<midpoint]))
       await send(events: Array(events[midpoint...]))
-    case 413:
-      // A small single event can receive a transient 413 from an intermediary.
-      // Keep it on disk and rotate only after a bounded number of attempts so
-      // later events can progress without treating 413 as a success ack.
-      let event = events[0]
-      let attempts = eventPayloadTooLargeAttempts[event.id, default: 0] + 1
-      eventPayloadTooLargeAttempts[event.id] = attempts
-      if attempts >= Self.unexpectedPayloadTooLargeRetryLimit {
-        deferredPayloadTooLargeEventIDs.insert(event.id)
-        await queue.moveEventsToBack(ids: [event.id])
-      }
     default:
       break
     }
   }
 
+  private func deferSingle(_ event: AnalyticsEnvelope, status: Int?) async {
+    guard status == 413 else {
+      deferredPayloadTooLargeEventIDs.insert(event.id)
+      return
+    }
+    let attempts = eventPayloadTooLargeAttempts[event.id, default: 0] + 1
+    eventPayloadTooLargeAttempts[event.id] = attempts
+    if attempts >= Self.unexpectedPayloadTooLargeRetryLimit {
+      deferredPayloadTooLargeEventIDs.insert(event.id)
+      await queue.moveEventsToBack(ids: [event.id])
+    }
+  }
+
   private func flushFeedback() async {
-    for payload in await queue.feedback() {
-      let cappedText = String(payload.text.prefix(500))
+    for payload in await queue.feedback() where !deferredFeedbackIDs.contains(payload.id) {
+      guard permit.active else { return }
+      let cappedText = payload.text.feedbackLimit
       if cappedText != payload.text {
         await queue.replaceFeedback(payload.withText(cappedText))
         continue
@@ -175,6 +195,11 @@ actor EventFlusher {
       guard let body = try? encoder.encode(payload) else { continue }
       let status = await send(path: "events/feedback", body: body)
       debugLog("feedback status=\(status ?? -1)")
+      guard permit.active else { return }
+      if status == 400 || status == 422 {
+        deferredFeedbackIDs.insert(payload.id)
+        continue
+      }
       if status == 204 {
         feedbackPayloadTooLargeAttempts[payload.id] = nil
         await queue.removeFeedback(id: payload.id)
@@ -215,17 +240,26 @@ actor EventFlusher {
         ],
         schemaVersion: 1,
         timestamp: Date()
-      ))
+      ), origin: EventOrigin(appVersion: appVersion, build: build))
   }
 
+}
+
+extension EventFlusher {
   private func send(path: String, body: Data) async -> Int? {
+    let token = await accessTokenProvider()
+    guard permit.permits(token: token) else { return nil }
     var attempt = 0
-    while true {
+    while !Task.isCancelled && permit.active && privacyGateOpen {
+      if attempt > 0 {
+        guard await accessTokenProvider() == token, permit.active else { return nil }
+      }
       var request = request(path: path, method: "POST")
-      authorize(&request, token: await accessTokenProvider())
+      authorize(&request, token: token)
       do {
         let (_, response) = try await transport(request, body)
-        guard let response = response as? HTTPURLResponse else { return nil }
+        guard permit.active, privacyGateOpen, let response = response as? HTTPURLResponse
+        else { return nil }
         let status = response.statusCode
         let isTransientFailure = status == 429 || (500...599).contains(status)
         guard isTransientFailure, attempt < retryDelays.count else {
@@ -236,8 +270,10 @@ actor EventFlusher {
       }
       let delay = retryDelays[attempt]
       attempt += 1
-      try? await sleeper(delay)
+      guard permit.active else { return nil }
+      do { try await sleeper(delay) } catch { return nil }
     }
+    return nil
   }
 
   private func request(path: String, method: String) -> URLRequest {
@@ -258,6 +294,7 @@ actor EventFlusher {
   private func authorize(_ request: inout URLRequest, token: String?) {
     if let token, !token.isEmpty {
       request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
+      request.setValue("required", forHTTPHeaderField: "X-MeetPR-Event-Auth")
     }
   }
 

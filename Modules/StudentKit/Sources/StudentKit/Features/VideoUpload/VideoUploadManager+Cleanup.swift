@@ -29,7 +29,7 @@ extension VideoUploadManager {
     await remove(attachmentID: attachmentID, waitsForPendingBinding: true)
   }
 
-  func remove(attachmentID: UUID, waitsForPendingBinding: Bool) async {
+  func remove(attachmentID: UUID, waitsForPendingBinding: Bool, replacing: Bool = false) async {
     // The teardown below clears the active/retry markers before the record
     // row disappears; a cancelParts-triggered session-finished sweep must not
     // treat that intermediate state as dormant and revive the upload.
@@ -63,6 +63,7 @@ extension VideoUploadManager {
     // fetchAll snapshot still carries an older persisted generation, so it can
     // never pass snapshot validation or reseed the in-memory authority.
     advanceUploadGeneration(recordID: attachmentID)
+    delivery(replacing ? "replaced" : "removed", record)
     broadcast(.removed(setLogID: record.setLogID, attachmentID: attachmentID))
   }
 

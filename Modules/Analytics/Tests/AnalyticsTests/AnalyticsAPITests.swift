@@ -43,8 +43,11 @@ import Testing
 @Test func feedbackTextIsTrimmedAndCappedAtFiveHundredCharacters() async throws {
   let queue = EventQueueStore(directory: try makeTemporaryDirectory())
   let core = AnalyticsCore(queue: queue)
+  let signal = try #require(
+    await core.prepareFrictionFeedback(
+      flow: .recordSet, fromScreen: .todayWorkout, trigger: .reEdit))
   await core.submitFrictionText(
-    eventID: UUID(),
+    eventID: signal.eventID,
     flow: .recordSet,
     fromScreen: .todayWorkout,
     trigger: .reEdit,
@@ -74,30 +77,28 @@ import Testing
         }
         return (Data(), try makeHTTPResponse(status: 204, url: try #require(request.url)))
       },
-      accessTokenProvider: { nil },
+      accessTokenProvider: { "fixture" },
       mode: .live,
-      privacyNoticeConfirmed: false,
+      privacyNoticeConfirmed: true,
       appVersion: "1.0",
       build: "10",
       crashDirectory: try makeTemporaryDirectory()))
   let context = try #require(
     await core.prepareFrictionFeedback(
-      flow: .recordSet,
-      fromScreen: .todayWorkout,
-      trigger: .reEdit))
+      flow: .recordSet, fromScreen: .todayWorkout, trigger: .reEdit))
   await core.submitFrictionText(
     eventID: context.eventID,
     flow: .recordSet,
     fromScreen: .todayWorkout,
     trigger: .reEdit,
     text: "重量输入不顺手")
-  await core.confirmPrivacyNotice()
   await core.track(.appOpen, props: ["cold": .bool(true)])
 
   let requests = await recorder.snapshot()
   let eventsRequest = try #require(requests.first { $0.0.url?.path == "/events" })
   let feedbackRequest = try #require(
     requests.first { $0.0.url?.path == "/events/feedback" })
+  expectSigned(eventsRequest.0, feedbackRequest.0)
   let eventsBody = try #require(
     try JSONSerialization.jsonObject(with: eventsRequest.1) as? [String: Any])
   let events = try #require(eventsBody["events"] as? [[String: Any]])
@@ -107,7 +108,36 @@ import Testing
 
   #expect(UUID(uuidString: signal["event_id"] as? String ?? "") == context.eventID)
   #expect(UUID(uuidString: feedback["event_id"] as? String ?? "") == context.eventID)
+  #expect(feedback["app_version"] as? String == "1.0")
+  #expect(feedback["build"] as? String == "10")
   #expect(feedback["text"] as? String == "重量输入不顺手")
+}
+
+private func expectSigned(_ requests: URLRequest...) {
+  for request in requests {
+    #expect(request.value(forHTTPHeaderField: "X-MeetPR-Event-Auth") == "required")
+  }
+}
+
+@Test func beforeConsentNoCoreNoTrackNoFeedbackNoNetwork() async throws {
+  let constructions = LockedCounter()
+  let recorder = RequestRecorder()
+  let analytics = Analytics(makeCore: {
+    constructions.increment()
+    return AnalyticsCore(installCrashCapture: { _, _ in nil })
+  })
+  analytics.configure(
+    baseURL: try #require(URL(string: "https://example.com")),
+    transport: { request, body in
+      await recorder.append(request, body: body)
+      throw TestError.transport
+    }, accessTokenProvider: { nil }, privacyNoticeConfirmed: false)
+  analytics.track(.appOpen)
+  let feedback = await analytics.prepareFrictionFeedback(
+    flow: .recordSet, fromScreen: .todayWorkout, trigger: .reEdit)
+  #expect(feedback == nil)
+  #expect(constructions.value == 0)
+  #expect(await recorder.snapshot().isEmpty)
 }
 
 private enum TestError: Error {

@@ -1,3 +1,4 @@
+import Analytics
 import Foundation
 
 /// Platform-neutral completion state machine for a video trim session.
@@ -79,22 +80,36 @@ final class VideoTrimSession: Identifiable {
   let sourceURL: URL
   let maxDurationSeconds: TimeInterval
 
+  private let submission: VideoSubmission?
+  func confirmUpload() { submission?.confirm() }
+
+  let measure: TrimMeasurement?
   private let completion: VideoTrimCompletion
 
   init(
     sourceURL: URL,
     maxDurationSeconds: TimeInterval,
+    source: TrimMeasurement.Source = .album, recorder: StudentRecorder? = Analytics.shared.student,
+    submission: VideoSubmission? = nil,
     onSave: @escaping (URL) -> Void,
     onCancel: @escaping () -> Void,
     onFailure: @escaping () -> Void
   ) {
     self.sourceURL = sourceURL
     self.maxDurationSeconds = maxDurationSeconds
+    self.submission = submission
+    let measure = TrimMeasurement(source: source, recorder: recorder)
+    self.measure = measure
     completion = VideoTrimCompletion(sourceURL: sourceURL) { outcome in
+      measure?.finish(outcome)
       switch outcome {
       case .saved(let editedURL): onSave(editedURL)
-      case .cancelled: onCancel()
-      case .failed: onFailure()
+      case .cancelled:
+        submission?.consume()?.fail()
+        onCancel()
+      case .failed:
+        submission?.consume()?.fail()
+        onFailure()
       }
     }
   }

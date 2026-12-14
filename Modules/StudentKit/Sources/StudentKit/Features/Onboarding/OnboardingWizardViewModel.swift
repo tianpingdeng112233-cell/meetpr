@@ -169,6 +169,7 @@ public final class OnboardingWizardViewModel {
     do {
       let request = try await bind.submitBindRequest(
         code: pending.code, displayName: pending.displayName)
+      Analytics.shared.bindCoachAction(.submitted)
       stash.clear(studentId: studentId)
       await onCompleted(.requestSent(request))
     } catch BindRequestError.invalidCode {

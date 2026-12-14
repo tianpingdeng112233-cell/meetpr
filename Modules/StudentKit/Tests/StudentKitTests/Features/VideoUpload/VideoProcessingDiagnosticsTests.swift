@@ -14,7 +14,7 @@ func videoProcessingDiagnosticsPayloads() async throws {
   let analytics = Analytics(makeCore: { core })
   analytics.configure(
     baseURL: URL(fileURLWithPath: "/"), transport: { _, _ in throw CancellationError() },
-    accessTokenProvider: { nil }, privacyNoticeConfirmed: false)
+    accessTokenProvider: { nil }, privacyNoticeConfirmed: true)
   let diagnostics = VideoProcessingDiagnostics(analytics: analytics)
   let privateError = NSError(
     domain: NSCocoaErrorDomain, code: 260,
@@ -63,7 +63,7 @@ func videoProcessingDiagnosticsIgnoreCancellation() async throws {
   let analytics = Analytics(makeCore: { core })
   analytics.configure(
     baseURL: URL(fileURLWithPath: "/"), transport: { _, _ in throw CancellationError() },
-    accessTokenProvider: { nil }, privacyNoticeConfirmed: false)
+    accessTokenProvider: { nil }, privacyNoticeConfirmed: true)
   let diagnostics = VideoProcessingDiagnostics(analytics: analytics)
   diagnostics.report(.picker, error: CancellationError())
   diagnostics.report(
@@ -302,7 +302,7 @@ func uploadManagerRecordsExportFailure() async throws {
   let analytics = Analytics(makeCore: { core })
   analytics.configure(
     baseURL: URL(fileURLWithPath: "/"), transport: { _, _ in throw CancellationError() },
-    accessTokenProvider: { nil }, privacyNoticeConfirmed: false)
+    accessTokenProvider: { nil }, privacyNoticeConfirmed: true)
   let repository = InMemoryVideoAttachmentRepository()
   let manager = VideoUploadManager(
     service: MockVideoUploadService(), exporter: AVFoundationVideoExporter(),
@@ -326,7 +326,7 @@ private func recordedVideoDiagnostic(
   let analytics = Analytics(makeCore: { core })
   analytics.configure(
     baseURL: URL(fileURLWithPath: "/"), transport: { _, _ in throw CancellationError() },
-    accessTokenProvider: { nil }, privacyNoticeConfirmed: false)
+    accessTokenProvider: { nil }, privacyNoticeConfirmed: true)
   VideoProcessingDiagnostics(analytics: analytics).report(stage, error: error)
   for _ in 0..<100 where await queue.count() < 1 {
     try await Task.sleep(for: .milliseconds(10))
@@ -353,4 +353,19 @@ private func expectPrivateVideoPayloads(_ events: [AnalyticsEnvelope]) throws {
     }
     #expect(code.range(of: "^[A-Za-z0-9_.-]{1,64}$", options: .regularExpression) != nil)
   }
+}
+
+@Test func videoProcessingDiagnosticsRespectMissingConsent() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let queue = EventQueueStore(directory: directory)
+  let core = AnalyticsCore(queue: queue, installCrashCapture: { _, _ in nil })
+  let analytics = Analytics(makeCore: { core })
+  analytics.configure(
+    baseURL: URL(fileURLWithPath: "/"), transport: { _, _ in throw CancellationError() },
+    accessTokenProvider: { nil }, privacyNoticeConfirmed: false)
+  VideoProcessingDiagnostics(analytics: analytics).report(.picker, code: .noTransferable)
+  #expect(!analytics.canCollect)
+  #expect(await queue.count() == 0)
+  #expect(!FileManager.default.fileExists(atPath: directory.path))
 }

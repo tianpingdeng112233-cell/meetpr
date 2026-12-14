@@ -1,3 +1,5 @@
+import Analytics
+import ChatUI
 import CoreModels
 import Foundation
 import RepositoryContracts
@@ -21,6 +23,8 @@ struct FeedbackVideoPlaybackModelTests {
       id: UUID(), coachID: UUID(), studentID: UUID(), videoID: videoID,
       video: CoachFeedbackVideo(id: videoID), text: "反馈", postedAt: Date())
 
+    let events = EventSample()
+    model.capture = { events.recorder }
     await model.open(item)
     #expect(model.selection?.id == videoID)
     #expect(model.selection?.markers == nil)
@@ -28,6 +32,22 @@ struct FeedbackVideoPlaybackModelTests {
     #expect(model.selection?.markers == [marker])
     #expect(model.selection?.markersFailed == false)
     #expect(try await model.freshURL(videoID: videoID) == url)
+    #expect(events.props("feedback").map { $0["stage"] } == [.enumCase("click")])
+    let visit = try #require(model.visit)
+    visit.record("opened", kind: "video")
+    visit.record("marker", kind: "marker", markerID: marker.id)
+    visit.record("marker", kind: "marker", markerID: marker.id)
+    visit.record("displayed", kind: "annotation", markerID: marker.id)
+    visit.record("dwell", kind: "annotation", markerID: marker.id, duration: 213)
+    let actions = events.props("feedback")
+    #expect(
+      actions.compactMap { $0["stage"] }
+        == ["click", "opened", "marker", "displayed", "dwell"].map(AnalyticsValue.enumCase))
+    #expect(actions.first?["open_id"] == actions.last?["open_id"])
+    #expect(actions.last?["duration_ms"] == .int(213))
+    model.cancel()
+    await model.open(item)
+    #expect(events.props("feedback").last?["open_id"] != actions.first?["open_id"])
   }
 
   @Test(arguments: [VideoMarkerRepositoryError.failed, .unavailable])

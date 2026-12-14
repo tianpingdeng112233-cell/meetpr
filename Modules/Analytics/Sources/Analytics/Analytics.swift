@@ -3,15 +3,16 @@ import Foundation
 public final class Analytics: Sendable {
   public static let shared = Analytics()
 
-  private let makeCore: @Sendable () -> AnalyticsCore
+  private let makeCore: (@Sendable () -> AnalyticsCore)?
   private let runtime = AnalyticsRuntimeState()
 
-  init(makeCore: @escaping @Sendable () -> AnalyticsCore = { AnalyticsCore() }) {
+  init(makeCore: (@Sendable () -> AnalyticsCore)? = nil) {
     self.makeCore = makeCore
   }
 
   public func prepare(mode: AnalyticsMode) {
     runtime.setMode(mode)
+    if case .disabled = mode { runtime.removeCore() }
   }
 
   public func configure(
@@ -20,23 +21,33 @@ public final class Analytics: Sendable {
     accessTokenProvider: @escaping @Sendable () async -> String?,
     mode: AnalyticsMode = .live,
     privacyNoticeConfirmed: Bool = false,
+    owner: UUID = UUID(), account: UUID? = nil,
+    requiresAccount: Bool = false,
+    stillConsented: @escaping @Sendable () -> Bool = { true },
     appVersion: String? = nil,
     build: String? = nil
   ) {
     runtime.setMode(mode)
-    guard case .live = mode else {
-      runtime.removeCore()
+    runtime.removeCore()
+    guard case .live = mode, privacyNoticeConfirmed, stillConsented() else {
       return
     }
 
     // Constructing AnalyticsCore creates the installation/session stores. Keep
     // that lazy so a runtime-disabled Demo never creates anon_id or queue files.
-    let core = makeCore()
+    let permit = CollectionPermit(
+      owner: owner, account: account, requiresAccount: requiresAccount, consent: stillConsented)
+    let directory = URL.documentsDirectory.appending(path: "analytics/v2/\(owner.uuidString)")
+    let core =
+      makeCore?()
+      ?? AnalyticsCore(
+        queue: EventQueueStore(directory: directory),
+        session: AnalyticsSessionStore(keyPrefix: "meetpr.analytics.\(owner.uuidString)"))
     let info = Bundle.main.infoDictionary
     let resolvedVersion =
       appVersion ?? info?["CFBundleShortVersionString"] as? String ?? "unknown"
     let resolvedBuild = build ?? info?["CFBundleVersion"] as? String ?? "unknown"
-    let crashDirectory = URL.documentsDirectory.appending(path: "analytics/crash")
+    let crashDirectory = directory.appending(path: "crash-\(resolvedVersion)-\(resolvedBuild)")
     let task = Task {
       await core.configure(
         AnalyticsConfiguration(
@@ -47,9 +58,13 @@ public final class Analytics: Sendable {
           privacyNoticeConfirmed: privacyNoticeConfirmed,
           appVersion: resolvedVersion,
           build: resolvedBuild,
-          crashDirectory: crashDirectory))
+          crashDirectory: crashDirectory, permit: permit))
     }
-    runtime.setCore(core, configurationTask: task)
+    runtime.setCore(core, configurationTask: task, permit: permit)
+    Task {
+      await task.value
+      await core.startCollection()
+    }
   }
 
   public func track(_ name: AnalyticsEvent, props: [String: AnalyticsValue] = [:]) {
@@ -97,12 +112,33 @@ public final class Analytics: Sendable {
     }
   }
 
-  public func confirmPrivacyNotice() {
-    guard let configured = runtime.configuredCore else { return }
-    Task {
-      await configured.configurationTask.value
-      await configured.core.confirmPrivacyNotice()
+  public var student: StudentRecorder? {
+    runtime.configuredCore.map(recorder)
+  }
+
+  public func deliveryRecorder(for studentID: UUID) -> (UUID, StudentRecorder)? {
+    guard let configured = runtime.configuredCore, configured.permit.account == studentID else {
+      return nil
     }
+    return (configured.permit.owner, recorder(configured))
+  }
+
+  private func recorder(_ configured: AnalyticsRuntimeState.ConfiguredCore) -> StudentRecorder {
+    return StudentRecorder { [weak self, weak core = configured.core] name, props in
+      guard let core, let current = self?.runtime.configuredCore, current.core === core else {
+        return
+      }
+      Task {
+        await current.configurationTask.value
+        await core.track(name, props: props)
+      }
+    }
+  }
+
+  public var canCollect: Bool { runtime.configuredCore != nil }
+
+  public func stopCollection() {
+    runtime.removeCore()
   }
 
   public func didEnterBackground() {
@@ -138,18 +174,20 @@ public final class Analytics: Sendable {
 private final class AnalyticsRuntimeState: @unchecked Sendable {
   struct ConfiguredCore: Sendable {
     let core: AnalyticsCore
+    let permit: CollectionPermit
     let configurationTask: Task<Void, Never>
   }
 
   private let lock = NSLock()
   private var mode: AnalyticsMode = .disabled
+  private var permit: CollectionPermit?
   private var core: AnalyticsCore?
   private var task: Task<Void, Never>?
 
   var configuredCore: ConfiguredCore? {
     lock.withLock {
-      guard case .live = mode, let core, let task else { return nil }
-      return ConfiguredCore(core: core, configurationTask: task)
+      guard case .live = mode, let permit, permit.active, let core, let task else { return nil }
+      return ConfiguredCore(core: core, permit: permit, configurationTask: task)
     }
   }
 
@@ -157,8 +195,11 @@ private final class AnalyticsRuntimeState: @unchecked Sendable {
     lock.withLock { self.mode = mode }
   }
 
-  func setCore(_ core: AnalyticsCore, configurationTask: Task<Void, Never>) {
+  func setCore(
+    _ core: AnalyticsCore, configurationTask: Task<Void, Never>, permit: CollectionPermit
+  ) {
     lock.withLock {
+      self.permit = permit
       self.core = core
       task = configurationTask
     }
@@ -166,6 +207,8 @@ private final class AnalyticsRuntimeState: @unchecked Sendable {
 
   func removeCore() {
     lock.withLock {
+      permit?.revoke()
+      permit = nil
       task?.cancel()
       task = nil
       core = nil

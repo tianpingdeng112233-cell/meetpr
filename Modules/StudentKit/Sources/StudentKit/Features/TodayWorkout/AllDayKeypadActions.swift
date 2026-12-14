@@ -1,3 +1,4 @@
+import Analytics
 import CoreModels
 import DesignSystem
 import Foundation
@@ -19,9 +20,26 @@ extension WorkoutKeypadSession {
           ? $0.prescribed.setIndex < source.prescribed.setIndex
           : $0.prescribed.setIndex > source.prescribed.setIndex)
     }
+    let recorder = viewModel.telemetry.capture()
+    let operation = recorder.map { _ in UUID() }
+    var affected = 0
     for row in targets {
       let target = WorkoutKeypadCell(rowID: row.id, field: cell.field, value: "")
       apply(text, to: target)
+      if viewModel.telemetry.edited(
+        before: row, after: viewModel.currentDrafts?.first { $0.id == row.id },
+        field: cell.field, day: viewModel.currentDay?.id, operation: operation)
+      {
+        affected += 1
+      }
+    }
+    if let recorder, let operation {
+      var props = source.eventContext(day: viewModel.currentDay?.id)
+      props["operation_id"] = .id(operation)
+      props["direction"] = .enumCase(direction == .upward ? "up" : "down")
+      props["field"] = .enumCase(cell.field.eventField)
+      props["affected"] = .int(affected)
+      recorder.record(.fill, props)
     }
     actionMessage =
       targets.isEmpty

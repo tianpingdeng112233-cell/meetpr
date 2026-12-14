@@ -17,7 +17,7 @@ import VideoToolbox
   let analytics = Analytics(makeCore: { core })
   analytics.configure(
     baseURL: URL(fileURLWithPath: "/"), transport: { _, _ in throw CancellationError() },
-    accessTokenProvider: { nil }, privacyNoticeConfirmed: false)
+    accessTokenProvider: { nil }, privacyNoticeConfirmed: true)
   var exporter = AVFoundationVideoExporter()
   // The movie has real audio samples, but its audio format descriptions cannot be read.
   exporter.audioFormats = { _ in [] }

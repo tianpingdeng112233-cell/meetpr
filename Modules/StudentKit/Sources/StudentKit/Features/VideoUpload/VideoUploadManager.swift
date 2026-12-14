@@ -9,6 +9,7 @@ import RepositoryContracts
 public actor VideoUploadManager {
   // Internal (not private): the upload pipeline lives in
   // VideoUploadManager+Pipeline.swift and needs these.
+  var deliveryObserver: DeliveryObserver = { Analytics.shared.deliveryRecorder(for: $0) }
   let service: any VideoUploadService
   let exportDiagnostics: VideoProcessingDiagnostics
   let lowExporter: any VideoExporting
@@ -142,6 +143,8 @@ public actor VideoUploadManager {
     trainingDate: Date? = nil,
     recordedAt: Date? = nil
   ) async throws -> VideoAttachment {
+    let id = UUID()
+    confirmedVideo(id, student: studentID, log: setLogID)
     let selection = beginSelection(
       studentID: studentID, trainingDate: trainingDate, setLogID: setLogID)
     defer { finishSelection(selection) }
@@ -164,10 +167,9 @@ public actor VideoUploadManager {
     }
 
     for existing in (try? await repository.fetch(setLogID: setLogID)) ?? [] {
-      await remove(attachmentID: existing.id)
+      await remove(attachmentID: existing.id, waitsForPendingBinding: true, replacing: true)
     }
 
-    let id = UUID()
     retainingSourceRecordIDs.insert(id)
     defer { retainingSourceRecordIDs.remove(id) }
     try FileManager.default.createDirectory(at: filesDirectory, withIntermediateDirectories: true)

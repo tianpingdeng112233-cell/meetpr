@@ -6,13 +6,21 @@ import SwiftUI
 @available(iOS 17.0, macOS 14.0, *)
 public struct FeedbackDetailView: View {
   let item: CoachFeedback
+  private let entry: String
+  @State private var visit: FeedbackVisit?
+  @State private var videoVisit: FeedbackVisit?
   private let viewModel: FeedbackInboxViewModel?
 
   @State private var playbackItem: FeedbackVideoPlaybackItem?
   @State private var resolvingPlayback = false
   @State private var playbackError: String?
 
-  public init(item: CoachFeedback, viewModel: FeedbackInboxViewModel? = nil) {
+  public init(
+    item: CoachFeedback, viewModel: FeedbackInboxViewModel? = nil,
+    entry: String = "coach", visit: FeedbackVisit? = nil
+  ) {
+    self.entry = entry
+    _visit = State(initialValue: visit)
     self.item = item
     self.viewModel = viewModel
   }
@@ -58,6 +66,10 @@ public struct FeedbackDetailView: View {
                 play(video: video, videoID: item.videoID ?? video.id)
               }
           )
+          .modifier(
+            VisibleFeedbackText(
+              item: item, active: playbackItem == nil && visit != nil,
+              opened: visit, videoCover: true))
         case .unavailable:
           FeedbackVideoUnavailableCard()
         case .none:
@@ -81,12 +93,19 @@ public struct FeedbackDetailView: View {
               .stroke(Color.MeetPR.borderDefault, lineWidth: 1)
           }
           .clipShape(.rect(cornerRadius: 12))
+          .modifier(
+            VisibleFeedbackText(
+              item: item, active: playbackItem == nil && visit != nil, opened: visit))
       }
       .padding()
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Color.MeetPR.bgBase)
     .navigationTitle(StudentStrings.localized(.feedbackDetailView003))
+    .onAppear {
+      if visit == nil { visit = FeedbackVisit(item: item, entry: entry) }
+      if !item.text.isEmpty { visit?.record("opened", kind: "text") }
+    }
     #if os(iOS)
       .fullScreenCover(item: $playbackItem, content: player)
     #else
@@ -101,6 +120,7 @@ public struct FeedbackDetailView: View {
       videoID: playback.id,
       url: playback.url,
       markers: playback.markers,
+      visit: videoVisit,
       badge: playback.badge,
       markersFailed: playback.markersFailed,
       onSeek: { _ in },
@@ -111,6 +131,8 @@ public struct FeedbackDetailView: View {
 
   private func play(video: CoachFeedbackVideo, videoID: UUID) {
     guard !resolvingPlayback else { return }
+    videoVisit = FeedbackVisit(item: item, entry: entry)
+    videoVisit?.record("click", kind: "video")
     resolvingPlayback = true
     playbackError = nil
     Task {
@@ -124,6 +146,7 @@ public struct FeedbackDetailView: View {
           badge: FeedbackVideoPresentation.badge(video)
         )
       } catch {
+        videoVisit?.record("failed", kind: "video")
         playbackError = StudentStrings.localized(.feedbackDetailView004)
         resolvingPlayback = false
         return

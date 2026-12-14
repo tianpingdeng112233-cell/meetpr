@@ -1,3 +1,4 @@
+import Analytics
 import Foundation
 import Testing
 
@@ -113,4 +114,26 @@ private final class RingActivitySpy: RestTimerActivityControlling {
   func start(endsAt: Date, totalSeconds: Int) { events.append(.start(endsAt, totalSeconds)) }
   func update(endsAt: Date, totalSeconds: Int) { events.append(.update(endsAt, totalSeconds)) }
   func end() { events.append(.end) }
+}
+
+@MainActor
+@Test func timerTracksActualStartAndManualAdjustmentsOnce() {
+  let clock = RingTestClock()
+  let session = RestRingSession(controller: RingActivitySpy(), now: { clock.date })
+  let sample = EventSample()
+  session.capture = { sample.recorder }
+  session.tap(seconds: 240, exercise: "Bench")
+  session.tap(seconds: 240, exercise: "Bench")
+  session.adjust(by: 15)
+  session.adjust(by: -15)
+  session.completeToday()
+  session.completeToday()
+  let events = sample.props("timer")
+  #expect(
+    events.map { $0["stage"] } == [
+      .enumCase("start"), .enumCase("open"), .enumCase("add"),
+      .enumCase("subtract"), .enumCase("workout_end"),
+    ])
+  #expect(events.first?["start_sec"] == .int(240))
+  #expect(events.first?["operation_id"] == events.last?["operation_id"])
 }

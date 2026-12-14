@@ -5,7 +5,15 @@ import Networking
 
 extension VideoUploadManager {
   /// Resumes from the persisted ETags unless the remote session was invalidated.
+  private func recordManualRetry(_ record: VideoAttachment, manual: Bool) {
+    if manual { delivery("retry", record) }
+  }
+
   public func retry(attachmentID: UUID) async {
+    await retry(attachmentID: attachmentID, manual: true)
+  }
+
+  func retry(attachmentID: UUID, manual: Bool) async {
     if let finishing = activeUploads[attachmentID] {
       guard (try? await repository.fetch(id: attachmentID))?.status == .failed else { return }
       await finishing.value
@@ -20,6 +28,7 @@ extension VideoUploadManager {
     if record.status != .failed, let deadline = record.transfer.retryDeadline, deadline > now() {
       return
     }
+    recordManualRetry(record, manual: manual)
     let sourceURL: URL?
     if hasTransferFile(record) {
       sourceURL = nil
@@ -198,11 +207,8 @@ extension VideoUploadManager {
     }
     guard isLiveRetryContext(recordID: record.id, generation: generation) else { return }
     broadcast(.updated(record, progress: nil))
-    Analytics.shared.mediaUpload(
-      .failed,
-      context: .setLog,
-      bytes: Int(clamping: record.sizeBytes)
-    )
+    delivery("failed", record)
+    mediaStage(.failed, record)
     // Terminal persistence owns the lifecycle transition. Physical cleanup is
     // subsequent best-effort work backed by a durable local intent and launch
     // sweep, so unlink failure cannot roll the record back to a retryable state.
