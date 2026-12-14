@@ -15,6 +15,7 @@ struct AccountSecuritySection: View {
   @Environment(BindGateViewModel.self) private var bindGate: BindGateViewModel?
   @Environment(StudentSetSyncSession.self) private var setSync: StudentSetSyncSession?
   @State private var confirmsUnbind = false
+  @State private var unbindTarget: (id: UUID, name: String)?
   @State private var unbindFailed = false
   @State private var changePasswordPresentation: ChangePasswordPresentation?
   @State private var deleteAccountPresentation: DeleteAccountPresentation?
@@ -75,16 +76,19 @@ struct AccountSecuritySection: View {
           icon: "person", title: StudentStrings.localized(.unbindCoach),
           tint: Color.MeetPR.textSecondary,
           detail: name
-        ) { confirmsUnbind = true }
+        ) {
+          unbindTarget = (request.id, name)
+          confirmsUnbind = true
+        }
         .disabled(bindGate.isUnbinding)
         .accountNotice(
           isPresented: $confirmsUnbind,
-          title: StudentStrings.replacing(.unbindTitle, values: [name]),
+          title: StudentStrings.replacing(.unbindTitle, values: [unbindTarget?.name ?? name]),
           message: StudentStrings.localized(.unbindBody),
           confirm: StudentStrings.localized(.unbindConfirm),
           cancel: StudentStrings.localized(.addedCancel)
         ) {
-          let requestID = request.id
+          guard let requestID = unbindTarget?.id else { return }
           Task {
             await setSync.requestUnbind {
               do { try await bindGate.unbind(requestID: requestID) } catch { unbindFailed = true }

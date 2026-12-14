@@ -151,7 +151,8 @@ public struct TodayWorkoutView: View {
         restTimerActivityController: restTimerActivityController
       )
     )
-    self._historyViewModel = State(initialValue: TrainingHistoryViewModel(plans: plans, logs: logs))
+    self._historyViewModel = State(
+      initialValue: TrainingHistoryViewModel(plans: plans, logs: logs, e1rm: e1rm))
     self._readinessViewModel = State(initialValue: ReadinessCheckinViewModel(repo: readiness))
     let services = videoUploads ?? .demo()
     self._replay = State(
@@ -341,6 +342,7 @@ public struct TodayWorkoutView: View {
         }
 
     }
+    .preference(key: CalendarTabBarHiddenKey.self, value: showingHistory ? [.training] : [])
     .environment(replay)
     .environment(videoViewModel)
     .modifier(
@@ -918,7 +920,8 @@ public struct TodayWorkoutView: View {
       trainingDate: presentation.day.scheduledDate,
       allSetsDone: presentation.trainingFlow(isEditable: true)?.progress.allDone
         ?? presentation.progress.allDone,
-      waiting: viewModel.setSyncQueue?.completionGate.videoWait(dayID: presentation.day.id) != nil)
+      waiting: viewModel.setSyncQueue?.completionGate.videoWait(dayID: presentation.day.id) != nil,
+      scope: viewModel.currentDrafts.map(WorkoutVideoScope.init))
   }
 
   private var videoFailurePresentation: VideoDeliveryPresentation {

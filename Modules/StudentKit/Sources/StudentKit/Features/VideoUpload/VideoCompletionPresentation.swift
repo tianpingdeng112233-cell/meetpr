@@ -12,8 +12,13 @@ struct VideoCompletionPresentation: Equatable, Sendable {
 
   var progress: Double { total == 0 ? 1 : Double(done) / Double(total) }
 
-  init(attachments: [VideoAttachment], trainingDate: Date, allSetsDone: Bool, waiting: Bool) {
-    let records = attachments.filter { $0.trainingDate == trainingDate }
+  init(
+    attachments: [VideoAttachment], trainingDate: Date, allSetsDone: Bool, waiting: Bool,
+    scope: WorkoutVideoScope? = nil
+  ) {
+    let records =
+      scope?.current(in: attachments, date: trainingDate)
+      ?? attachments.filter { $0.trainingDate == trainingDate }
     total = records.count
     done = records.filter { $0.status == .uploaded }.count
     failed =

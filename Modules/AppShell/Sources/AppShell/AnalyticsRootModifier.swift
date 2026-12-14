@@ -24,13 +24,17 @@ struct AnalyticsRootModifier: ViewModifier {
     )
   }
 
+  func shouldShowSheet(splashVisible: Bool) -> Bool {
+    needsNotice && !splashVisible
+  }
+
   func body(content: Content) -> some View {
     content
       .environment(
         \.isStudentPresentationBlocked,
         needsNotice || !noticeDismissed || FrictionFeedbackController.shared.pendingPrompt != nil
       )
-      .onChange(of: needsNotice && !splashVisible, initial: true) { _, present in
+      .onChange(of: shouldShowSheet(splashVisible: splashVisible), initial: true) { _, present in
         if present { noticeDismissed = false }
         showingNotice = present
       }
@@ -70,4 +74,17 @@ struct AnalyticsRootModifier: ViewModifier {
   }
 
   private func noticeDidDismiss() { noticeDismissed = true }
+
+  private static let acceptedVersionKey = "meetpr.analytics.privacy_notice_accepted_version"
+  // 隐私政策 v2.2 生效日（meetpr-site#21）；已于 2026-12-12 部署生效；若再改版须同步改这里与安卓 src/analytics/legal.ts
+  private static let currentNoticeVersion = "2026-12-12"
+
+  static func acceptCurrentNotice(defaults: UserDefaults = .standard) {
+    defaults.set(currentNoticeVersion, forKey: acceptedVersionKey)
+  }
+
+  static func shouldShowNotice(mode: AnalyticsMode, defaults: UserDefaults = .standard) -> Bool {
+    guard case .live = mode else { return false }
+    return defaults.string(forKey: acceptedVersionKey) != currentNoticeVersion
+  }
 }

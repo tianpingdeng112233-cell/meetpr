@@ -284,7 +284,7 @@ import Testing
   }
 
   let streamedError = await iterator.next()
-  #expect(streamedError == .authInvalid)
+  #expect(streamedError?.error == .authInvalid)
 }
 
 @Test func apiClientRefreshesAndRetriesAuthenticatedRequestAfter401() async throws {
@@ -293,8 +293,9 @@ import Testing
   let client = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
     await transport.response(for: request)
   }
-  client.bindUnauthorizedRecovery { rejectedAccessToken in
-    await recovery.recover(rejectedAccessToken)
+  client.bindAuthorization { rejectedAccessToken in
+    RequestAuthorization(
+      isCurrent: { true }, recover: { await recovery.recover(rejectedAccessToken) })
   }
 
   let response = try await client.coachStudents(accessToken: "expired-token")

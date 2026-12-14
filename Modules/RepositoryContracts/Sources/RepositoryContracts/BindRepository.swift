@@ -34,6 +34,11 @@ extension BindRequestError {
   }
 }
 
+/// The accepted relationship changed while the student was confirming or syncing.
+public struct BindingChangedError: Error, Sendable {
+  public init() {}
+}
+
 /// Student-side bind requests (spec 031). Maps 1:1 onto the backend
 /// /bind-requests endpoints. No cache by design: bind state must be live —
 /// a stale "pending" would hide an acceptance.
@@ -46,12 +51,12 @@ public protocol BindRepository: Sendable {
   /// expiry before reading — the client never self-judges expiry). nil when
   /// the student never submitted one.
   func myBindRequest() async throws -> BindRequest?
-  /// Ends the student’s current accepted binding.
-  func unbind() async throws
+  /// Ends only the accepted binding the student explicitly confirmed.
+  func unbind(expectedBindingID: UUID) async throws
   /// own + pending → cancelled; non-pending throws `BindRequestError.notPending`.
   func cancelBindRequest(id: UUID) async throws
 }
 
 extension BindRepository {
-  public func unbind() async throws { throw URLError(.unsupportedURL) }
+  public func unbind(expectedBindingID: UUID) async throws { throw URLError(.unsupportedURL) }
 }

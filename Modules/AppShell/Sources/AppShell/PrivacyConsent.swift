@@ -7,14 +7,16 @@ func shouldShowPrivacyNotice(authenticated: Bool, accepted: Bool, demo: Bool) ->
 
 @MainActor
 struct PrivacyConsent {
-  private static let key = "meetpr.analytics.privacy_notice_confirmed"
   var defaults: UserDefaults = .standard
   var openGate: () -> Void = { Analytics.shared.confirmPrivacyNotice() }
 
-  var accepted: Bool { defaults.bool(forKey: Self.key) }
+  // Consent depends on the stored version even when the login screen suppresses the sheet.
+  var accepted: Bool {
+    !AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults)
+  }
 
   func confirm() {
-    defaults.set(true, forKey: Self.key)
+    AnalyticsRootModifier.acceptCurrentNotice(defaults: defaults)
     openGate()
   }
 }

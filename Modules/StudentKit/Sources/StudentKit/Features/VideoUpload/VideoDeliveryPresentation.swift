@@ -7,10 +7,11 @@ struct VideoDeliveryPresentation: Equatable, Sendable {
   var failureCount: Int { failedDraftIDs.count }
 
   init(drafts: [TodayWorkoutSetRowDraft], trainingDate: Date, attachments: [VideoAttachment]) {
+    let index = WorkoutVideoScope.Index(attachments, date: trainingDate)
     failedDraftIDs = Set(
       drafts.compactMap { draft in
         guard
-          let attachment = Self.attachment(for: draft, trainingDate: trainingDate, in: attachments),
+          let attachment = index.attachment(for: .init(draft)),
           Self.hasFailure(attachment)
         else { return nil }
         return draft.id
@@ -20,13 +21,7 @@ struct VideoDeliveryPresentation: Equatable, Sendable {
   static func attachment(
     for draft: TodayWorkoutSetRowDraft, trainingDate: Date, in attachments: [VideoAttachment]
   ) -> VideoAttachment? {
-    let pending = attachments.filter {
-      $0.awaitsSet(draftID: draft.id, trainingDate: trainingDate, slot: draft.pendingVideoSlot)
-    }.max { $0.recordedAt < $1.recordedAt }
-    return pending
-      ?? attachments.filter {
-        $0.pendingDraftID == nil && $0.setLogID == draft.loggedSetID
-      }.max { $0.recordedAt < $1.recordedAt }
+    WorkoutVideoScope.Index(attachments, date: trainingDate).attachment(for: .init(draft))
   }
 
   static func hasFailure(_ attachment: VideoAttachment) -> Bool {

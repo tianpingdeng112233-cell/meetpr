@@ -35,7 +35,10 @@ import RepositoryContracts
     let sender = SetSyncSender(logs: logs, plans: plans, videos: videos)
     let queue = try SetSyncQueue(
       studentID: studentID, storage: FileSetSyncStorage(), send: sender.send)
-    return StudentSetSyncSession(queue: queue, plans: plans, videos: videos, onLogout: onLogout)
+    let session = StudentSetSyncSession(
+      queue: queue, plans: plans, videos: videos, onLogout: onLogout)
+    queue.videoCompletion?.recoveryLogs = logs as? any StudentAddedLogRepository
+    return session
   }
 
   func start(network: (any UploadNetworkMonitoring)? = nil) {

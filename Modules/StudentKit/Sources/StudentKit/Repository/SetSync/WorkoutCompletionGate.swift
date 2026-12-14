@@ -25,6 +25,7 @@ import RepositoryContracts
     let trainingDate: Date
     let startedAt: Date
     var timeoutNotified = false
+    var scope: WorkoutVideoScope?
   }
 
   func requestedAt(dayID: UUID) -> Date {
@@ -35,11 +36,24 @@ import RepositoryContracts
     intents.first { $0.dayID == dayID }?.videoWait
   }
 
-  func waitForVideos(dayID: UUID, trainingDate: Date, startedAt: Date) throws {
+  func waitForVideos(
+    dayID: UUID, trainingDate: Date, startedAt: Date, scope: WorkoutVideoScope? = nil
+  ) throws {
     guard active, let index = intents.firstIndex(where: { $0.dayID == dayID }) else { return }
     guard intents[index].videoWait == nil else { return }
     var next = intents
-    next[index].videoWait = VideoWait(trainingDate: trainingDate, startedAt: startedAt)
+    next[index].videoWait = VideoWait(
+      trainingDate: trainingDate, startedAt: startedAt, scope: scope)
+    try save(next)
+    intents = next
+  }
+
+  func rememberVideoScope(_ scope: WorkoutVideoScope, dayID: UUID) throws {
+    guard active, let index = intents.firstIndex(where: { $0.dayID == dayID }),
+      let wait = intents[index].videoWait, wait.scope != scope
+    else { return }
+    var next = intents
+    next[index].videoWait?.scope = scope
     try save(next)
     intents = next
   }

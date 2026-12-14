@@ -32,8 +32,13 @@ public actor BackendBindRepository: BindRepository {
     return try await api.myBindRequest(accessToken: token).bindRequest?.toDomain()
   }
 
-  public func unbind() async throws {
-    try await api.unbindStudent(accessToken: try await session.accessToken())
+  public func unbind(expectedBindingID: UUID) async throws {
+    do {
+      try await api.unbindStudent(
+        expectedBindingID: expectedBindingID, accessToken: try await session.accessToken())
+    } catch  where BackendErrorEnvelope.machineCode(from: error) == "BINDING_CHANGED" {
+      throw BindingChangedError()
+    }
   }
 
   public func cancelBindRequest(id: UUID) async throws {

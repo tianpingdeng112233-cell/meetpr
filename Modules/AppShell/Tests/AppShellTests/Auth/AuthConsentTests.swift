@@ -3,6 +3,9 @@ import Testing
 
 @testable import AppShell
 
+private let versionKey = "meetpr.analytics.privacy_notice_accepted_version"
+private let legacyKey = "meetpr.analytics.privacy_notice_confirmed"
+
 @Test(arguments: [false, true], [false, true])
 func anonymousSessionNeverShowsPrivacyNotice(accepted: Bool, demo: Bool) {
   #expect(!shouldShowPrivacyNotice(authenticated: false, accepted: accepted, demo: demo))
@@ -53,13 +56,34 @@ func emailSubmissionRequiresConsentAndOnlyRecordsItAfterSuccess(registering: Boo
   await repository.setForcedError(.network)
   await submit()
   #expect(!session.privacyConsent.accepted)
+  #expect(defaults.object(forKey: versionKey) == nil)
   #expect(gateOpenCount == 0)
   await repository.setForcedError(nil)
   await submit()
   #expect(session.privacyConsent.accepted)
+  #expect(defaults.string(forKey: versionKey) == "2026-12-12")
+  #expect(defaults.object(forKey: legacyKey) == nil)
   #expect(gateOpenCount == 1)
   await session.logout()
   #expect(session.privacyConsent.accepted)
+}
+
+@MainActor
+@Test(arguments: [InteractiveLoginChannel.apple, .google])
+func socialLoginRecordsVersionBeforeOpeningGate(channel: InteractiveLoginChannel) async throws {
+  let domain = "AuthConsentTests.\(UUID().uuidString)"
+  let defaults = try #require(UserDefaults(suiteName: domain))
+  defer { defaults.removePersistentDomain(forName: domain) }
+  let user = AuthTestSupport.user(role: .coachedStudent)
+  let session = Session(auth: GlobalAuthRepositorySpy(user: user), tokenStore: InMemoryTokenStore())
+  var versionAtGate: String?
+  session.privacyConsent = PrivacyConsent(defaults: defaults) {
+    versionAtGate = defaults.string(forKey: versionKey)
+  }
+  try await channel.signIn(using: session)
+  #expect(session.state == .authenticated(user))
+  #expect(versionAtGate == "2026-12-12")
+  #expect(defaults.object(forKey: legacyKey) == nil)
 }
 
 @MainActor

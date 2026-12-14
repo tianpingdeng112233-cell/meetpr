@@ -80,7 +80,7 @@ struct StudentChatVideoPicker: ViewModifier {
       guard let transferred = try await selection.loadTransferable(type: PickedChatVideo.self)
       else { throw ChatVideoPreparationError.invalidVideo }
       do {
-        preview = try await prepareVideo(at: transferred.url)
+        preview = try await Self.prepareVideo(at: transferred.url)
       } catch {
         try? FileManager.default.removeItem(at: transferred.url)
         throw error
@@ -98,7 +98,7 @@ struct StudentChatVideoPicker: ViewModifier {
     preview = nil
   }
 
-  private func prepareVideo(at url: URL) async throws -> ChatVideoFile {
+  nonisolated static func prepareVideo(at url: URL) async throws -> ChatVideoFile {
     try Task.checkCancellation()
     let values = try url.resourceValues(forKeys: [.fileSizeKey])
     guard let size = values.fileSize, size > 0 else { throw ChatVideoPreparationError.invalidVideo }
@@ -111,6 +111,7 @@ struct StudentChatVideoPicker: ViewModifier {
     case "mov": contentType = "video/quicktime"
     default: throw ChatVideoPreparationError.invalidVideo
     }
+    VideoLocationRedactor.redact(at: url)
     let asset = AVURLAsset(url: url)
     guard try await asset.load(.isPlayable),
       !(try await asset.loadTracks(withMediaType: .video)).isEmpty
