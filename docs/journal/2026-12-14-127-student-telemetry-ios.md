@@ -67,3 +67,9 @@ XcodeBuildMCP 指定 iPhone 17e（iOS 27.2），MeetPR-DemoStudent，仅合成�
 - AppShell 168 项、Analytics 35 项通过。当前许可无效时，公开入口不构造事件核心。真实事件队列和替身网络未产生文件或请求。同意后只收到一条新 screen_view，撤权后无新增。Standards 首轮指出发送端没有沿用测试套件，复核还发现新队列测试隔离不足。现按套件共享读写及实时许可，独立隔离队列测试会话和崩溃回调，复核通过。Spec 复核通过。测试日志见 /tmp/mpr126-ios/v24-{copy-red,copy-green,policy-red,policy-green,permit-red,permit-green,shell,analytics-final}.log。
 - MeetPR-DemoStudent / DemoStudent，iPhone 17e，iOS 27.2。沿用本卡合成宿主，中文和英文各 2 项通过，附件来自 05-44-19-861Z 的 269b0031 和 05-43-03-600Z 的 348793e0。实看国内[中文](evidence/127-ios/51-zh-AnalyticsNotice.png)、[英文](evidence/127-ios/51-en-AnalyticsNotice.png)，深色大字中文[首段](evidence/127-ios/51-zh-AnalyticsNoticeLarge.png)和[末尾](evidence/127-ios/51-zh-AnalyticsNoticeLargeEnd.png)、英文[首段](evidence/127-ios/51-en-AnalyticsNoticeLarge.png)和[末尾](evidence/127-ios/51-en-AnalyticsNoticeLargeEnd.png)可滚动，按钮和两链接不随之移动。海外[中文](evidence/127-ios/51-zh-AnalyticsNoticeGlobal.png)和[英文](evidence/127-ios/51-en-AnalyticsNoticeGlobal.png)无新增文案。组件测试分别检查两链接地址和两个按钮动作。未连接线上服务，未做真实账号升级。
 - [上一提交 CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49470530891) 在 StudentKit 有 14 个视频上传用例超时。未改这些代码或等待时间，按用例名并行复跑 14 项全过，见 /tmp/mpr126-ios/v24-video.log。新提交须另验远端 CI。
+
+## 2026-12-15 · 51 版本回归
+
+- David 已指定 v2.4 正式生效日为 2026-12-15，替代前段待定的说明。#564 同步包含 #566 和 #567 的 release/1.0（f668feeb），伤病相关 5 个源码与测试文件保持原样。只改行为统计版本的唯一常量，CN26 同步使用相同日期。
+- A12 使用隔离的 UserDefaults 和恢复会话，分别从 12-12 同意、12-14 同意与 12-14 拒绝升级。每个初态分别选同意和暂不同意。旧运行值下六组用例有 14 处断言失败，切换正式值后 AppShell 168 项通过。首次显示、三次重绘、冷启动、再次进入、撤权后即时停发均符合预期。未登录不弹。日志为 /tmp/mpr126-ios/v24-actual-{red,green}.log。
+- 与 [上次 CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49473789995) 比较，弹窗组件、资源和 Analytics 发送实现未变。重新按字节检查国内简繁英首段及原文、海外文案通过。沿用上节 iPhone 17e 截图与隔离队列验证。无真实账号操作，未切包。SwiftLint 和 swift-format 严格检查、独立 Standards 和 Spec 复核均通过。

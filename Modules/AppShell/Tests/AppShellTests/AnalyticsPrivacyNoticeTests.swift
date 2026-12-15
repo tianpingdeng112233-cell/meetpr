@@ -162,8 +162,8 @@ func analyticsPrivacyConsentFollowsTheAcceptedVersion(restoring: Bool, legacy: B
 }
 
 @MainActor
-@Test(arguments: [true, false])
-func restoredNoticeDecisionSurvivesRedrawAndRelaunchUntilNextRevision(agree: Bool) async throws {
+@Test(arguments: ["2026-12-12", "2026-12-14", "declined:2026-12-14"], [true, false])
+func restoredNoticeDecisionSurvivesRedrawAndRelaunch(previous: String, agree: Bool) async throws {
   let suite = UUID().uuidString
   let defaults = try #require(UserDefaults(suiteName: suite))
   defer { defaults.removePersistentDomain(forName: suite) }
@@ -180,35 +180,20 @@ func restoredNoticeDecisionSurvivesRedrawAndRelaunchUntilNextRevision(agree: Boo
     AnalyticsRootModifier(session: session, mode: .live).shouldShowSheet(splashVisible: false)
   }
 
-  defaults.set("2026-12-12", forKey: key)
+  defaults.set(previous, forKey: key)
   let first = await restore(PrivacyConsent(suiteName: suite))
+  let canSend = first.privacyConsent.stillConsented
   #expect(visible(first))
   #expect(!first.privacyConsent.accepted)
+  #expect(!canSend())
   AnalyticsRootModifier.applyDecision(agree, session: first)
   for _ in 0..<3 { #expect(!visible(first)) }
   let relaunched = await restore(PrivacyConsent(suiteName: suite))
   #expect(!visible(relaunched))
   #expect(relaunched.privacyConsent.accepted == agree)
-  let current = AnalyticsRootModifier.currentNoticeVersion
-  #expect(defaults.string(forKey: key) == (agree ? current : "declined:" + current))
-
-  // Isolated test identifier only. No assumption about the v2.4 effective date.
-  let next = UUID().uuidString
-  defaults.set(agree ? "2026-12-14" : "declined:2026-12-14", forKey: key)
-  let upgraded = await restore(PrivacyConsent(suiteName: suite, version: next))
-  let canSend = upgraded.privacyConsent.stillConsented
-  #expect(visible(upgraded))
+  #expect(canSend() == agree)
+  #expect(defaults.string(forKey: key) == (agree ? "2026-12-15" : "declined:2026-12-15"))
+  AnalyticsRootModifier.applyDecision(false, session: relaunched)
   #expect(!canSend())
-  #expect(!upgraded.privacyConsent.accepted)
-  AnalyticsRootModifier.applyDecision(true, session: upgraded)
-  #expect(defaults.string(forKey: key) == next)
-  #expect(upgraded.privacyConsent.accepted)
-  #expect(canSend())
-  #expect(!visible(upgraded))
-  let reopened = await restore(PrivacyConsent(suiteName: suite, version: next))
-  #expect(!visible(reopened))
-  #expect(reopened.privacyConsent.accepted)
-  AnalyticsRootModifier.applyDecision(false, session: reopened)
-  #expect(!canSend())
-  #expect(!visible(reopened))
+  #expect(!visible(relaunched))
 }

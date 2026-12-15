@@ -7,9 +7,8 @@ import SwiftUI
 
 @available(iOS 17.0, macOS 14.0, *)
 struct AnalyticsRootModifier: ViewModifier {
-  // 51 / CN26: replace together with Android LEGAL_VERSION only when Claude supplies
-  // the effective date for policy v2.4. This is the existing candidate revision.
-  nonisolated static let currentNoticeVersion = "2026-12-14"
+  // Privacy policy v2.4 effective date, shared with Android CN26 LEGAL_VERSION.
+  nonisolated static let currentNoticeVersion = "2026-12-15"
 
   let session: Session
   let mode: AnalyticsMode

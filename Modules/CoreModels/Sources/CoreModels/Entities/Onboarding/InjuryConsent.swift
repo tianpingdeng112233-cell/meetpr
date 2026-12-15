@@ -9,7 +9,7 @@ public struct InjuryConsent: Codable, Hashable, Sendable {
     case withdraw, reject
   }
 
-  public static let currentNoticeVersion = "v2.2"
+  public static let currentNoticeVersion = "v2.4"
 
   public let status: Status
   public let grantedAt: Date?

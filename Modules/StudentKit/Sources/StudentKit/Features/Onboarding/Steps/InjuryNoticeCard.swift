@@ -47,7 +47,7 @@ struct InjuryPrivacyLink: View {
   var body: some View {
     Link(
       expanded ? StudentStrings.localized(.injuryPolicy) : ComplianceStrings.text("privacy"),
-      destination: LegalLinks.privacy(for: BuildConfig.buildTrack)
+      destination: LegalLinks.injuryConsent(for: BuildConfig.buildTrack)
     )
     .underline()
     .foregroundStyle(Color.MeetPR.goldText)
