@@ -15,6 +15,8 @@ public struct StudentRootView: View {
   @Environment(\.submitStudentAppFeedback) private var submitAppFeedback
   private let loginIdentifier: String
   private let profileCoach: ActiveCoachContext?
+  @State private var injuryPromptPresented = false
+  @State private var profileModel: MyProfileViewModel
   @State private var profileNavigation = ProfileNavigation()
   @State private var meetResults: MeetResultStore
   @State private var weightEntry: BodyWeightEntryModel
@@ -149,6 +151,8 @@ public struct StudentRootView: View {
         seedRecentBodyWeights: true
       )
     self.onboarding = resolvedOnboarding
+    self._profileModel = State(
+      initialValue: MyProfileViewModel(studentId: studentID, repo: resolvedOnboarding))
     self._meetResults = State(
       initialValue: MeetResultStore(studentID: studentID, onboarding: resolvedOnboarding))
     self._weightEntry = State(
@@ -222,6 +226,12 @@ public struct StudentRootView: View {
 
   public var body: some View {
     studentTabs
+      .modifier(
+        InjuryPromptHost(
+          model: profileModel, presented: $injuryPromptPresented,
+          blocked: ancestorPresentationBlocked || pendingImportedHistoryReview != nil
+            || weightEntry.isPresented || meetResults.entry != nil || profileNavigationActive)
+      )
       .modifier(MeetResultHost(store: meetResults, finish: { selectedTab = .growth }))
       .task(id: selectedTab) {
         if selectedTab == .training || selectedTab == .growth { await meetResults.load() }
@@ -255,7 +265,8 @@ extension StudentRootView {
           StudentCoachTab(
             studentID: studentID, coordinator: notifications,
             isVisible: selectedTab == .coach && !ancestorPresentationBlocked
-              && pendingImportedHistoryReview == nil && !weightEntry.isPresented,
+              && pendingImportedHistoryReview == nil && !injuryPromptPresented
+              && !weightEntry.isPresented,
             onOpenTraining: openPlanNotification
           )
           .studentTabLayer(shell.layer(for: .coach), store: tabHostStore)
@@ -291,7 +302,7 @@ extension StudentRootView {
         .environment(
           \.isStudentPresentationBlocked,
           ancestorPresentationBlocked || pendingImportedHistoryReview != nil
-            || !importedHistoryReviewQueue.isEmpty
+            || !importedHistoryReviewQueue.isEmpty || injuryPromptPresented
         )
         .studentTabLayer(shell.layer(for: .training), store: tabHostStore)
 
@@ -320,6 +331,7 @@ extension StudentRootView {
         plans: plans,
         e1rm: e1rm,
         onboarding: onboarding,
+        profileModel: profileModel,
         readiness: readiness,
         onLogout: onLogout,
         account: account,

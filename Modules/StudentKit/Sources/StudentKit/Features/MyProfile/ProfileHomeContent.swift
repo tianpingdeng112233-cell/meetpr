@@ -25,6 +25,7 @@ enum ProfileMenuDestination: CaseIterable, Hashable, Sendable {
 
   var editor: ProfileCardKind? {
     switch self {
+    case .health: .injuries
     case .note: .note
     default: nil
     }
@@ -64,7 +65,9 @@ struct ProfileHomeContent: View {
           if destination == .settings || (invitation == nil ? state != .empty : profile != nil) {
             StudentMenuRow(
               icon: destination.icon, title: destination.title,
-              value: destination.value(from: values), action: { onOpen(destination) })
+              value: destination.value(from: values),
+              highlighted: destination == .health && values?.isInjuryPending == true,
+              action: { onOpen(destination) })
           }
         }
       }

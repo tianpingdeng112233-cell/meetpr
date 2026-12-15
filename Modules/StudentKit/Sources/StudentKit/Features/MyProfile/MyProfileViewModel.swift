@@ -20,6 +20,9 @@ public final class MyProfileViewModel {
   public private(set) var isFailed = false
   private(set) var isSaving = false
   public private(set) var saveError: String?
+  var injurySavedMessage: String?
+  private(set) var injuryDraftUnsaved = false
+  private(set) var injuryError: String?
 
   private let repo: any OnboardingRepository
   private let studentId: UUID
@@ -27,7 +30,7 @@ public final class MyProfileViewModel {
 
   public init(studentId: UUID, repo: any OnboardingRepository) {
     self.studentId = studentId
-    self.repo = repo
+    self.repo = repo.scoped(to: studentId)
   }
 
   public func loadIfNeeded() async {
@@ -89,11 +92,7 @@ public final class MyProfileViewModel {
   }
 
   private func saveChanges(archivePatch: OnboardingPatch?, todaysWeight: Decimal?) async -> Bool {
-    guard !isSaving else { return false }
-    isSaving = true
-    defer { isSaving = false }
-    saveError = nil
-    do {
+    await performSave(.profile) {
       if let archivePatch { _ = try await repo.upsert(archivePatch) }
       if let todaysWeight {
         guard let weights = repo as? any BodyWeightRepository else {
@@ -102,16 +101,106 @@ public final class MyProfileViewModel {
         _ = try await weights.saveTodaysWeight(todaysWeight)
         BodyWeightChanges.post(studentID: studentId)
       }
+    }
+  }
+
+  private enum SaveTarget {
+    case profile, injuryDraft, injuryConsent
+  }
+
+  private func performSave(
+    _ target: SaveTarget, write: () async throws -> Void
+  ) async -> Bool {
+    guard !isSaving else { return false }
+    isSaving = true
+    defer { isSaving = false }
+    saveError = nil
+    injuryError = nil
+    do {
+      try Task.checkCancellation()
+      try await write()
+      if target != .profile { injuryDraftUnsaved = false }
       await reload()
-      return true
-    } catch OnboardingError.oneRMLocked {
-      // Structurally unreachable: card patches never carry 1RM fields
-      // (spec 032 risk 6) — graceful toast just in case.
-      saveError = StudentStrings.localized(.myProfileViewModel001)
-      return false
+      return !Task.isCancelled
     } catch {
-      saveError = StudentStrings.localized(.myProfileViewModel002)
+      guard !error.isTaskCancellation, !Task.isCancelled else { return false }
+      switch target {
+      case .profile:
+        let locked = (error as? OnboardingError) == .oneRMLocked
+        saveError = StudentStrings.localized(
+          locked ? .myProfileViewModel001 : .myProfileViewModel002)
+      case .injuryDraft:
+        // GET can confirm authorization without confirming any of the draft's contents.
+        injuryDraftUnsaved = true
+        injuryError = StudentStrings.localized(.injuryUnsaved)
+        await reload()
+      case .injuryConsent:
+        injuryError = StudentStrings.localized(.myProfileViewModel002)
+      }
       return false
     }
+  }
+}
+
+extension MyProfileViewModel {
+  private var injuryPromptKey: String { "injuryConsent.shown.\(studentId.uuidString)" }
+
+  func shouldPromptForInjuries(defaults: UserDefaults = .standard) -> Bool {
+    guard let profile = state.profile, profile.userId == studentId else { return false }
+    return InjuryConsentPresentation(status: profile.injuryConsent.status)
+      .shouldPrompt(alreadyShown: defaults.bool(forKey: injuryPromptKey))
+  }
+
+  func markInjuryPromptShown(defaults: UserDefaults = .standard) {
+    defaults.set(true, forKey: injuryPromptKey)
+  }
+
+  func saveInjuries(_ draft: OnboardingDraft) async -> Bool {
+    guard let profile = state.profile,
+      InjuryConsentPresentation(
+        status: profile.injuryConsent.status, checked: draft.injuryConsentChecked
+      ).canEdit
+    else { return false }
+    return await performSave(.injuryDraft) {
+      if profile.injuryConsent.status == .none {
+        try await repo.grantInjuryConsent()
+      }
+      try Task.checkCancellation()
+      let saved = try await repo.upsert(draft.profilePatch(for: .injuries))
+      try Task.checkCancellation()
+      // Only GET is guaranteed to include the consent record.
+      loadRevision += 1
+      let consent = profile.injuryConsent
+      state = .loaded(
+        saved.applyingInjuryConsent(
+          consent.status == .granted ? consent : .init(status: .granted)))
+    }
+  }
+
+  func acceptPendingInjuries() async -> Bool {
+    guard state.profile?.injuryConsent.status == .pending else { return false }
+    return await performSave(.injuryConsent) {
+      try await repo.grantInjuryConsent()
+      reflectConsent(.init(status: .granted))
+    }
+  }
+
+  func removeInjuries(reason: InjuryConsent.Removal) async -> Bool {
+    let expected: InjuryConsent.Status = reason == .reject ? .pending : .granted
+    guard state.profile?.injuryConsent.status == expected else { return false }
+    return await performSave(.injuryConsent) {
+      try await repo.deleteInjuryConsent(reason: reason)
+      reflectConsent(.init(status: .none))
+    }
+  }
+
+  private func reflectConsent(_ consent: InjuryConsent) {
+    loadRevision += 1
+    if let profile = state.profile { state = .loaded(profile.applyingInjuryConsent(consent)) }
+  }
+
+  func endInjuryEditing() {
+    injuryDraftUnsaved = false
+    injuryError = nil
   }
 }

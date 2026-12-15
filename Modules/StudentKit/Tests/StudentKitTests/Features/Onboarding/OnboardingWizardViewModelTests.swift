@@ -6,7 +6,7 @@ import Testing
 @testable import StudentKit
 
 @MainActor
-private struct WizardHarness {
+struct WizardHarness {
   let viewModel: OnboardingWizardViewModel
   let repo: ScriptedOnboardingRepository
   let bind: ScriptedBindRepository

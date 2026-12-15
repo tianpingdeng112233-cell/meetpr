@@ -557,6 +557,10 @@ extension StudentDemoSeed {
       uploadAttachmentIds: [],
       injuryNotes: StudentStrings.localized(.studentDemoSeed013),
       injuryAreas: [.shoulder],
+      // `-spec126-injury pending` demos the legacy re-consent sheet and 待授权 row.
+      injuryConsent: arguments.firstIndex(of: "-spec126-injury").flatMap {
+        arguments.indices.contains($0 + 1) ? InjuryConsent.Status(rawValue: arguments[$0 + 1]) : nil
+      }.map { InjuryConsent(status: $0) },
       isCompeting: competing,
       competitionDate: competing == true && scenario != "no-date" ? demoCompetitionDate() : nil,
       targetWeightClass:

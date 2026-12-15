@@ -58,6 +58,9 @@ func bodyWeightReloadDiscardsResponsesStartedBeforeDeletion(forProfile: Bool) as
 }
 
 private actor DelayedWeightProfileRepository: OnboardingRepository {
+  func grantInjuryConsent() throws { throw URLError(.unsupportedURL) }
+  func deleteInjuryConsent(reason: InjuryConsent.Removal) throws { throw URLError(.unsupportedURL) }
+
   private var firstRead: CheckedContinuation<OnboardingProfile?, Never>?
   private var firstReadWaiter: CheckedContinuation<Void, Never>?
   private var hasRead = false

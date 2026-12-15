@@ -41,6 +41,7 @@ public struct MyProfileView: View {
     plans: any StudentPlanRepository,
     e1rm: any E1RMRepository,
     onboarding: any OnboardingRepository,
+    profileModel: MyProfileViewModel? = nil,
     readiness: any ReadinessRepository = InMemoryReadinessRepository(),
     onLogout: (@MainActor () async -> Void)? = nil,
     account: (any AccountRepository)? = nil,
@@ -65,7 +66,7 @@ public struct MyProfileView: View {
     self.notifications = notifications
     self.onOpenPlanNotification = onOpenPlanNotification
     self._viewModel = State(
-      initialValue: MyProfileViewModel(studentId: studentID, repo: onboarding)
+      initialValue: profileModel ?? MyProfileViewModel(studentId: studentID, repo: onboarding)
     )
     self._readinessViewModel = State(
       initialValue: ReadinessCheckinViewModel(repo: readiness)
@@ -106,6 +107,7 @@ public struct MyProfileView: View {
       }
     }
     .background(Color.MeetPR.bgBase)
+    .modifier(InjuryToast(text: $viewModel.injurySavedMessage))
     .onChange(of: meets?.revision) { _, _ in Task { await viewModel.reload() } }
     .onReceive(BodyWeightChanges.publisher) { notification in
       if notification.object as? UUID == studentID { Task { await viewModel.reload() } }

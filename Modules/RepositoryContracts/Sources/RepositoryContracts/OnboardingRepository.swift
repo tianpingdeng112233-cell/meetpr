@@ -41,11 +41,22 @@ public protocol OnboardingProfileReading: Sendable {
 /// read back consistently; the wizard's local resilience layer is the
 /// separate `LocalOnboardingDraftStore`.
 public protocol OnboardingRepository: OnboardingProfileReading {
+  /// Session-backed stores must reject requests after the signed-in student changes.
+  func scoped(to studentId: UUID) -> any OnboardingRepository
+
   /// PUT /students/me/onboarding — step-by-step re-entrant upsert.
   /// A patch touching any 1RM field after completion throws
   /// `OnboardingError.oneRMLocked`.
   func upsert(_ patch: OnboardingPatch) async throws -> OnboardingProfile
+  func grantInjuryConsent() async throws
+  func deleteInjuryConsent(reason: InjuryConsent.Removal) async throws
+
   /// POST /students/me/onboarding/complete. Missing required fields throw
   /// `OnboardingError.incomplete`; re-completing is idempotent (200).
   func complete() async throws -> OnboardingProfile
+}
+
+extension OnboardingRepository {
+  /// In-memory stores already belong to one student.
+  public func scoped(to studentId: UUID) -> any OnboardingRepository { self }
 }

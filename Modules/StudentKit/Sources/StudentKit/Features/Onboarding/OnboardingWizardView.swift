@@ -4,6 +4,10 @@ import DesignSystem
 import RepositoryContracts
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var onboardingCompletionNotice: Binding<String?>?
+}
+
 /// 4-step onboarding wizard (spec 095 amendment). Rendered through the BindGate's
 /// `.needsOnboarding` slot: an interstitial ("继续填写") presents the wizard
 /// full screen so 保存并退出 has somewhere to land.
@@ -71,6 +75,9 @@ public struct OnboardingWizardFlow: View {
 @available(iOS 17.0, macOS 14.0, *)
 struct OnboardingWizardView: View {
   @Bindable var viewModel: OnboardingWizardViewModel
+  @State private var stepTask: Task<Void, Never>?
+  @State private var withdrawalError: String?
+  @Environment(\.onboardingCompletionNotice) private var completionNotice
   @Environment(\.dismiss) private var dismiss
 
   private static let stepTitles = [
@@ -97,7 +104,7 @@ struct OnboardingWizardView: View {
               Analytics.shared.navigationBack(from: .onboardingWizard, in: .onboarding)
               FrictionFeedbackController.shared.recordFlowCancel(
                 flow: .onboarding, fromScreen: .onboardingWizard)
-              Task {
+              runStepTask {
                 await viewModel.saveAndExit()
                 dismiss()
               }
@@ -114,6 +121,9 @@ struct OnboardingWizardView: View {
       trackCurrentStep()
     }
     .onChange(of: viewModel.step) { _, _ in trackCurrentStep() }
+    .onDisappear { stepTask?.cancel() }
+    .modifier(InjuryToast(text: $withdrawalError))
+    .disabled(stepTask != nil || viewModel.isCompleting)
     .interactiveDismissDisabled()
   }
 
@@ -167,7 +177,19 @@ struct OnboardingWizardView: View {
     case 3:
       Step3StrengthSection(draft: $viewModel.draft, highlighted: viewModel.highlightedFields)
     default:
-      Step7ExtrasSection(draft: $viewModel.draft, highlighted: viewModel.highlightedFields)
+      Step7ExtrasSection(
+        draft: $viewModel.draft, highlighted: viewModel.highlightedFields,
+        injuryConsent: Binding(
+          get: { viewModel.draft.injuryConsentChecked },
+          set: { checked in
+            runStepTask {
+              withdrawalError = nil
+              await viewModel.setInjuryConsentChecked(checked)
+              if !checked && viewModel.draft.injuryConsentChecked {
+                withdrawalError = viewModel.saveBanner
+              }
+            }
+          }))
     }
   }
 
@@ -203,8 +225,10 @@ struct OnboardingWizardView: View {
         isDisabled: !viewModel.canAdvance,
         isLoading: viewModel.isCompleting
       ) {
-        Task {
+        runStepTask {
           if viewModel.isLastStep {
+            completionNotice?.wrappedValue = StudentStrings.localized(
+              viewModel.draft.injuryConsentChecked ? .injuryCompleted : .injurySkipped)
             await viewModel.complete()
           } else {
             await viewModel.advance()
@@ -214,6 +238,14 @@ struct OnboardingWizardView: View {
     }
     .padding(MeetPRSpacing.base)
     .background(Color.MeetPR.bgBase)
+  }
+
+  private func runStepTask(_ action: @escaping @MainActor () async -> Void) {
+    guard stepTask == nil else { return }
+    stepTask = Task {
+      defer { stepTask = nil }
+      await action()
+    }
   }
 
   private func trackCurrentStep() {

@@ -8,6 +8,7 @@ struct StudentMenuRow: View {
   var value: String?
   var valueColor: Color = .MeetPR.textMuted
   var isLocked = false
+  var highlighted = false
   let action: () -> Void
 
   var body: some View {
@@ -25,17 +26,22 @@ struct StudentMenuRow: View {
             .foregroundStyle(Color.MeetPR.textPrimary)
             .fixedSize()
           if let value, !value.isEmpty {
-            StudentMenuValueLayout {
-              let segments = value.components(separatedBy: " · ")
-              ForEach(segments.indices, id: \.self) { index in
-                Text(segments[index] + (index < segments.count - 1 ? " · " : ""))
-                  .fixedSize()
+            HStack(spacing: MeetPRSpacing.point6) {
+              if highlighted {
+                Circle().fill(Color.MeetPR.gold500).frame(width: 7, height: 7)
+              }
+              StudentMenuValueLayout {
+                let segments = value.components(separatedBy: " · ")
+                ForEach(segments.indices, id: \.self) { index in
+                  Text(segments[index] + (index < segments.count - 1 ? " · " : ""))
+                    .fixedSize()
+                }
               }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(value)
             .font(.MeetPR.mono(size: MeetPRFontMetrics.size13))
-            .foregroundStyle(valueColor)
+            .foregroundStyle(highlighted ? Color.MeetPR.goldText : valueColor)
             .fixedSize(horizontal: false, vertical: true)
           }
         }
@@ -48,6 +54,12 @@ struct StudentMenuRow: View {
       .padding(MeetPRSpacing.space4)
       .frame(minHeight: MeetPRSpacing.minimumHitTarget + MeetPRSpacing.space6)
       .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: MeetPRRadius.card))
+      .overlay {
+        if highlighted {
+          RoundedRectangle(cornerRadius: MeetPRRadius.card)
+            .stroke(Color.MeetPR.gold500.opacity(0.55), lineWidth: 1.5)
+        }
+      }
       .contentShape(.rect)
     }
     .buttonStyle(.plain)

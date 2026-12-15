@@ -13698,13 +13698,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "完成,开始训练!"
+            "value": "完成，开始训练!"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "完成,開始訓練!"
+            "value": "完成，開始訓練!"
           }
         }
       }
@@ -19103,7 +19103,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "如:左肩撞击综合征,深蹲低杠位时疼"
+            "value": "如：左肩撞击综合征，深蹲低杠位时疼"
           }
         },
         "zh-Hant": {
@@ -27691,6 +27691,834 @@
           "stringUnit": {
             "state": "translated",
             "value": "訓練 1RM：深蹲 {0}，臥推 {1}，硬舉 {2}，合計 {3} 千克"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.completed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profile saved. Coaches can see your injury information."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "资料已保存，教练能看到你的伤病信息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "資料已儲存，教練能看到你的傷病資訊"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.skipped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profile saved without injury information."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "资料已保存（没有填伤病）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "資料已儲存（沒有填傷病）"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.pending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consent needed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待授权"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待授權"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your injury information needs separate consent"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伤病信息需要你单独同意"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傷病資訊需要你單獨同意"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.wizardNotice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Injured areas and notes are health information. Your coach and coaches you’ve asked to connect with can see them to plan around your injuries. Leaving this blank won’t affect other features. Withdraw consent anytime in Profile → Injury history to delete this information."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伤病部位和伤病说明属于健康信息。填写后，你绑定或正在申请绑定的教练能看到，用来排计划时避开你的伤处。不填不影响其他功能；可随时在「我的 → 伤病记录」撤回，撤回即删除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傷病部位和傷病說明屬於健康資訊。填寫後，你綁定或正在申請綁定的教練能看到，用來排計畫時避開你的傷處。不填不影響其他功能；可隨時在「我的 → 傷病記錄」撤回，撤回即刪除。"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.profileNotice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Injured areas and notes are health information. Your coach and coaches you’ve asked to connect with can see them to plan around your injuries. Leaving this blank won’t affect other features. Withdraw consent here anytime to delete this information."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伤病部位和伤病说明属于健康信息。填写后，你绑定或正在申请绑定的教练能看到，用来排计划时避开你的伤处。不填不影响其他功能；可随时在这里撤回，撤回即删除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傷病部位和傷病說明屬於健康資訊。填寫後，你綁定或正在申請綁定的教練能看到，用來排計畫時避開你的傷處。不填不影響其他功能；可隨時在這裡撤回，撤回即刪除。"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I agree to MeetPR processing my injury information"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我同意 MeetPR 处理我的伤病信息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我同意 MeetPR 處理我的傷病資訊"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.locked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the box above to enter your information"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "勾选上方同意后可填写"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "勾選上方同意後可填寫"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.areas": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Injured areas"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伤病部位"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傷病部位"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.notes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Injury notes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伤病说明"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傷病說明"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.granted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consent given for injury information"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同意处理伤病信息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同意處理傷病資訊"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.visibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your coach and coaches you’ve asked to connect with can see this information."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你绑定或正在申请绑定的教练能看到以上内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你綁定或正在申請綁定的教練能看到以上內容。"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.withdraw": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Withdraw consent and delete injury information"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤回同意并删除伤病信息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤回同意並刪除傷病資訊"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.banner": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Awaiting consent · Hidden from coaches"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待你确认 · 教练暂时看不到"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待你確認 · 教練暫時看不到"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.pendingNotice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The injury information you entered below is health information. Your coach and coaches you’ve asked to connect with need your separate consent to see it. Declining deletes it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下面是你之前填的伤病信息。它属于健康信息，需要你单独同意后，你绑定或正在申请绑定的教练才能看到。不同意会删除这些内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下面是你之前填的傷病資訊。它屬於健康資訊，需要你單獨同意後，你綁定或正在申請綁定的教練才能看到。不同意會刪除這些內容。"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.agree": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agree"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同意"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同意"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.reject": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decline and delete"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不同意，删除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不同意，刪除"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.policy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View privacy policy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看隐私政策"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看隱私政策"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.readOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agree to edit this information."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同意后才能编辑。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同意後才能編輯。"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.sheetTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm your injury information"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伤病信息需要你确认一次"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傷病資訊需要你確認一次"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.sheetNotice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You entered injury information before. This is health information. Your coach and coaches you’ve asked to connect with need your separate consent to see it and plan around your injuries. It stays hidden until you agree."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你之前填过伤病信息。它属于健康信息，需要你单独同意，你绑定或正在申请绑定的教练才能看到，用来排计划时避开你的伤处。确认之前，教练暂时看不到。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你之前填過傷病資訊。它屬於健康資訊，需要你單獨同意，你綁定或正在申請綁定的教練才能看到，用來排計畫時避開你的傷處。確認之前，教練暫時看不到。"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.previous": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What you entered"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你填过的内容"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你填過的內容"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.sheetReject": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decline and delete this information"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不同意，删除这些内容"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不同意，刪除這些內容"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.later": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can close this and decide later in Profile → Injury history"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关掉也行，之后可在「我的 → 伤病记录」处理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關掉也行，之後可在「我的 → 傷病記錄」處理"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.withdrawTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Withdraw consent?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤回同意？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤回同意？"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.withdrawBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This permanently deletes your injured areas and notes. Coaches won’t see them anymore. To add them again, check the consent box."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤回后会删除你填写的伤病部位和伤病说明，教练将看不到，删除后无法恢复。以后想填，重新勾选同意即可。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤回後會刪除你填寫的傷病部位和傷病說明，教練將看不到，刪除後無法恢復。以後想填，重新勾選同意即可。"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.withdrawConfirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Withdraw and delete"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤回并删除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤回並刪除"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.rejectTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decline and delete?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不同意并删除？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不同意並刪除？"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.rejectBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This permanently deletes your previous injured areas and notes. To add them again, check the consent box in Profile → Injury history."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会删除你之前填的伤病部位和伤病说明，删除后无法恢复。以后想填，在「我的 → 伤病记录」勾选同意即可。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "會刪除你之前填的傷病部位和傷病說明，刪除後無法恢復。以後想填，在「我的 → 傷病記錄」勾選同意即可。"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.cleared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Box unchecked. Injury details cleared."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消勾选，填的伤病已清空"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消勾選，填的傷病已清空"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.unsaved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your injury information hasn’t been saved. Please try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伤病信息尚未保存，请重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傷病資訊尚未儲存，請重試"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved. Coaches can see your information."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存，教练能看到"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存，教練能看到"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.agreed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consent given. Coaches can now see your information."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同意，教练现在能看到"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同意，教練現在能看到"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.closed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decide later in Profile → Injury history"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "之后可在「我的 → 伤病记录」处理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "之後可在「我的 → 傷病記錄」處理"
+          }
+        }
+      }
+    },
+    "student.injuryConsent.deleted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Injury information deleted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除伤病信息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已刪除傷病資訊"
           }
         }
       }
