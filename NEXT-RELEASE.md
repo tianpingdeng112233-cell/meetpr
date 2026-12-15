@@ -8,7 +8,11 @@
 
 ## 本版将包含
 
-（暂无已落线条目）
+- **伤病信息单独同意**（P1，T2，spec 126，[#566](https://github.com/tianpingdeng112233-cell/meetpr/pull/566) · 4d9eb837，David 2026-12-15 放行）。学员在问卷和「我的」里填伤病信息前须单独勾选同意，可随时撤回，撤回即删除；存量伤病信息不视为已授权，老用户升级后弹一次授权弹层，同意前教练看不到。[实装与截图](docs/journal/2026-12-14-126-injury-consent-ios.md)
+  - 后端 [MeetPR-backend#554](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/554) 已于 2026-12-15 上国内生产（迁移 0105 已应用，镜像 `b7d1705`），`INJURY_CONSENT_ENFORCED` 保持关闭。
+  - **切包前必须**：伤病告知版本从 `v2.2` 改为 `v2.4`（[#567](https://github.com/tianpingdeng112233-cell/meetpr/pull/567)）；真后端联调。
+  - **上线约束**：后端开关要在新包可下载前打开，并与隐私政策 v2.4 同一天上线，否则「教练暂时看不到」的文案不成立。
+  - 合并时最新提交 `ce5320a0` 的 CI 尚在排队，合并后该次运行（49468399640）通过。
 
 ## 在途（未落线，落线后挪到上一节）
 
@@ -16,7 +20,7 @@
   - 聊天选组时自动附带已有视频，仍须点发送。附件失败可重试，不静默改发纯数据。
   - 发版前须单独批准迁移 [0104](https://github.com/tianpingdeng112233-cell/MeetPR-backend/blob/28dee073b3b52c979feeafed18732f4dfce4c0c2/db/migrations/0104-analytics.sql)。先迁移，再部署[后端 #553](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/553) 的兼容接口，核对旧端兼容、目标组挂片及埋点入库去重。
   - 新版隐私政策发布后须重新征得同意，同意前不采集、不补记。主会话逐项验收，T2 合并待 David 放行。关联安卓 rn#294、工作台 plan-web#266、官网 site#24。
-- **伤病信息单独同意**（T2，spec 126）。后端 MeetPR-backend#554（迁移 0105，开关默认关）待合；iOS 卡返修中；开关在新包上架前打开（David 2026-12-15 选 A）。
+- **隐私政策 v2.4 与同意版本号**（meetpr-site#25，草稿）。David 2026-12-15 定：两端同意弹窗版本号跟 v2.4 换，值取 v2.4 生效日，切包当天定死并写进 `AnalyticsRootModifier.swift` 的 `currentNoticeVersion`；老用户升级后再弹一次「隐私政策已更新」。
 
 ## 延期候选（未排期，前置解锁后另行排期）
 
