@@ -341,7 +341,7 @@ private func feedbackJSON(id: String) -> String {
     if request.httpMethod == "PUT" {
       let body = try #require(request.httpBody)
       let values = try JSONDecoder().decode([String: String].self, from: body)
-      #expect(values == ["notice_version": "v2.2", "platform": "ios"])
+      #expect(values == ["notice_version": "v2.4", "platform": "ios"])
     } else {
       #expect(request.httpBody == nil)
     }
