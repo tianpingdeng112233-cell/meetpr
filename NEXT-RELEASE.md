@@ -12,7 +12,10 @@
 
 ## 在途（未落线，落线后挪到上一节）
 
-- **学员操作埋点**（T2，spec 127，[#564](https://github.com/tianpingdeng112233-cell/meetpr/pull/564)，草稿，CI 绿）。五仓一批：后端 #553（迁移 0104 待单独批准）、安卓 rn#294、工作台 plan-web#266、官网 site#24。上车前置：后端先部署；隐私政策再出一版并重新同意；主会话逐项收货；David 放行。
+- **学员操作埋点和「分享训练组」**（P1，T2，spec 127，[iOS #564](https://github.com/tianpingdeng112233-cell/meetpr/pull/564)）。David 于 2026-12-15 指定排入 1.0 (51)。当前为草稿，未合并，未入包。[功能提交 CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49255781270) 已通过。
+  - 聊天选组时自动附带已有视频，仍须点发送。附件失败可重试，不静默改发纯数据。
+  - 发版前须单独批准迁移 [0104](https://github.com/tianpingdeng112233-cell/MeetPR-backend/blob/28dee073b3b52c979feeafed18732f4dfce4c0c2/db/migrations/0104-analytics.sql)。先迁移，再部署[后端 #553](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/553) 的兼容接口，核对旧端兼容、目标组挂片及埋点入库去重。
+  - 新版隐私政策发布后须重新征得同意，同意前不采集、不补记。主会话逐项验收，T2 合并待 David 放行。关联安卓 rn#294、工作台 plan-web#266、官网 site#24。
 - **伤病信息单独同意**（T2，spec 126）。后端 MeetPR-backend#554（迁移 0105，开关默认关）待合；iOS 卡返修中；开关在新包上架前打开（David 2026-12-15 选 A）。
 
 ## 延期候选（未排期，前置解锁后另行排期）
