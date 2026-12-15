@@ -269,3 +269,39 @@ private func encodedDictionary(_ patch: OnboardingPatch) throws -> [String: Any]
   let missingCode = BackendErrorEnvelope.machineCode(from: missing)
   #expect(OnboardingError(machineCode: missingCode) == .notFound)
 }
+
+@Test func injuryConsentDecodesServerDecisionAndLegacyProfiles() throws {
+  func decode(_ fields: String) throws -> OnboardingProfile {
+    let json = """
+      {
+        "user_id": "c1000000-0000-0000-0000-000000000001",
+        "created_at": "2026-06-10T08:00:00.000Z",
+        "updated_at": "2026-06-11T09:30:00.000Z",
+        \(fields)
+      }
+      """
+    return try MeetPRCodec.decoder.decode(OnboardingProfileDTO.self, from: Data(json.utf8))
+      .toDomain()
+  }
+
+  let granted = try decode(
+    """
+    "injury_consent": {
+      "status": "granted", "granted_at": "2026-06-11T09:30:00.000Z", "notice_version": "v1"
+    }
+    """)
+  #expect(granted.injuryConsent.status == .granted)
+  #expect(granted.injuryConsent.grantedAt == granted.updatedAt)
+  #expect(granted.injuryConsent.noticeVersion == "v1")
+  let pending = try decode(
+    """
+    "injury_notes": "肩",
+    "injury_consent": {"status": "pending", "granted_at": null, "notice_version": null}
+    """)
+  #expect(pending.injuryConsent.status == .pending)
+  #expect(try decode(#""injury_notes": " ""#).injuryConsent.status == .none)
+  #expect(try decode(#""injury_notes": "肩""#).injuryConsent.status == .granted)
+  let legacy = try decode(#""injury_areas": ["shoulder"]"#)
+  #expect(legacy.injuryConsent.status == .granted)
+  #expect(legacy.injuryConsent.grantedAt == nil)
+}

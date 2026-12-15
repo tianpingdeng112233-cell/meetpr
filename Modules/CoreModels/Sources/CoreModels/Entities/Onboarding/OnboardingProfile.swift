@@ -39,8 +39,31 @@ public struct OnboardingProfile: Codable, Hashable, Sendable {
   public let muscleGroupsToStrengthen: [MuscleGroup]
   public let uploadAttachmentIds: [UUID]
   // Step 7
-  public let injuryNotes: String?
-  public let injuryAreas: [InjuryArea]
+  public private(set) var injuryNotes: String?
+  public private(set) var injuryAreas: [InjuryArea]
+  private var recordedConsent: InjuryConsent?
+
+  /// Only an explicit server decision can establish a baseline for withdrawal.
+  public var recordedInjuryConsentStatus: InjuryConsent.Status? { recordedConsent?.status }
+
+  /// Older responses omit consent. Preserve their existing visibility without inventing a date.
+  public var injuryConsent: InjuryConsent {
+    if let recordedConsent { return recordedConsent }
+    let hasNotes = injuryNotes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    return InjuryConsent(status: hasNotes || !injuryAreas.isEmpty ? .granted : .none)
+  }
+
+  /// Reflect a confirmed 204 even if the subsequent refresh fails.
+  public func applyingInjuryConsent(_ consent: InjuryConsent) -> Self {
+    var copy = self
+    copy.recordedConsent = consent
+    if consent.status == .none {
+      copy.injuryNotes = nil
+      copy.injuryAreas = []
+    }
+    return copy
+  }
+
   public let isCompeting: Bool?
   /// "yyyy-MM-dd" date-only string.
   public let competitionDate: String?
@@ -76,6 +99,7 @@ public struct OnboardingProfile: Codable, Hashable, Sendable {
     uploadAttachmentIds: [UUID] = [],
     injuryNotes: String? = nil,
     injuryAreas: [InjuryArea] = [],
+    injuryConsent: InjuryConsent? = nil,
     isCompeting: Bool? = nil,
     competitionDate: String? = nil,
     targetWeightClass: String? = nil,
@@ -108,6 +132,7 @@ public struct OnboardingProfile: Codable, Hashable, Sendable {
     self.uploadAttachmentIds = uploadAttachmentIds
     self.injuryNotes = injuryNotes
     self.injuryAreas = injuryAreas
+    self.recordedConsent = injuryConsent
     self.isCompeting = isCompeting
     self.competitionDate = competitionDate
     self.targetWeightClass = targetWeightClass
@@ -141,6 +166,7 @@ extension OnboardingProfile {
     case trainingDays, gymTier, equipmentOverrides
     case dailyLifeIntensity, lifeStress, recoverySpeed, sleepHours
     case muscleGroupsToStrengthen, uploadAttachmentIds
+    case recordedConsent = "injuryConsent"
     case injuryNotes, injuryAreas, isCompeting, competitionDate
     case targetWeightClass, noteToCoach
     case completedAt, createdAt, updatedAt

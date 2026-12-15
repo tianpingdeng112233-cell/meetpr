@@ -58,6 +58,25 @@ final class ScriptedOnboardingRepository: OnboardingRepository, @unchecked Senda
     case failure(any Error)
   }
 
+  var grantError: Error?
+  var onGrant: (@Sendable () -> Void)?
+  private(set) var grants = 0
+
+  func grantInjuryConsent() throws {
+    if let grantError { throw grantError }
+    grants += 1
+    onGrant?()
+  }
+
+  var deleteError: Error?
+  private(set) var removals: [InjuryConsent.Removal] = []
+
+  func deleteInjuryConsent(reason: InjuryConsent.Removal) throws {
+    removals.append(reason)
+    if let deleteError { throw deleteError }
+    fetchResult = fetchResult?.applyingInjuryConsent(.init(status: .none))
+  }
+
   private let lock = NSLock()
   var fetchResult: OnboardingProfile?
   var fetchError: (any Error)?

@@ -13,6 +13,33 @@ public actor BackendOnboardingRepository: OnboardingRepository, BodyWeightReposi
   private let now: @Sendable () -> Date
   private let timeZone: @Sendable () -> TimeZone
 
+  public nonisolated func scoped(to studentId: UUID) -> any OnboardingRepository {
+    BackendOnboardingRepository(
+      api: api, session: StudentSession(base: session, studentId: studentId),
+      now: now, timeZone: timeZone)
+  }
+
+  private struct StudentSession: SessionStateReader {
+    let base: any SessionStateReader
+    let studentId: UUID
+
+    func currentUser() async throws -> User {
+      try Task.checkCancellation()
+      let user = try await base.currentUser()
+      guard user.id == studentId else { throw CancellationError() }
+      return user
+    }
+
+    func accessToken() async throws -> String {
+      _ = try await currentUser()
+      let token = try await base.accessToken()
+      // Token lookup can suspend for refresh. Check ownership again before dispatch.
+      _ = try await currentUser()
+      try Task.checkCancellation()
+      return token
+    }
+  }
+
   public init(
     api: APIClient, session: any SessionStateReader,
     now: @escaping @Sendable () -> Date = { Date() },
@@ -72,6 +99,14 @@ public actor BackendOnboardingRepository: OnboardingRepository, BodyWeightReposi
       patch.weightKg = .value(kilograms)
       return try await upsert(patch).weightKg
     }
+  }
+
+  public func grantInjuryConsent() async throws {
+    try await api.grantInjuryConsent(accessToken: session.accessToken())
+  }
+
+  public func deleteInjuryConsent(reason: InjuryConsent.Removal) async throws {
+    try await api.deleteInjuryConsent(reason: reason, accessToken: session.accessToken())
   }
 
   public func complete() async throws -> OnboardingProfile {

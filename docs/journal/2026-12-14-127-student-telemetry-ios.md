@@ -52,3 +52,10 @@ XcodeBuildMCP 指定 iPhone 17e（iOS 27.2），MeetPR-DemoStudent，仅合成�
 - 本轮同步至 release/1.0 已有的 b75c7ccd，替代上文对 #559 的预判。这里的代码不在 beta/1.0-50 标签中。本任务没有改动工程版本、隐私清单、签名或标签，未切包。保留 #559 登录、注册及 Apple、Google 登录前必勾，匿名和演示不弹。旧会话仅在启动恢复且开屏结束后显示更新提示。使用 #559 的版本键，旧 2026-12-12 和布尔许可不打开分析。登录成功并保存凭证后才写 2026-12-14，通过会话回调启用，不沿用 124 同意前排队的旧规则。恢复时暂不同意仍可训练，同版不重复提示。
 - 集成先复现旧 PrivacyConsent.confirmPrivacyNotice 接口失效。改由已完成登录的状态变化回调统一绑定，测试直接核对凭证完成后首次发布会话时的同意版本。首次合并 166 项通过，再加未决冷启不能跟随下次主动登录的失败用例，改为只认启动时已有同意、原登录代次的启动，重测 AppShell 167 项通过。见 /tmp/mpr126-ios/559-{red,green,switch-red,switch-green}.log。五模块合计 2041 项，含 3 项既有已知问题。
 - iPhone 17e 上 DemoStudent 合成宿主 3/3，更新[隐私政策已更新](evidence/127-ios/AnalyticsNotice.png)截图，服务条款、隐私政策、暂不同意和同意均完整。test_sim_2026-12-14T09-33-46-551Z_pid99402_2f7a1cac.xcresult。账号恢复及未登录不弹由组件和会话测试验证，不用真实账号或线上服务。Standards 与 Spec 独立静态复核通过。即将发版时仍须核对披露、真机升级及视频弱网。
+
+## 2026-12-15 进入 51 在途清单，同步发版线已合并的 #566
+
+- David 确认 50 已发，指定本卡随 51。见 [50 与 51 台账](https://github.com/tianpingdeng112233-cell/meetpr/commit/a362265a4f52a25b871c94bd0f03499dce5a3c13)。台账同步后的 [d97cfd50 检查](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49468387092) 三项通过。#564 仍是候选草稿。T2 合并、0104 与后端上线各按原门禁，此次未执行。
+- 之后发版线合入 #566，4d9eb837 与 d97cfd50 在 OnboardingWizardView 冲突。保留编辑态的唯一 onChange(initial: true) 及 #566 的任务取消、撤回失败提示和忙时保护。未读取伤病字段。冲突时观察者唯一性检查失败，处理后通过。
+- 以 a362265a 比较两边，除本段记录外，交集 5 个文件的增删逐行一致，其余文件与各自来源内容一致。四个 Swift 文件的严格 SwiftLint、swift-format 均通过。本地 swift test 串行运行 StudentKit 1569 项通过（含原有 3 项已知问题），Analytics 34 项通过。日志在 /tmp/mpr126-ios/51-566-{StudentKit,Analytics}.log。
+- Standards 独立静态复核通过，5 个交集文件逐字节匹配，1570 个本地化键无重复。Spec 独立静态复核通过，步骤仅传序号和枚举，伤病授权逻辑保留。此轮未新增 UI，也未重新走真机流程。以新提交 CI 为准。

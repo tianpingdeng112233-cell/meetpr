@@ -31,6 +31,7 @@ public struct OnboardingProfileDTO: Codable, Equatable, Sendable {
   public let sleepHours: Int?
   public let muscleGroupsToStrengthen: [MuscleGroup]
   public let uploadAttachmentIds: [UUID]
+  public let injuryConsent: InjuryConsent?
   public let injuryNotes: String?
   public let injuryAreas: [InjuryArea]
   public let isCompeting: Bool?
@@ -68,6 +69,7 @@ public struct OnboardingProfileDTO: Codable, Equatable, Sendable {
       [MuscleGroup].self, forKey: .muscleGroupsToStrengthen)
     uploadAttachmentIds = try container.decodeArrayIfPresent(
       [UUID].self, forKey: .uploadAttachmentIds)
+    injuryConsent = try container.decodeIfPresent(InjuryConsent.self, forKey: .injuryConsent)
     injuryNotes = try container.decodeIfPresent(String.self, forKey: .injuryNotes)
     injuryAreas = try container.decodeArrayIfPresent([InjuryArea].self, forKey: .injuryAreas)
     isCompeting = try container.decodeIfPresent(Bool.self, forKey: .isCompeting)
@@ -103,6 +105,7 @@ public struct OnboardingProfileDTO: Codable, Equatable, Sendable {
     try container.encodeIfPresent(sleepHours, forKey: .sleepHours)
     try container.encode(muscleGroupsToStrengthen, forKey: .muscleGroupsToStrengthen)
     try container.encode(uploadAttachmentIds, forKey: .uploadAttachmentIds)
+    try container.encodeIfPresent(injuryConsent, forKey: .injuryConsent)
     try container.encodeIfPresent(injuryNotes, forKey: .injuryNotes)
     try container.encode(injuryAreas, forKey: .injuryAreas)
     try container.encodeIfPresent(isCompeting, forKey: .isCompeting)
@@ -126,7 +129,7 @@ public struct OnboardingProfileDTO: Codable, Equatable, Sendable {
     case trainingDays, gymTier, equipmentOverrides
     case dailyLifeIntensity, lifeStress, recoverySpeed, sleepHours
     case muscleGroupsToStrengthen, uploadAttachmentIds
-    case injuryNotes, injuryAreas, isCompeting, competitionDate
+    case injuryConsent, injuryNotes, injuryAreas, isCompeting, competitionDate
     case targetWeightClass, noteToCoach
     case completedAt, createdAt, updatedAt
   }
@@ -159,6 +162,7 @@ extension OnboardingProfileDTO {
       uploadAttachmentIds: uploadAttachmentIds,
       injuryNotes: injuryNotes,
       injuryAreas: injuryAreas,
+      injuryConsent: injuryConsent,
       isCompeting: isCompeting,
       competitionDate: competitionDate,
       targetWeightClass: targetWeightClass,

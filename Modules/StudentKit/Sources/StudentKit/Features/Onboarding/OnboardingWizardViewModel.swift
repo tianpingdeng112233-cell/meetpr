@@ -26,6 +26,7 @@ public final class OnboardingWizardViewModel {
   /// the catch-all, so a failed step save never blocks 下一步).
   public private(set) var saveBanner: String?
   public private(set) var isCompleting = false
+  private var isWithdrawing = false
   /// snake_case wire names from the 422 envelope; step views highlight
   /// their own fields (D12).
   public private(set) var highlightedFields: Set<String> = []
@@ -36,6 +37,7 @@ public final class OnboardingWizardViewModel {
   private let bind: any BindRepository
   private let stash: any PendingBindCodeStoring
   private let studentId: UUID
+  private var enteredWithoutConsent = false
   private let onCompleted: (BindHandoffOutcome) async -> Void
   private let now: @Sendable () -> Date
 
@@ -49,7 +51,7 @@ public final class OnboardingWizardViewModel {
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.studentId = studentId
-    self.repo = repo
+    self.repo = repo.scoped(to: studentId)
     self.draftStore = draftStore
     self.bind = bind
     self.stash = stash
@@ -66,8 +68,14 @@ public final class OnboardingWizardViewModel {
   public func load() async {
     phase = .loading
     var server: OnboardingProfile?
-    if let fetched = try? await repo.fetchProfile(studentId: studentId) {
-      server = fetched
+    // A successful fetch returning nil is the 404 "never filled in" state, an
+    // explicit "no consent". A thrown error leaves the consent state unknown.
+    var serverAnswered = false
+    do {
+      server = try await repo.fetchProfile(studentId: studentId)
+      serverAnswered = true
+    } catch {
+      server = nil
     }
     // Already completed server-side (e.g. the gate's completion probe hit a
     // transient failure and routed here anyway): re-entering edit mode would
@@ -82,6 +90,7 @@ public final class OnboardingWizardViewModel {
     let local = await draftStore.load(studentId: studentId)
     usedDraftResume = local != nil
     draft = OnboardingDraft.merged(server: server, local: local)
+    await restoreInjuryConsent(from: server, serverAnswered: serverAnswered)
     step = draft.resumeStep
     phase = .editing
   }
@@ -102,34 +111,61 @@ public final class OnboardingWizardViewModel {
 
   /// 保存并退出: local draft + best-effort PUT; the caller dismisses.
   public func saveAndExit() async {
+    guard !isWithdrawing else { return }
     await persistStep()
     await onCompleted(.savedForLater)
   }
 
+  func setInjuryConsentChecked(_ checked: Bool) async {
+    guard !isWithdrawing, !isCompleting, checked != draft.injuryConsentChecked else { return }
+    guard !checked, draft.grantedInThisWizard == true else {
+      draft.injuryConsentChecked = checked
+      return
+    }
+
+    isWithdrawing = true
+    defer { isWithdrawing = false }
+    saveBanner = nil
+    do {
+      try Task.checkCancellation()
+      try await repo.deleteInjuryConsent(reason: .withdraw)
+      draft.grantedInThisWizard = nil
+      draft.injuryConsentChecked = false
+      try await saveDraftLocally()
+    } catch {
+      saveBanner = StudentStrings.localized(.myProfileViewModel002)
+    }
+  }
+
   /// 完成,开始训练! (spec 032 §6)
   public func complete() async {
-    guard !isCompleting else { return }
+    guard !isCompleting, !isWithdrawing else { return }
     isCompleting = true
     defer { isCompleting = false }
+    saveBanner = nil
     highlightedFields = []
-
-    await saveDraftLocally()
 
     // 1. Catch-all full PUT (D6) — backfills anything a failed step PUT
     //    dropped. Unlike step PUTs this one must succeed before complete.
     do {
-      _ = try await repo.upsert(draft.fullPatch())
+      try await saveCompleteDraft()
     } catch OnboardingError.oneRMLocked {
       saveBanner = StudentStrings.localized(.onboardingWizardViewModel001)
       return
+    } catch is CocoaError {
+      saveBanner = StudentStrings.localized(.myProfileViewModel002)
+      return
     } catch {
+      guard !error.isTaskCancellation else { return }
       saveBanner = StudentStrings.localized(.onboardingWizardViewModel002)
       return
     }
 
     // 2. Server completion gate.
     do {
+      try Task.checkCancellation()
       _ = try await repo.complete()
+      try Task.checkCancellation()
     } catch OnboardingError.incomplete(let missingFields) {
       highlightedFields = Set(missingFields)
       if let field = Self.analyticsField(for: missingFields.first) {
@@ -140,6 +176,7 @@ public final class OnboardingWizardViewModel {
       }
       return
     } catch {
+      guard !error.isTaskCancellation else { return }
       saveBanner = StudentStrings.localized(.onboardingWizardViewModel003)
       return
     }
@@ -186,19 +223,91 @@ public final class OnboardingWizardViewModel {
 
   // MARK: - Persistence helpers
 
+  private func restoreInjuryConsent(
+    from server: OnboardingProfile?, serverAnswered: Bool
+  ) async {
+    let status: InjuryConsent.Status?
+    if !serverAnswered {
+      status = nil
+    } else if let server {
+      status = server.userId == studentId ? server.recordedInjuryConsentStatus : nil
+    } else {
+      status = InjuryConsent.Status.none
+    }
+    enteredWithoutConsent = status == InjuryConsent.Status.none
+    guard draft.grantedInThisWizard == true else { return }
+
+    // The server answered without a consent decision (a backend without
+    // spec 126): there is no grant to withdraw there, so drop the marker
+    // rather than sending a DELETE it cannot serve.
+    let legacyResponse = serverAnswered && server != nil && status == nil
+    // A DELETE may have committed without its response reaching the app.
+    if enteredWithoutConsent || status == .pending || legacyResponse {
+      draft.grantedInThisWizard = nil
+      if enteredWithoutConsent || legacyResponse { draft.injuryConsentChecked = false }
+      do {
+        try await saveDraftLocally()
+      } catch {
+        saveBanner = StudentStrings.localized(.myProfileViewModel002)
+      }
+      return
+    }
+    // This wizard created the grant from a none snapshot, so a retry keeps
+    // that provenance. Only an explicit granted answer restores the checkbox;
+    // with the state unknown the box stays unchecked and completion withdraws
+    // first, so a lost DELETE response can never lead to a silent re-grant.
+    enteredWithoutConsent = true
+    draft.injuryConsentChecked = status == .granted
+  }
+
+  private func saveCompleteDraft() async throws {
+    // Confirm that the account draft is writable before creating a revocable grant.
+    if draft.injuryConsentChecked && enteredWithoutConsent {
+      try await saveDraftLocally()
+    } else {
+      try? await saveDraftLocally()
+    }
+    try Task.checkCancellation()
+    var patch = draft.fullPatch()
+    if draft.injuryConsentChecked {
+      try await repo.grantInjuryConsent()
+      if enteredWithoutConsent {
+        draft.grantedInThisWizard = true
+        try await saveDraftLocally()
+      }
+    } else {
+      if draft.grantedInThisWizard == true {
+        // The grant this wizard created may still be live (unknown state after
+        // a restart). DELETE is idempotent and only touches data from this run.
+        try await repo.deleteInjuryConsent(reason: .withdraw)
+        draft.grantedInThisWizard = nil
+        try? await saveDraftLocally()
+        try Task.checkCancellation()
+      }
+      // Never upload a restored draft or erase pending data without a decision.
+      patch.injuryNotes = .absent
+      patch.injuryAreas = .absent
+    }
+    try Task.checkCancellation()
+    _ = try await repo.upsert(patch)
+  }
+
   private func persistStep() async {
-    await saveDraftLocally()
+    try? await saveDraftLocally()
     do {
-      _ = try await repo.upsert(draft.patch(forStep: step))
+      var patch = draft.patch(forStep: step)
+      patch.injuryNotes = .absent
+      patch.injuryAreas = .absent
+      _ = try await repo.upsert(patch)
       saveBanner = nil
     } catch {
       saveBanner = StudentStrings.localized(.onboardingWizardViewModel004)
     }
   }
 
-  private func saveDraftLocally() async {
+  private func saveDraftLocally() async throws {
     draft.savedAt = now()
-    try? await draftStore.save(draft, studentId: studentId)
+    try await draftStore.save(draft.localSnapshot, studentId: studentId)
   }
 
   private static func analyticsField(for wireName: String?) -> AnalyticsField? {

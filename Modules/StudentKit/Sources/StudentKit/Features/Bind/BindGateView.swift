@@ -24,6 +24,7 @@ public struct BindGateView<
   public typealias MainContentBuilder =
     (ActiveCoachContext, @escaping @MainActor @Sendable () async -> Void) -> MainContent
 
+  @State private var completionNotice: String?
   @State private var showsBindingPage = false
   @State private var viewModel: BindGateViewModel
   @Environment(\.scenePhase) private var scenePhase
@@ -131,6 +132,7 @@ public struct BindGateView<
     case .needsCode, .pendingAcceptance:
       let pending = state.waitingRequest
       shell(StudentBindingInvitation(pending: pending) { showsBindingPage = true })
+        .modifier(InjuryToast(text: $completionNotice))
         #if os(iOS)
           .fullScreenCover(isPresented: $showsBindingPage) { bindingPage }
         #else
@@ -138,8 +140,13 @@ public struct BindGateView<
         #endif
     case .needsOnboarding(let pending):
       onboardingFlow(pending) { outcome in
+        switch outcome {
+        case .requestSent: break
+        case .invalidCode, .needsReload, .savedForLater: completionNotice = nil
+        }
         await viewModel.handleHandoff(outcome)
       }
+      .environment(\.onboardingCompletionNotice, $completionNotice)
     case .evaluationActive(_, let evaluation):
       evaluationFlow(evaluation) {
         // Coach completed the evaluation → reconverge to .bound (5 tabs).

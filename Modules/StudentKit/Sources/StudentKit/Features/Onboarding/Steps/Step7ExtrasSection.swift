@@ -9,33 +9,12 @@ import SwiftUI
 struct Step7ExtrasSection: View {
   @Binding var draft: OnboardingDraft
   var highlighted: Set<String> = []
+  let injuryConsent: Binding<Bool>
 
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.lg) {
-      InjuryFieldsSection(draft: $draft)
+      InjuryFieldsSection(draft: $draft, wizardConsent: injuryConsent)
       CompetitionFieldsSection(draft: $draft, highlighted: highlighted)
-    }
-  }
-}
-
-/// 伤病记录 fields (Step 7 upper half + card 8 edit).
-@available(iOS 17.0, macOS 14.0, *)
-struct InjuryFieldsSection: View {
-  @Binding var draft: OnboardingDraft
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: MeetPRSpacing.lg) {
-      OnboardingTextEditor(
-        title: StudentStrings.localized(.step7ExtrasSection001),
-        text: $draft.injuryNotes,
-        placeholder: StudentStrings.localized(.step7ExtrasSection002)
-      )
-      OnboardingChipGrid(
-        title: StudentStrings.localized(.step7ExtrasSection003),
-        options: InjuryArea.allCases.map { ($0, OnboardingLabels.label($0)) },
-        selection: $draft.injuryAreas,
-        maxSelection: 8
-      )
     }
   }
 }

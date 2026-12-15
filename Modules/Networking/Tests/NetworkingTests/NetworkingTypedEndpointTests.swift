@@ -332,3 +332,29 @@ private func feedbackJSON(id: String) -> String {
     id: dayID, accessToken: "token", actualCompletionDate: "2026-11-24")
   #expect(result.actualCompletionDate == "2026-11-25")
 }
+
+@Test func injuryConsentUsesTypedReasonsAndEmpty204Responses() async throws {
+  let log = TypedEndpointRequestLog()
+  let client = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
+    await log.record(request)
+    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer token")
+    if request.httpMethod == "PUT" {
+      let body = try #require(request.httpBody)
+      let values = try JSONDecoder().decode([String: String].self, from: body)
+      #expect(values == ["notice_version": "v2.2", "platform": "ios"])
+    } else {
+      #expect(request.httpBody == nil)
+    }
+    return APIResponse(data: Data(), statusCode: 204)
+  }
+  try await client.grantInjuryConsent(accessToken: "token")
+  try await client.deleteInjuryConsent(reason: .withdraw, accessToken: "token")
+  try await client.deleteInjuryConsent(reason: .reject, accessToken: "token")
+  let requests = await log.requests()
+  #expect(
+    requests.map(\.methodAndPath) == [
+      "PUT /students/me/injury-consent",
+      "DELETE /students/me/injury-consent?reason=withdraw",
+      "DELETE /students/me/injury-consent?reason=reject",
+    ])
+}
