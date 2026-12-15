@@ -28,7 +28,11 @@ struct InjuryRecordView: View {
                   Text(DateOnly.string(from: date)).font(.footnote)
                 }
               }
-              Text(StudentStrings.localized(.injuryVisibility))
+              if InjuryConsentPresentation(status: consent.status)
+                .promisesCoachVisibility(profile: profile)
+              {
+                Text(StudentStrings.localized(.injuryVisibility))
+              }
               InjuryRemovalButton(model: model, reason: .withdraw, toast: $toast)
             }
           }

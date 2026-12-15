@@ -153,3 +153,16 @@ import ViewInspector
   #expect(menu.health == studentCopy("已填写", traditional: "已填寫", english: "Added"))
   #expect(!second.shouldPromptForInjuries(defaults: defaults))
 }
+
+@Test func injuryVisibilityPromiseNeedsSavedContent() {
+  let student = UUID()
+  let empty = OnboardingProfile(
+    userId: student, injuryConsent: .init(status: .granted), createdAt: .now, updatedAt: .now)
+  let filled = OnboardingProfile(
+    userId: student, injuryNotes: "Left", injuryConsent: .init(status: .granted),
+    createdAt: .now, updatedAt: .now)
+  let granted = InjuryConsentPresentation(status: .granted)
+  #expect(!granted.promisesCoachVisibility(profile: empty))
+  #expect(granted.promisesCoachVisibility(profile: filled))
+  #expect(!InjuryConsentPresentation(status: .none).promisesCoachVisibility(profile: filled))
+}

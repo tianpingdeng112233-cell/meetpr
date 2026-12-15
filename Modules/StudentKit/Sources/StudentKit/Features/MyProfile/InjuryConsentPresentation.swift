@@ -7,6 +7,14 @@ struct InjuryConsentPresentation: Sendable {
 
   var canEdit: Bool { status == .granted || (status == .none && checked) }
 
+  /// Promise coach visibility only for consented content the server holds.
+  func promisesCoachVisibility(profile: OnboardingProfile) -> Bool {
+    guard status == .granted else { return false }
+    let hasNotes =
+      profile.injuryNotes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    return hasNotes || !profile.injuryAreas.isEmpty
+  }
+
   func shouldPrompt(alreadyShown: Bool) -> Bool {
     status == .pending && !alreadyShown
   }
