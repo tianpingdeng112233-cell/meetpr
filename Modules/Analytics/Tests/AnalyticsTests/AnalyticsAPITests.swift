@@ -119,7 +119,8 @@ private func expectSigned(_ requests: URLRequest...) {
   }
 }
 
-@Test func beforeConsentNoCoreNoTrackNoFeedbackNoNetwork() async throws {
+@Test(arguments: [false, true])
+func beforeConsentNoCoreNoTrackNoFeedbackNoNetwork(previouslyAccepted: Bool) async throws {
   let constructions = LockedCounter()
   let recorder = RequestRecorder()
   let analytics = Analytics(makeCore: {
@@ -131,13 +132,62 @@ private func expectSigned(_ requests: URLRequest...) {
     transport: { request, body in
       await recorder.append(request, body: body)
       throw TestError.transport
-    }, accessTokenProvider: { nil }, privacyNoticeConfirmed: false)
+    }, accessTokenProvider: { nil }, privacyNoticeConfirmed: previouslyAccepted,
+    stillConsented: { !previouslyAccepted })
+  #expect(!analytics.canCollect)
   analytics.track(.appOpen)
   let feedback = await analytics.prepareFrictionFeedback(
     flow: .recordSet, fromScreen: .todayWorkout, trigger: .reEdit)
   #expect(feedback == nil)
   #expect(constructions.value == 0)
   #expect(await recorder.snapshot().isEmpty)
+}
+
+@Test func collectionStartsWithOnlyNewEventsAndStopsAfterWithdrawal() async throws {
+  let folder = try makeTemporaryDirectory().appending(path: "queue")
+  let suite = UUID().uuidString
+  defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+  let recorder = RequestRecorder()
+  let queue = EventQueueStore(directory: folder)
+  let core = AnalyticsCore(
+    queue: queue,
+    session: AnalyticsSessionStore(defaults: try #require(UserDefaults(suiteName: suite))),
+    installCrashCapture: { _, _ in nil }, updateCrashCapture: { _ in })
+  let decisions = LockedCounter()
+  let config = AnalyticsConfiguration(
+    baseURL: try #require(URL(string: "https://example.invalid")),
+    transport: { request, body in
+      await recorder.append(request, body: body)
+      return (Data(), try makeHTTPResponse(status: 204))
+    }, accessTokenProvider: { nil }, mode: .live, privacyNoticeConfirmed: true,
+    appVersion: "1.0", build: "51", crashDirectory: folder.appending(path: "crash"),
+    permit: CollectionPermit(consent: { decisions.value == 1 }))
+
+  // The previous version's decision is stale even if a caller cached a positive flag.
+  await core.configure(config)
+  await core.track(.appOpen, props: ["cold": .bool(true)])
+  await core.startCollection()
+  #expect(await queue.count() == 0)
+  #expect(!FileManager.default.fileExists(atPath: folder.path))
+  #expect(await recorder.count() == 0)
+
+  decisions.increment()
+  await core.configure(config)
+  await core.track(.screenView, props: ["screen": .enumCase("today_workout")])
+  #expect(await queue.count() == 1)
+  await core.startCollection()
+  let requests = await recorder.snapshot()
+  let posts = requests.filter { $0.0.url?.path == "/events" }
+  #expect(posts.count == 1)
+  let body = try #require(posts.first?.1)
+  let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+  let rows = try #require(payload["events"] as? [[String: Any]])
+  #expect(rows.compactMap { $0["name"] as? String } == ["screen_view"])
+  decisions.increment()
+  await core.track(.appOpen, props: ["cold": .bool(false)])
+  await core.startCollection()
+  #expect(await queue.count() == 0)
+  #expect(await recorder.count() == requests.count)
 }
 
 private enum TestError: Error {

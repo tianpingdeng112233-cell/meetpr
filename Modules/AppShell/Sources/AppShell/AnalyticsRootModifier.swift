@@ -7,6 +7,10 @@ import SwiftUI
 
 @available(iOS 17.0, macOS 14.0, *)
 struct AnalyticsRootModifier: ViewModifier {
+  // 51 / CN26: replace together with Android LEGAL_VERSION only when Claude supplies
+  // the effective date for policy v2.4. This is the existing candidate revision.
+  nonisolated static let currentNoticeVersion = "2026-12-14"
+
   let session: Session
   let mode: AnalyticsMode
 
@@ -99,7 +103,8 @@ struct AnalyticsRootModifier: ViewModifier {
     let analytics = Analytics.shared
     analytics.stopCollection()
     FrictionFeedbackController.shared.beginSession()
-    guard session.privacyConsent.accepted else { return }
+    let consent = session.privacyConsent
+    guard consent.accepted, let defaults = consent.defaults else { return }
     let account: UUID?
     switch session.state {
     case .authenticating: return
@@ -108,8 +113,8 @@ struct AnalyticsRootModifier: ViewModifier {
     }
     let generation = session.currentSessionGeneration()
     let owner = AnalyticsLogin.owner(
-      user: account, environment: BuildConfig.backendBaseURL, policy: PrivacyConsent.version,
-      resume: session.restoredLogin)
+      user: account, environment: BuildConfig.backendBaseURL, policy: consent.version,
+      resume: session.restoredLogin, defaults: defaults)
     analytics.configure(
       baseURL: BuildConfig.backendBaseURL,
       transport: { request, body in try await URLSession.shared.upload(for: request, from: body) },
@@ -117,7 +122,7 @@ struct AnalyticsRootModifier: ViewModifier {
         await session?.analyticsAccessToken(generation: generation, userID: account)
       }, privacyNoticeConfirmed: true, owner: owner, account: account,
       requiresAccount: account != nil,
-      stillConsented: { PrivacyConsent().accepted })
+      stillConsented: consent.stillConsented)
   }
 }
 

@@ -13,7 +13,21 @@
     @MainActor
     func testNoticeFitsInASheet() async throws {
       try await render("AnalyticsNotice") {
-        AnalyticsPrivacyNotice(onConfirm: {}, onDecline: {})
+        AnalyticsPrivacyNotice(buildTrack: .china, onConfirm: {}, onDecline: {})
+          .interactiveDismissDisabled()
+      }
+      try await render("AnalyticsNoticeGlobal") {
+        AnalyticsPrivacyNotice(buildTrack: .global, onConfirm: {}, onDecline: {})
+          .interactiveDismissDisabled()
+      }
+    }
+
+    @MainActor
+    func testLongNoticeScrollsToTheEnd() async throws {
+      try await render("AnalyticsNoticeLarge", scrollToEnd: true) {
+        AnalyticsPrivacyNotice(buildTrack: .china, onConfirm: {}, onDecline: {})
+          .dynamicTypeSize(.xxxLarge)
+          .preferredColorScheme(.dark)
           .interactiveDismissDisabled()
       }
     }
@@ -69,7 +83,7 @@
 
     @MainActor
     private func render<Sheet: View>(
-      _ name: String, @ViewBuilder sheetContent: @escaping () -> Sheet
+      _ name: String, scrollToEnd: Bool = false, @ViewBuilder sheetContent: @escaping () -> Sheet
     ) async throws {
       let scene = try XCTUnwrap(
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -89,6 +103,30 @@
       let sheet = try XCTUnwrap(host.presentedViewController?.view)
       XCTAssertGreaterThan(sheet.bounds.height, 0)
       XCTAssertLessThanOrEqual(sheet.bounds.height, window.bounds.height)
+      capture(name, window: window)
+      if scrollToEnd {
+        let scroll = try XCTUnwrap(overflowingBody(in: sheet))
+        let bottom = scroll.contentSize.height - scroll.bounds.height
+        scroll.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(scroll.contentOffset.y, bottom, accuracy: 1)
+        capture(name + "End", window: window)
+      }
+    }
+
+    @MainActor
+    private func overflowingBody(in view: UIView) -> UIScrollView? {
+      if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height {
+        return scroll
+      }
+      for child in view.subviews {
+        if let body = overflowingBody(in: child) { return body }
+      }
+      return nil
+    }
+
+    @MainActor
+    private func capture(_ name: String, window: UIWindow) {
       let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
         window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
       }

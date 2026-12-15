@@ -1,37 +1,60 @@
 import Foundation
 
-func shouldShowPrivacyNotice(authenticated: Bool, decision: String?, demo: Bool) -> Bool {
-  authenticated && !demo && PrivacyConsent.needsDecision(decision)
+func shouldShowPrivacyNotice(
+  authenticated: Bool, decision: String?, demo: Bool,
+  version: String = AnalyticsRootModifier.currentNoticeVersion
+) -> Bool {
+  authenticated && !demo && PrivacyConsent.needsDecision(decision, version: version)
 }
 
-struct PrivacyConsent {
-  var defaults: UserDefaults = .standard
+struct PrivacyConsent: Sendable {
+  private let suiteName: String?
+  let version: String
 
   // Keep the versioned key used by login. A refusal suppresses only this revision's prompt.
   private static let versionKey = "meetpr.analytics.privacy_notice_accepted_version"
-  static let version = "2026-12-14"
-  private static let declinedVersion = "declined:" + version
 
-  static func needsDecision(_ stored: String?) -> Bool {
-    stored != version && stored != declinedVersion
+  init(
+    suiteName: String? = nil, version: String = AnalyticsRootModifier.currentNoticeVersion
+  ) {
+    self.suiteName = suiteName
+    self.version = version
   }
 
-  static func accepts(_ stored: String?, live: Bool) -> Bool {
+  // Capture the same suite and version in the asynchronous sender. Read the decision
+  // again for each operation so an existing permit also observes later withdrawal.
+  var defaults: UserDefaults? {
+    if let suiteName { return UserDefaults(suiteName: suiteName) }
+    return .standard
+  }
+
+  var stillConsented: @Sendable () -> Bool { { self.accepted } }
+
+  static func needsDecision(
+    _ stored: String?, version: String = AnalyticsRootModifier.currentNoticeVersion
+  ) -> Bool {
+    stored != version && stored != "declined:" + version
+  }
+
+  static func accepts(
+    _ stored: String?, live: Bool, version: String = AnalyticsRootModifier.currentNoticeVersion
+  ) -> Bool {
     live && stored == version
   }
 
-  private var stored: String? { defaults.string(forKey: Self.versionKey) }
-  var accepted: Bool { Self.accepts(stored, live: true) }
+  private var stored: String? { defaults?.string(forKey: Self.versionKey) }
+  var accepted: Bool { Self.accepts(stored, live: true, version: version) }
 
   func shouldPrompt(authenticated: Bool, demo: Bool) -> Bool {
-    shouldShowPrivacyNotice(authenticated: authenticated, decision: stored, demo: demo)
+    shouldShowPrivacyNotice(
+      authenticated: authenticated, decision: stored, demo: demo, version: version)
   }
 
   func confirm() {
-    defaults.set(Self.version, forKey: Self.versionKey)
+    defaults?.set(version, forKey: Self.versionKey)
   }
 
   func decline() {
-    defaults.set(Self.declinedVersion, forKey: Self.versionKey)
+    defaults?.set("declined:" + version, forKey: Self.versionKey)
   }
 }

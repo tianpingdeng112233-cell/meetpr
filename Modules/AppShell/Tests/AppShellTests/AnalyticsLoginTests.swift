@@ -12,7 +12,8 @@ import Testing
   let other = try #require(URL(string: "https://two.example.com"))
   func owner(_ user: UUID?, _ resume: Bool, _ url: URL) -> UUID {
     AnalyticsLogin.owner(
-      user: user, environment: url, policy: "2026-12-14", resume: resume, defaults: defaults)
+      user: user, environment: url, policy: AnalyticsRootModifier.currentNoticeVersion,
+      resume: resume, defaults: defaults)
   }
   let first = owner(account, false, prod)
   #expect(owner(account, true, prod) == first)
@@ -33,10 +34,11 @@ import Testing
   #expect(!PrivacyConsent.accepts("126.1", live: true))
   #expect(!PrivacyConsent.accepts("2.1", live: true))
   #expect(!PrivacyConsent.accepts("2026-12-12", live: true))
-  #expect(!PrivacyConsent.accepts("2026-12-14", live: false))
-  #expect(PrivacyConsent.accepts("2026-12-14", live: true))
-  #expect(!PrivacyConsent.accepts("declined:2026-12-14", live: true))
-  #expect(!PrivacyConsent.needsDecision("declined:2026-12-14"))
+  #expect(!PrivacyConsent.accepts(AnalyticsRootModifier.currentNoticeVersion, live: false))
+  #expect(PrivacyConsent.accepts(AnalyticsRootModifier.currentNoticeVersion, live: true))
+  #expect(
+    !PrivacyConsent.accepts("declined:" + AnalyticsRootModifier.currentNoticeVersion, live: true))
+  #expect(!PrivacyConsent.needsDecision("declined:" + AnalyticsRootModifier.currentNoticeVersion))
   #expect(PrivacyConsent.needsDecision("declined:2026-12-12"))
   #expect(PrivacyConsent.needsDecision("2026-12-12"))
 }

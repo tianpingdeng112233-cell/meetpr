@@ -10,20 +10,23 @@ private let legacyKey = "meetpr.analytics.privacy_notice_confirmed"
 func anonymousSessionNeverShowsPrivacyNotice(accepted: Bool, demo: Bool) {
   #expect(
     !shouldShowPrivacyNotice(
-      authenticated: false, decision: accepted ? PrivacyConsent.version : nil, demo: demo))
+      authenticated: false, decision: accepted ? AnalyticsRootModifier.currentNoticeVersion : nil,
+      demo: demo))
 }
 
 @Test func restoredStudentNeedsNoticeOnlyUntilAcceptance() {
   #expect(shouldShowPrivacyNotice(authenticated: true, decision: nil, demo: false))
   #expect(
-    !shouldShowPrivacyNotice(authenticated: true, decision: PrivacyConsent.version, demo: false))
+    !shouldShowPrivacyNotice(
+      authenticated: true, decision: AnalyticsRootModifier.currentNoticeVersion, demo: false))
 }
 
 @Test(arguments: [false, true])
 func demoNeverShowsPrivacyNotice(accepted: Bool) {
   #expect(
     !shouldShowPrivacyNotice(
-      authenticated: true, decision: accepted ? PrivacyConsent.version : nil, demo: true))
+      authenticated: true, decision: accepted ? AnalyticsRootModifier.currentNoticeVersion : nil,
+      demo: true))
 }
 
 @MainActor
@@ -35,7 +38,7 @@ func emailSubmissionRequiresConsentAndOnlyRecordsItAfterSuccess(registering: Boo
   var gateOpenCount = 0
   let repository = InMemoryAuthRepository()
   let session = Session(auth: repository, tokenStore: InMemoryTokenStore())
-  session.privacyConsent = PrivacyConsent(defaults: defaults)
+  session.privacyConsent = PrivacyConsent(suiteName: domain)
   session.analyticsIdentityChanged = { [weak session] in
     guard let session, case .authenticated = session.state else { return }
     #expect(session.privacyConsent.accepted)
@@ -72,7 +75,7 @@ func emailSubmissionRequiresConsentAndOnlyRecordsItAfterSuccess(registering: Boo
   await repository.setForcedError(nil)
   await submit()
   #expect(session.privacyConsent.accepted)
-  #expect(defaults.string(forKey: versionKey) == "2026-12-14")
+  #expect(defaults.string(forKey: versionKey) == AnalyticsRootModifier.currentNoticeVersion)
   #expect(defaults.object(forKey: legacyKey) == nil)
   #expect(gateOpenCount == 1)
   await session.logout()
@@ -88,14 +91,14 @@ func socialLoginRecordsVersionBeforeOpeningGate(channel: InteractiveLoginChannel
   let user = AuthTestSupport.user(role: .coachedStudent)
   let session = Session(auth: GlobalAuthRepositorySpy(user: user), tokenStore: InMemoryTokenStore())
   var versionAtGate: String?
-  session.privacyConsent = PrivacyConsent(defaults: defaults)
+  session.privacyConsent = PrivacyConsent(suiteName: domain)
   session.analyticsIdentityChanged = { [weak session] in
     guard let session, case .authenticated = session.state else { return }
     versionAtGate = defaults.string(forKey: versionKey)
   }
   try await channel.signIn(using: session)
   #expect(session.state == .authenticated(user))
-  #expect(versionAtGate == "2026-12-14")
+  #expect(versionAtGate == AnalyticsRootModifier.currentNoticeVersion)
   #expect(defaults.object(forKey: legacyKey) == nil)
 }
 
