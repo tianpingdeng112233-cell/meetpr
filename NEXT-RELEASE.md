@@ -10,7 +10,8 @@
 
 - **伤病信息单独同意**（P1，T2，spec 126，[#566](https://github.com/tianpingdeng112233-cell/meetpr/pull/566) · 4d9eb837，David 2026-12-15 放行）。学员在问卷和「我的」里填伤病信息前须单独勾选同意，可随时撤回，撤回即删除；存量伤病信息不视为已授权，老用户升级后弹一次授权弹层，同意前教练看不到。[实装与截图](docs/journal/2026-12-14-126-injury-consent-ios.md)
   - 后端 [MeetPR-backend#554](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/554) 已于 2026-12-15 上国内生产（迁移 0105 已应用，镜像 `b7d1705`），`INJURY_CONSENT_ENFORCED` 保持关闭。
-  - **切包前必须**：伤病告知版本从 `v2.2` 改为 `v2.4`（[#567](https://github.com/tianpingdeng112233-cell/meetpr/pull/567)）；真后端联调。
+  - 伤病告知版本已改为 `v2.4`，国内版告知卡的政策链接直达伤病一节（[#567](https://github.com/tianpingdeng112233-cell/meetpr/pull/567)，2026-12-15 已合）。线上政策仍是 v2.3，该锚点要等 v2.4 上线才存在。
+  - **切包前必须**：真后端联调。
   - **上线约束**：后端开关要在新包可下载前打开，并与隐私政策 v2.4 同一天上线，否则「教练暂时看不到」的文案不成立。
   - 合并时最新提交 `ce5320a0` 的 CI 尚在排队，合并后该次运行（49468399640）通过。
 
