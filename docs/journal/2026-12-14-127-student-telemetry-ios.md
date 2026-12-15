@@ -73,3 +73,7 @@ XcodeBuildMCP 指定 iPhone 17e（iOS 27.2），MeetPR-DemoStudent，仅合成�
 - David 已指定 v2.4 正式生效日为 2026-12-15，替代前段待定的说明。#564 同步包含 #566 和 #567 的 release/1.0（f668feeb），伤病相关 5 个源码与测试文件保持原样。只改行为统计版本的唯一常量，CN26 同步使用相同日期。
 - A12 使用隔离的 UserDefaults 和恢复会话，分别从 12-12 同意、12-14 同意与 12-14 拒绝升级。每个初态分别选同意和暂不同意。旧运行值下六组用例有 14 处断言失败，切换正式值后 AppShell 168 项通过。首次显示、三次重绘、冷启动、再次进入、撤权后即时停发均符合预期。未登录不弹。日志为 /tmp/mpr126-ios/v24-actual-{red,green}.log。
 - 与 [上次 CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49473789995) 比较，弹窗组件、资源和 Analytics 发送实现未变。重新按字节检查国内简繁英首段及原文、海外文案通过。沿用上节 iPhone 17e 截图与隔离队列验证。无真实账号操作，未切包。SwiftLint 和 swift-format 严格检查、独立 Standards 和 Spec 复核均通过。
+
+### 51 发版线收货
+
+2026-12-15 在 [#553 国内部署](https://github.com/tianpingdeng112233-cell/MeetPR-backend/actions/runs/49477833126) 和兼容检查通过后，[#564](https://github.com/tianpingdeng112233-cell/meetpr/pull/564) 合并到 release/1.0。202bbcf6 与 [CI 3/3 通过](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49477118637) 的 f853c4ba 工作树完全一致。git merge-base 核实包含 f668feeb，未放宽视频上传时限，未改 build、标签或归档。

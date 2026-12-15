@@ -15,13 +15,13 @@
   - **上线约束**：后端开关要在新包可下载前打开，并与隐私政策 v2.4 同一天上线，否则「教练暂时看不到」的文案不成立。
   - 合并时最新提交 `ce5320a0` 的 CI 尚在排队，合并后该次运行（49468399640）通过。
 
+- **学员操作埋点和「分享训练组」**（P1，T2，spec 127，[#564](https://github.com/tianpingdeng112233-cell/meetpr/pull/564) · 202bbcf6）。David 于 2026-12-15 放行，已进 1.0 (51) 发版线。合并结果与 [CI 3 项通过的 f853c4ba](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49477118637) 文件树相同，含 #566、#567。50 未含该功能。
+  - 聊天选组时自动附带已有视频，仍须点发送。附件失败可重试，不静默改发纯数据。
+  - v2.4 生效日为 2026-12-15。iOS 和 CN26 同步采用该日。旧版 12-12 与 12-14 许可过期，未同意不采集、不补记。[升级回归和截图](docs/journal/2026-12-14-127-student-telemetry-ios.md)
+  - 国内 [0104](https://github.com/tianpingdeng112233-cell/MeetPR-backend/blob/ca7ae681a7a70fa6dcd7410e4bbcda82c24b3d9c/db/MIGRATIONS-APPLIED.md) 已回读，[后端 #553 国内部署](https://github.com/tianpingdeng112233-cell/MeetPR-backend/actions/runs/49477833126) 已通过。iOS 50、CN25 和无版本旧端均通过隔离 PostgreSQL 重放，未向线上写测试数据。政策发布与切包另验。
+
 ## 在途（未落线，落线后挪到上一节）
 
-- **学员操作埋点和「分享训练组」**（P1，T2，spec 127，[iOS #564](https://github.com/tianpingdeng112233-cell/meetpr/pull/564)）。David 于 2026-12-15 指定排入 1.0 (51)。当前为草稿，未合并，未入包。[功能提交 CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49255781270) 已通过。
-  - 聊天选组时自动附带已有视频，仍须点发送。附件失败可重试，不静默改发纯数据。
-  - David 确认 v2.4 正式生效日为 2026-12-15。iOS 和 CN26 同步采用该日期。旧版本 2026-12-12 和 2026-12-14 均须重新同意，见 [A12](specs/127-student-telemetry/ACCEPTANCE.md)。
-  - David 已批准 T2 合并和国内迁移。[0104 台账](https://github.com/tianpingdeng112233-cell/MeetPR-backend/blob/ca7ae681a7a70fa6dcd7410e4bbcda82c24b3d9c/db/MIGRATIONS-APPLIED.md) 已回读，[后端 #553](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/553) 已合入。放客户端前须验证国内部署和旧端兼容。
-  - 新版隐私政策发布后须重新征得同意，同意前不采集、不补记。关联安卓 rn#294、工作台 plan-web#266、官网 site#24。
 - **隐私政策 v2.4 与同意版本号**（meetpr-site#25，草稿）。David 2026-12-15 定：v2.4 生效日为 2026-12-15，双端同步采用该日，政策实际发布另验；老用户升级后再弹一次「隐私政策已更新」。
 
 ## 延期候选（未排期，前置解锁后另行排期）
