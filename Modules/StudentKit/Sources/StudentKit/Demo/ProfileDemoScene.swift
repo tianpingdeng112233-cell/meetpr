@@ -5,6 +5,7 @@ import SwiftUI
 
 /// Explicit, process-only fixtures; the default demo and persisted stores are untouched.
 public enum ProfileDemoScenario: String, Sendable {
+  case injuryWizard = "injury-wizard"
   case email, phone, loading, failure, empty, unanswered
   case noCoach = "no-coach"
   case refreshFailure = "refresh-failure"
@@ -22,8 +23,10 @@ public enum ProfileDemoScenario: String, Sendable {
 
 public struct ProfileDemoScene: View {
   private let profile: MyProfileView
+  private let showsWizard: Bool
 
   public init(scenario: ProfileDemoScenario, onLogout: @escaping @MainActor () async -> Void) {
+    showsWizard = scenario == .injuryWizard
     let studentID = StudentDemoSeed.studentID
     let identifier =
       scenario == .phone
@@ -47,7 +50,35 @@ public struct ProfileDemoScene: View {
       onLogout: onLogout)
   }
 
-  public var body: some View { profile }
+  public var body: some View {
+    if showsWizard {
+      InjuryWizardDemo()
+    } else {
+      profile
+    }
+  }
+}
+
+private struct InjuryWizardDemo: View {
+  @State private var model: OnboardingWizardViewModel
+
+  init() {
+    let student = UUID()
+    let now = Date()
+    let seed = OnboardingProfile(
+      userId: student, unitPreference: .kg, gender: .female, birthDate: "1999-01-01",
+      heightCm: 165, weightKg: 60, trainingYears: 2, squatStance: .highBar,
+      deadliftStyle: .sumo, squat1RMKg: 120, bench1RMKg: 80, deadlift1RMKg: 150,
+      createdAt: now, updatedAt: now)
+    _model = State(
+      initialValue: OnboardingWizardViewModel(
+        studentId: student, repo: InMemoryOnboardingRepository(studentId: student, seed: seed),
+        draftStore: LocalOnboardingDraftStore(directory: FileManager.default.temporaryDirectory),
+        bind: InMemoryBindRepository(studentId: student), stash: UserDefaultsPendingBindCodeStore(),
+        onCompleted: { _ in }))
+  }
+
+  var body: some View { OnboardingWizardView(viewModel: model) }
 }
 
 private actor ProfileDemoRepository: OnboardingRepository {
@@ -89,6 +120,12 @@ private actor ProfileDemoRepository: OnboardingRepository {
 
   func upsert(_ patch: OnboardingPatch) async throws -> OnboardingProfile {
     try await base.upsert(patch)
+  }
+
+  func grantInjuryConsent() async { await base.grantInjuryConsent() }
+
+  func deleteInjuryConsent(reason: InjuryConsent.Removal) async {
+    await base.deleteInjuryConsent(reason: reason)
   }
 
   func complete() async throws -> OnboardingProfile { try await base.complete() }

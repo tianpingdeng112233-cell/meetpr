@@ -8,6 +8,19 @@ import ViewInspector
 @testable import StudentKit
 
 @MainActor
+@Test func profileCardRoutesOnlyInjuriesAwayFromStandardEditor() throws {
+  let profile = OnboardingFixtures.serverProfile()
+  let model = MyProfileViewModel(studentId: profile.userId, repo: ScriptedOnboardingRepository())
+  for kind: ProfileCardKind in [.basics, .weight, .background, .competition, .note, .injuries] {
+    let editor = try ProfileCardEditView(kind: kind, profile: profile, viewModel: model).inspect()
+    let standard = editor.findAll(StandardProfileEditor.self)
+    #expect(standard.count == (kind == .injuries ? 0 : 1))
+    #expect(try standard.first?.actualView().kind == (kind == .injuries ? nil : kind))
+    #expect(editor.findAll(InjuryRecordView.self).count == (kind == .injuries ? 1 : 0))
+  }
+}
+
+@MainActor
 @Test func profileHomeKeepsIdentityAndSettingsAvailableInEveryState() throws {
   let profile = StudentDemoSeed.makeOnboardingProfile(studentID: StudentDemoSeed.studentID)
   let states: [MyProfileViewModel.State] = [.loading, .failed, .empty, .loaded(profile)]
@@ -24,7 +37,7 @@ import ViewInspector
     #expect(opened == (state == .empty ? [.settings] : [.about, .health, .settings]))
     #expect(ProfileMenuDestination.note.editor == .note)
     #expect(ProfileMenuDestination.about.editor == nil)
-    #expect(ProfileMenuDestination.health.editor == nil)
+    #expect(ProfileMenuDestination.health.editor == .injuries)
   }
 }
 
@@ -44,6 +57,9 @@ import ViewInspector
 }
 
 private actor ProfileRefreshRepository: OnboardingRepository {
+  func grantInjuryConsent() throws { throw URLError(.unsupportedURL) }
+  func deleteInjuryConsent(reason: InjuryConsent.Removal) throws { throw URLError(.unsupportedURL) }
+
   var fails = false
   func setFailure(_ value: Bool) { fails = value }
   func fetchProfile(studentId: UUID) async throws -> OnboardingProfile? {

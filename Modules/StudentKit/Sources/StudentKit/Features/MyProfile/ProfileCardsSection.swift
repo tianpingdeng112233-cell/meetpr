@@ -147,7 +147,7 @@ enum ProfileCardKind: Hashable {
     case .competition: StudentStrings.localized(.meetTitle)
     case .weight: StudentStrings.localized(.dashboardProfileMetricsView001)
     case .note: StudentStrings.localized(.profileNote)
-    case .injuries: StudentStrings.localized(.profileCardsSection008)
+    case .injuries: StudentStrings.localized(.profileHealth)
     }
   }
 }
@@ -160,11 +160,8 @@ struct ProfileCardEditView: View {
   let kind: ProfileCardKind
   let viewModel: MyProfileViewModel
   @State private var draft: OnboardingDraft
-  @State private var showsValidation = false
-  @State private var confirmsRemoval = false
   private let hasMeet: Bool
   @State private var originalWeight: Decimal?
-  @Environment(\.dismiss) private var dismiss
 
   private let onSaved: () -> Void
 
@@ -186,9 +183,47 @@ struct ProfileCardEditView: View {
   }
 
   var body: some View {
+    if kind == .injuries {
+      InjuryRecordView(model: viewModel, draft: $draft)
+    } else {
+      StandardProfileEditor(
+        kind: kind, viewModel: viewModel, draft: $draft, hasMeet: hasMeet,
+        originalWeight: originalWeight, onSaved: onSaved)
+    }
+  }
+}
+
+struct StandardProfileEditor: View {
+  let kind: ProfileCardKind
+  let viewModel: MyProfileViewModel
+  @Binding var draft: OnboardingDraft
+  let hasMeet: Bool
+  let originalWeight: Decimal?
+  let onSaved: () -> Void
+  @State private var showsValidation = false
+  @State private var confirmsRemoval = false
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: MeetPRSpacing.lg) {
-        fields
+        switch kind {
+        case .basics:
+          Step1BasicsSection(draft: $draft, highlighted: showsValidation ? ["weight_kg"] : [])
+        case .weight:
+          BodyWeightField(
+            kilograms: $draft.weightKg, unit: draft.unitPreference ?? .kg,
+            labelKey: .bodyWeightLabel,
+            isHighlighted: showsValidation, showsHelp: true)
+        case .note:
+          NoteToCoachFieldsSection(note: $draft.noteToCoach)
+        case .background:
+          Step2BackgroundSection(draft: $draft)
+        case .competition:
+          MeetFieldsSection(draft: $draft, showsErrors: showsValidation)
+        case .injuries:
+          EmptyView()
+        }
         if showsValidation {
           Text(
             StudentStrings.localized(
@@ -202,7 +237,6 @@ struct ProfileCardEditView: View {
             .font(.MeetPR.body(size: MeetPRFontMetrics.size11, weight: .medium))
             .foregroundStyle(Color.MeetPR.dangerMuted)
         }
-        if kind == .injuries { ProfileCoachNotificationNote() }
         GoldCTA(
           StudentStrings.localized(.profileCardsSection013),
           sub: nil,
@@ -232,27 +266,6 @@ struct ProfileCardEditView: View {
         Task { await removeMeet() }
       }
       Button(StudentStrings.localized(.accountSecuritySheets013), role: .cancel) {}
-    }
-  }
-
-  @ViewBuilder
-  private var fields: some View {
-    switch kind {
-    case .basics:
-      Step1BasicsSection(draft: $draft, highlighted: showsValidation ? ["weight_kg"] : [])
-    case .weight:
-      BodyWeightField(
-        kilograms: $draft.weightKg, unit: draft.unitPreference ?? .kg,
-        labelKey: .bodyWeightLabel,
-        isHighlighted: showsValidation, showsHelp: true)
-    case .note:
-      NoteToCoachFieldsSection(note: $draft.noteToCoach)
-    case .background:
-      Step2BackgroundSection(draft: $draft)
-    case .competition:
-      MeetFieldsSection(draft: $draft, showsErrors: showsValidation)
-    case .injuries:
-      InjuryFieldsSection(draft: $draft)
     }
   }
 

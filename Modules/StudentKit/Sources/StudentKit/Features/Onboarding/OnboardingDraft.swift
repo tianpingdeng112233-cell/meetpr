@@ -34,6 +34,26 @@ public struct OnboardingDraft: Codable, Equatable, Sendable {
   public var muscleGroupsToStrengthen: [MuscleGroup] = []
   // Step 4 (formerly 7) — text fields stay non-optional for SwiftUI bindings; empty
   // means "not provided" and patches as JSON null.
+  // Older drafts omit both keys. Only a confirmed new grant survives a restart.
+  private var injuryOptIn: Bool?
+  var grantedInThisWizard: Bool?
+  var injuryConsentChecked: Bool {
+    get { injuryOptIn == true }
+    set {
+      injuryOptIn = newValue
+      if !newValue {
+        injuryNotes = ""
+        injuryAreas = []
+      }
+    }
+  }
+
+  var localSnapshot: Self {
+    var copy = self
+    copy.injuryOptIn = nil
+    return copy
+  }
+
   public var injuryNotes: String = ""
   public var injuryAreas: [InjuryArea] = []
   public var isCompeting: Bool?
@@ -91,7 +111,9 @@ extension OnboardingDraft {
     local: OnboardingDraft?
   ) -> OnboardingDraft {
     guard let server else { return local ?? OnboardingDraft() }
-    let base = OnboardingDraft.from(server)
+    var base = OnboardingDraft.from(server)
+    // A later profile PUT can win the field merge, but cannot replace local grant ownership.
+    base.grantedInThisWizard = local?.grantedInThisWizard
     guard let local,
       local.savedAt > server.updatedAt.addingTimeInterval(-60)
     else { return base }

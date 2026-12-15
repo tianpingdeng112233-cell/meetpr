@@ -110,6 +110,18 @@ public actor InMemoryOnboardingRepository: OnboardingRepository, BodyWeightRepos
     return latest
   }
 
+  public func grantInjuryConsent() {
+    let date = now()
+    let current = profile ?? OnboardingProfile(userId: studentId, createdAt: date, updatedAt: date)
+    guard current.injuryConsent.status != .granted else { return }
+    profile = current.applyingInjuryConsent(
+      .init(status: .granted, grantedAt: date, noticeVersion: InjuryConsent.currentNoticeVersion))
+  }
+
+  public func deleteInjuryConsent(reason: InjuryConsent.Removal) {
+    profile = profile?.applyingInjuryConsent(.init(status: .none))
+  }
+
   public func complete() async throws -> OnboardingProfile {
     guard let current = profile else {
       throw OnboardingError.incomplete(missingFields: Self.requiredFields)
@@ -209,6 +221,7 @@ public actor InMemoryOnboardingRepository: OnboardingRepository, BodyWeightRepos
       uploadAttachmentIds: mergeArray(patch.uploadAttachmentIds, current.uploadAttachmentIds),
       injuryNotes: merge(patch.injuryNotes, current.injuryNotes),
       injuryAreas: mergeArray(patch.injuryAreas, current.injuryAreas),
+      injuryConsent: current.injuryConsent,
       isCompeting: merge(patch.isCompeting, current.isCompeting),
       competitionDate: merge(patch.competitionDate, current.competitionDate),
       targetWeightClass: merge(patch.targetWeightClass, current.targetWeightClass),
