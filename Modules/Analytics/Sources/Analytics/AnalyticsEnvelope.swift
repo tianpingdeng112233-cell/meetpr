@@ -47,6 +47,8 @@ struct FrictionFeedbackPayload: Codable, Equatable, Identifiable, Sendable {
   let trigger: FrictionTrigger
   let text: String
   let timestamp: Date
+  var appVersion: String?
+  var build: String?
 
   var id: UUID { eventID }
 
@@ -59,7 +61,7 @@ struct FrictionFeedbackPayload: Codable, Equatable, Identifiable, Sendable {
       fromScreen: fromScreen,
       trigger: trigger,
       text: text,
-      timestamp: timestamp)
+      timestamp: timestamp, appVersion: appVersion, build: build)
   }
 
   enum CodingKeys: String, CodingKey {
@@ -70,11 +72,19 @@ struct FrictionFeedbackPayload: Codable, Equatable, Identifiable, Sendable {
     case fromScreen = "from_screen"
     case trigger
     case text
+    case appVersion = "app_version"
+    case build
     case timestamp = "ts_client"
   }
 }
 
+struct EventOrigin: Codable, Equatable, Sendable {
+  let appVersion: String
+  let build: String
+}
+
 struct PersistedAnalyticsQueue: Codable, Equatable, Sendable {
+  var origins: [UUID: EventOrigin] = [:]
   var events: [AnalyticsEnvelope] = []
   var feedback: [FrictionFeedbackPayload] = []
 }

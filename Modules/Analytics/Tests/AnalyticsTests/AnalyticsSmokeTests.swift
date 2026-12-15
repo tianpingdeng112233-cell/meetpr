@@ -4,6 +4,7 @@ import Testing
 
 @Test func analyticsEventNamesUseDeclaredContractValues() {
   let expected: [String: Set<String>] = [
+    "student_action": StudentAction.keys,
     "app_open": ["cold"],
     "screen_view": ["screen"],
     "workout_log_start": ["plan_id", "source"],
@@ -58,11 +59,12 @@ import Testing
     ])
   #expect(
     Set(OnboardingStepName.allCases.map(\.rawValue)) == [
-      "goal", "experience", "lifts", "schedule", "competition", "equipment", "review",
+      "basics", "background", "supplement", "goal", "experience", "lifts", "schedule",
+      "competition", "equipment", "review",
     ])
-  #expect(Set(WorkoutSource.allCases.map(\.rawValue)) == ["dashboard", "calendar"])
+  #expect(Set(WorkoutSource.allCases.map(\.rawValue)) == ["dashboard", "calendar", "training"])
   #expect(Set(SetOutcome.allCases.map(\.rawValue)) == ["completed", "failed"])
-  #expect(Set(ProgressTab.allCases.map(\.rawValue)) == ["e1rm", "volume", "history"])
+  #expect(Set(ProgressTab.allCases.map(\.rawValue)) == ["e1rm", "volume", "history", "intensity"])
   #expect(
     Set(BindCoachStage.allCases.map(\.rawValue)) == ["invite_open", "submitted", "accepted"])
   #expect(

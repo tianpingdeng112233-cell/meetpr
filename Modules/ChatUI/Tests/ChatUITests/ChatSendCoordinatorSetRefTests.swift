@@ -1,3 +1,4 @@
+import Analytics
 import CoreModels
 import Foundation
 import Networking
@@ -8,8 +9,8 @@ import Testing
 
 // swiftlint:disable type_body_length
 @Suite @MainActor struct ChatSendCoordinatorSetRefTests {
-  private let currentUserID = chatTestUUID(1)
-  private let conversationID = chatTestUUID(10)
+  let currentUserID = chatTestUUID(1)
+  let conversationID = chatTestUUID(10)
 
   @Test func intentFreezesSnapshotAndRepeatedTriggerUsesOneClientID() async throws {
     let repository = TestChatRepository()
@@ -143,7 +144,9 @@ import Testing
       video: .ready(videoID: chatTestUUID(31))
     )
 
-    coordinator.sendSetRef(intent)
+    let events = MessageSample()
+    let visit = MessageVisit(kind: "share", recorder: events.recorder)
+    coordinator.sendSetRef(intent, visit: visit)
     let didFail = await chatEventually {
       guard let item = coordinator.outbox(in: self.conversationID).first else {
         return false
@@ -165,6 +168,11 @@ import Testing
 
     #expect(didRetry)
     #expect(await responder.requestMethods() == ["POST", "POST"])
+    #expect(
+      events.items.compactMap { $0["stage"] }
+        == ["confirm", "failed", "retry", "accepted"].map(AnalyticsValue.enumCase))
+    #expect(events.items.last?["message_id"] != nil)
+    #expect(events.items.last?["visit_id"] == events.items.first?["visit_id"])
   }
 
   @Test func uploadSurvivesSheetDismissAndReadyAutomaticallySends() async throws {
@@ -293,21 +301,6 @@ import Testing
     return ChatSendCoordinator(repository: repository, currentUserID: currentUserID)
   }
 
-  private func setRefSource(weightKg: String = "100.00") -> SetRefSourceSnapshot {
-    SetRefSourceSnapshot(
-      source: .logged,
-      exerciseName: "低杠位深蹲",
-      setNumber: 3,
-      setTotal: 5,
-      weightKg: weightKg,
-      reps: 5,
-      repsMax: nil,
-      rpe: "8.0",
-      dayDate: "2026-07-27",
-      setLogId: chatTestUUID(20),
-      planSetId: nil
-    )
-  }
 }
 // swiftlint:enable type_body_length
 

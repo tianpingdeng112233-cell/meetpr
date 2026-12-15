@@ -82,3 +82,22 @@ func studentAddedErrorCodesSurviveTransport(code: String) async throws {
   }
   try await api.deleteStudentAddedSet(id: setID, videoID: videoID, accessToken: "test")
 }
+
+@Test func mixedScopeKeepsCandidatesWhenARecordedSetHasLostItsPlan() throws {
+  let orphan = UUID()
+  let json = """
+    {"logs":[
+    {"id":"\(UUID())","student_id":"\(UUID())","plan_exercise_id":"\(UUID())",
+    "set_index":0,"reps":4,"completed":true,"logged_at":"2026-10-14T12:00:00Z"},
+    {"id":"\(orphan)","student_id":"\(UUID())","plan_exercise_id":null,"adhoc":false,
+    "completed":false,"failed":true,"logged_date":"2026-10-14","logged_at":"2026-10-14T08:00:00Z"},
+    {"id":"\(UUID())","student_id":"\(UUID())","exercise_id":"\(UUID())",
+    "plan_exercise_id":null,"adhoc":true,"set_index":0,"weight_kg":"50",
+    "reps":5,"completed":true,"logged_at":"2026-10-14T10:00:00Z"}]}
+    """
+  let result = try MeetPRCodec.decoder.decode(AllStudentSetLogsDTO.self, from: Data(json.utf8))
+  #expect(result.planned.count == 1)
+  #expect(result.added.count == 1)
+  #expect(result.unassigned.map(\.id) == [orphan])
+  #expect(result.unassigned.first?.failed == true)
+}

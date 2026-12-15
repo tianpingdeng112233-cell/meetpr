@@ -28,6 +28,7 @@ public enum AnalyticsEvent: String, Codable, CaseIterable, Sendable {
   case flowCancel = "flow_cancel"
   case clientError = "client_error"
   case frictionFeedback = "friction_feedback"
+  case studentAction = "student_action"
   case mediaUpload = "media_upload"
 }
 
@@ -76,6 +77,7 @@ public enum AnalyticsFlowStep: String, Codable, CaseIterable, Sendable {
 }
 
 public enum OnboardingStepName: String, Codable, CaseIterable, Sendable {
+  case basics, background, supplement
   case goal
   case experience
   case lifts
@@ -90,9 +92,9 @@ public enum FrictionTrigger: String, Codable, CaseIterable, Sendable {
   case flowCancel = "flow_cancel"
 }
 
-public enum WorkoutSource: String, CaseIterable, Sendable { case dashboard, calendar }
+public enum WorkoutSource: String, CaseIterable, Sendable { case dashboard, calendar, training }
 public enum SetOutcome: String, CaseIterable, Sendable { case completed, failed }
-public enum ProgressTab: String, CaseIterable, Sendable { case e1rm, volume, history }
+public enum ProgressTab: String, CaseIterable, Sendable { case e1rm, volume, history, intensity }
 public enum BindCoachStage: String, CaseIterable, Sendable {
   case inviteOpen = "invite_open"
   case submitted, accepted
@@ -188,6 +190,7 @@ extension AnalyticsEvent {
     case .flowCancel: ["flow", "from_screen"]
     case .clientError: ["domain", "code", "screen"]
     case .frictionFeedback: ["flow", "from_screen", "trigger"]
+    case .studentAction: StudentAction.keys
     case .mediaUpload: ["stage", "context", "bytes"]
     }
   }

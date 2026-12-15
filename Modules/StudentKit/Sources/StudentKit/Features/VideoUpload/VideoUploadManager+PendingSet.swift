@@ -6,23 +6,25 @@ extension VideoUploadManager {
   /// local failure, never permission to dispose of the student's recording.
   func retainForSet(
     sourceURL: URL, draftID: UUID, studentID: UUID, trainingDate: Date,
-    slot: VideoAttachment.SetSlot? = nil
+    slot: VideoAttachment.SetSlot? = nil, receipt: VideoSubmission.Receipt? = nil
   ) async throws -> VideoAttachment {
+    let id = UUID()
+    retainReceipt(receipt, id: id, student: studentID)
     let selection = beginSelection(
       studentID: studentID, trainingDate: trainingDate, draftID: draftID)
     defer { finishSelection(selection) }
     return try await serializePendingSetMutation {
       try await self.performRetainForSet(
+        id: id,
         sourceURL: sourceURL, draftID: draftID, studentID: studentID, trainingDate: trainingDate,
         slot: slot)
     }
   }
 
   private func performRetainForSet(
-    sourceURL: URL, draftID: UUID, studentID: UUID, trainingDate: Date,
+    id: UUID, sourceURL: URL, draftID: UUID, studentID: UUID, trainingDate: Date,
     slot: VideoAttachment.SetSlot? = nil
   ) async throws -> VideoAttachment {
-    let id = UUID()
     retainingSourceRecordIDs.insert(id)
     defer { retainingSourceRecordIDs.remove(id) }
     try FileManager.default.createDirectory(at: filesDirectory, withIntermediateDirectories: true)
@@ -101,7 +103,7 @@ extension VideoUploadManager {
         || previous.awaitsSet(draftID: draftID, trainingDate: record.trainingDate, slot: slot))
     {
       try requirePendingBindingContext(recordID: recordID, generation: generation)
-      await remove(attachmentID: previous.id, waitsForPendingBinding: false)
+      await remove(attachmentID: previous.id, waitsForPendingBinding: false, replacing: true)
     }
     try requirePendingBindingContext(recordID: recordID, generation: generation)
     activateBackgroundHandling()

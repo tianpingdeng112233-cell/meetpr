@@ -34091,25 +34091,71 @@
         }
       }
     },
+    "student.coachVideoResumeTraining": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry the video in Training first. Then tap here to resend."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先回训练页重试视频，再点此重发"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先回訓練頁重試影片，再點此重發"
+          }
+        }
+      }
+    },
+    "student.coachVideoFailedRetry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video upload failed. Tap to retry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频上传失败，点此重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "影片上傳失敗，點此重試"
+          }
+        }
+      }
+    },
     "student.coachShareSetVideo": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Send a video from today's sets"
+            "value": "Share training set"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "发今天某一组的视频"
+            "value": "分享训练组"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "發今天某一組的影片"
+            "value": "分享訓練組"
           }
         }
       }

@@ -7,13 +7,16 @@ import VideoToolbox
 #endif
 
 struct VideoExportInterruption: Error {
-  @MainActor static var isForeground: Bool {
-    #if os(iOS)
+  #if os(iOS)
+    @MainActor static var isForeground: Bool {
       UIApplication.shared.applicationState != .background
-    #else
-      true
-    #endif
-  }
+    }
+  #else
+    // No UIKit lifecycle on macOS. Waiting on the UI actor here can starve both retry checks.
+    static var isForeground: Bool {
+      get async { true }
+    }
+  #endif
 
   static func matches(_ error: any Error) -> Bool {
     if error is Self { return true }

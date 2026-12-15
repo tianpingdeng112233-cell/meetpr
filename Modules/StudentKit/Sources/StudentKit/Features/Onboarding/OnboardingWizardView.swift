@@ -118,9 +118,7 @@ struct OnboardingWizardView: View {
         await viewModel.load()
       }
       Analytics.shared.screen(.onboardingWizard)
-      trackCurrentStep()
     }
-    .onChange(of: viewModel.step) { _, _ in trackCurrentStep() }
     .onDisappear { stepTask?.cancel() }
     .modifier(InjuryToast(text: $withdrawalError))
     .disabled(stepTask != nil || viewModel.isCompleting)
@@ -135,6 +133,7 @@ struct OnboardingWizardView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     case .editing:
       editor
+        .onChange(of: viewModel.step, initial: true) { _, _ in trackCurrentStep() }
     case .completing, .handoffFailed:
       CompletionHandoffView(viewModel: viewModel)
     }
@@ -250,7 +249,7 @@ struct OnboardingWizardView: View {
 
   private func trackCurrentStep() {
     let names: [OnboardingStepName] = [
-      .goal, .experience, .lifts, .review,
+      .basics, .background, .lifts, .supplement,
     ]
     guard names.indices.contains(viewModel.step - 1) else { return }
     Analytics.shared.onboardingStep(index: viewModel.step, name: names[viewModel.step - 1])

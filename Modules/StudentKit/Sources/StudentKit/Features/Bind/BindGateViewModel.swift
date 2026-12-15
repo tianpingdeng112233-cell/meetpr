@@ -1,3 +1,4 @@
+import Analytics
 import CoreModels
 import Foundation
 import Observation
@@ -283,6 +284,7 @@ extension BindGateViewModel {
     do {
       let request = try await bind.submitBindRequest(
         code: pending.code, displayName: pending.displayName)
+      Analytics.shared.bindCoachAction(.submitted)
       stash.clear(studentId: studentId)
       return .pendingAcceptance(request)
     } catch BindRequestError.invalidCode {

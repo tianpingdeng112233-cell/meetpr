@@ -1,3 +1,4 @@
+import ChatUI
 import CoreModels
 import DesignSystem
 import SwiftUI
@@ -7,6 +8,8 @@ struct CompletedVideoReplayView: View {
   let request: CompletedVideoReplayModel.Request
   @State private var playback = SetEntryVideoPlayer(preservesPlaybackIntentOnFailure: true)
   @State private var errorMessage: String?
+  @State private var visit: FeedbackVisit?
+  @State private var shownReview: UUID?
   @State private var showsReview = false
   @State private var automaticallyRetried = false
   @State private var isRefreshing = false
@@ -33,8 +36,20 @@ struct CompletedVideoReplayView: View {
               ? nil
               : {
                 if playback.state.isPlaying { playback.togglePlayback() }
+                if let review = model.review(for: request.video) {
+                  visit = FeedbackVisit(item: review, entry: "replay")
+                  visit?.record("click", kind: "text")
+                }
                 showsReview = true
-              }, retry: { Task { await retry() } })
+              },
+            onReviewShown: {
+              guard let review = model.review(for: request.video), shownReview != review.id,
+                let shown = FeedbackVisit(item: review, entry: "replay")
+              else { return }
+              shownReview = review.id
+              shown.record("shown", kind: "text")
+            },
+            retry: { Task { await retry() } })
         }
       }
       .background(.black)
@@ -43,7 +58,7 @@ struct CompletedVideoReplayView: View {
       #endif
       .navigationDestination(isPresented: $showsReview) {
         if let review = model.review(for: request.video) {
-          FeedbackDetailView(item: review, viewModel: model.feedback)
+          FeedbackDetailView(item: review, viewModel: model.feedback, entry: "replay", visit: visit)
             #if os(iOS)
               .toolbar(.visible, for: .navigationBar)
             #endif

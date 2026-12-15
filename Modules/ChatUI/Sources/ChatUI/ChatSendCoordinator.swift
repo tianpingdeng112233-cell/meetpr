@@ -17,6 +17,8 @@ private enum ChatSendTaskContext {
 public final class ChatSendCoordinator {
   public let currentUserID: UUID
 
+  @ObservationIgnored public var chatVisit: MessageVisit?
+  @ObservationIgnored var visits: [ChatSendOperationKey: MessageVisit] = [:]
   private var sentDates: [ChatSendOperationKey: Date] = [:]
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored let repository: any ChatRepository
@@ -47,6 +49,9 @@ public final class ChatSendCoordinator {
     self.onBindingInvalidated = onBindingInvalidated
   }
 
+}
+
+extension ChatSendCoordinator {
   func sentAt(in conversationID: UUID, clientID: String) -> Date? {
     sentDates[ChatSendOperationKey(conversationID: conversationID, clientID: clientID)]
   }
@@ -113,6 +118,7 @@ public final class ChatSendCoordinator {
 
     replaceState(of: item, with: .sending)
     let key = ChatSendOperationKey(conversationID: conversationID, clientID: clientID)
+    visits[key]?.record("retry")
     itemGenerations[key] = generation
     start(item: replacingState(of: item, with: .sending), generation: generation)
   }
@@ -139,6 +145,13 @@ public final class ChatSendCoordinator {
       else {
         continue
       }
+      let key = ChatSendOperationKey(conversationID: conversationID, clientID: clientID)
+      if let message = confirmedMessages.first(where: {
+        $0.conversationID == conversationID && $0.senderID == currentUserID
+          && $0.clientID == clientID
+      }) {
+        visits.removeValue(forKey: key)?.record("accepted", messageID: message.id)
+      }
       removeOutboxItem(in: conversationID, clientID: clientID, markSettled: true)
     }
   }
@@ -146,6 +159,8 @@ public final class ChatSendCoordinator {
   public func cancelAllAndWaitForCleanup() async {
     generation &+= 1
     invalidationGeneration = nil
+    chatVisit = nil
+    visits.removeAll()
     stagedSetRefsByConversationID.removeAll()
     let survivingGeneration = generation
     let callerKey = ChatSendTaskContext.operationKey
@@ -195,7 +210,7 @@ public final class ChatSendCoordinator {
     _ draft: PendingChatMessage,
     in conversationID: UUID,
     clientID: String,
-    setRefOperation: SetRefSendOperation? = nil
+    setRefOperation: SetRefSendOperation? = nil, visit: MessageVisit? = nil
   ) -> String {
     // A drain is not a moment, it is an interval: `cancelAllAndWaitForCleanup`
     // suspends, and the MainActor is re-entrant across those suspensions. Work
@@ -222,6 +237,7 @@ public final class ChatSendCoordinator {
       state: .sending,
       createdAt: now()
     )
+    visits[key] = (visit ?? chatVisit)?.confirmed()
     sentDates[key] = item.createdAt
     if let setRefOperation {
       setRefOperations[key] = setRefOperation
@@ -257,10 +273,12 @@ public final class ChatSendCoordinator {
       let message: ChatMessage
       if let operation = setRefOperations[key] {
         let videoID = try await resolveVideoID(for: operation, key: key)
+        let intent = try await resolveSharedSet(operation, key: key, videoID: videoID)
+        guard canApplyResult(for: key, generation: capturedGeneration) else { return }
         message = try await repository.sendSetRef(
           in: item.conversationID,
-          body: operation.intent.body,
-          setRef: operation.intent.setRef,
+          body: intent.body,
+          setRef: intent.setRef,
           videoID: videoID,
           clientID: item.clientID
         )
@@ -272,6 +290,7 @@ public final class ChatSendCoordinator {
       guard canApplyResult(for: key, generation: capturedGeneration) else {
         return
       }
+      visits.removeValue(forKey: key)?.record("accepted", messageID: message.id)
       replaceState(of: item, with: .confirmed(message))
     } catch {
       unregister(key)
@@ -281,6 +300,7 @@ public final class ChatSendCoordinator {
       if error.isChatTaskCancellation || Task.isCancelled {
         return
       }
+      visits[key]?.record("failed", uploadFailed: error is SetRefSendError)
       if error as? ChatRepositoryError == .contentBlocked {
         blockedSends[key] = BlockedChatDraft(
           item: item, setRef: setRefOperations[key]?.editableIntent)
@@ -351,6 +371,7 @@ extension ChatSendCoordinator {
       outboxesByConversationID[conversationID] = nil
     }
     let key = ChatSendOperationKey(conversationID: conversationID, clientID: clientID)
+    visits[key] = nil
     itemGenerations[key] = nil
     setRefOperations[key] = nil
     if markSettled {

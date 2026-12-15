@@ -12,6 +12,7 @@ struct SetEntryVideoPlayerView: View {
   var showsPlaybackError = true
   var onClose: (() -> Void)?
   var onReview: (() -> Void)?
+  var onReviewShown: (() -> Void)?
   let retry: () -> Void
   @State private var albumExport = VideoBadgeAlbumExport()
   @State private var badgeExpanded = true
@@ -25,7 +26,9 @@ struct SetEntryVideoPlayerView: View {
           .overlay(alignment: .top) {
             if readOnly {
               CompletedVideoPlayerHeader(
-                close: { onClose?() }, onReview: onReview, saveButton: saveButton)
+                close: { onClose?() }, onReview: onReview, saveButton: saveButton,
+                reviewReady: playback.attachmentID != nil && !playback.hasError,
+                onReviewShown: onReviewShown)
             } else {
               SetEntryVideoHeader(saveButton: saveButton, collapse: { playback.state.handleBack() })
             }

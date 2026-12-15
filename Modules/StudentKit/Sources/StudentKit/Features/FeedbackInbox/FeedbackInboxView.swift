@@ -9,6 +9,7 @@ public struct FeedbackInboxView: View {
   private let viewModel: FeedbackInboxViewModel
 
   @Environment(\.dismiss) private var dismiss
+  @State private var videoVisit: FeedbackVisit?
   @State private var playbackItem: FeedbackVideoPlaybackItem?
   @State private var resolvingVideoID: UUID?
   @State private var playbackError: String?
@@ -45,6 +46,7 @@ public struct FeedbackInboxView: View {
       videoID: playback.id,
       url: playback.url,
       markers: playback.markers,
+      visit: videoVisit,
       badge: playback.badge,
       markersFailed: playback.markersFailed,
       onSeek: { _ in },
@@ -108,6 +110,8 @@ public struct FeedbackInboxView: View {
       let videoID = item.videoID ?? Optional(video.id),
       resolvingVideoID == nil
     else { return }
+    videoVisit = FeedbackVisit(item: item, entry: "coach")
+    videoVisit?.record("click", kind: "video")
     resolvingVideoID = videoID
     playbackError = nil
     Task {
@@ -122,6 +126,7 @@ public struct FeedbackInboxView: View {
           badge: FeedbackVideoPresentation.badge(video)
         )
       } catch {
+        videoVisit?.record("failed", kind: "video")
         playbackError = StudentStrings.localized(.feedbackInboxView002)
         resolvingVideoID = nil
         return

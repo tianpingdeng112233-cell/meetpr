@@ -93,6 +93,8 @@ public struct SetLogsResponseDTO: Codable, Equatable, Sendable {
 }
 
 public struct SetLogDTO: Codable, Equatable, Sendable {
+  public let readyVideoID: UUID?
+  public let hasVideoSnapshot: Bool
   public let id: UUID
   public let studentID: UUID
   public let planExerciseID: UUID
@@ -133,6 +135,8 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     loggedAt: Date,
     loggedDate: String? = nil
   ) {
+    self.readyVideoID = nil
+    self.hasVideoSnapshot = false
     self.id = id
     self.studentID = studentID
     self.planExerciseID = planExerciseID
@@ -155,6 +159,8 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    hasVideoSnapshot = container.contains(.readyVideoID)
+    readyVideoID = try container.decodeIfPresent(UUID.self, forKey: .readyVideoID)
     id = try container.decode(UUID.self, forKey: .id)
     studentID = try container.decode(UUID.self, forKey: .studentID)
     planExerciseID = try container.decode(UUID.self, forKey: .planExerciseID)
@@ -177,6 +183,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
+    if hasVideoSnapshot { try container.encode(readyVideoID, forKey: .readyVideoID) }
     try container.encode(id, forKey: .id)
     try container.encode(studentID, forKey: .studentID)
     try container.encode(planExerciseID, forKey: .planExerciseID)
@@ -203,6 +210,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case id
+    case readyVideoID = "readyVideoId"
     case studentID = "studentId"
     case planExerciseID = "planExerciseId"
     case exerciseID = "exerciseId"

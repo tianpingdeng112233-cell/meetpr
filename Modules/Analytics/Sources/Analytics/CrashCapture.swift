@@ -40,6 +40,12 @@
     private static let screenOffset = 84
     private static let screenLength = 32
 
+    static func disable() {
+      let descriptor = analyticsCrashFD
+      analyticsCrashFD = -1
+      if descriptor >= 0 { _ = Darwin.close(descriptor) }
+    }
+
     static func install(directory: URL, context: CrashContext) -> PendingCrash? {
       let fileURL = directory.appending(path: "pending-signal")
       let pending = readPendingCrash(from: fileURL)
@@ -130,6 +136,7 @@
 
   enum CrashCapture {
     static func install(directory: URL, context: CrashContext) -> PendingCrash? { nil }
+    static func disable() {}
     static func updateContext(_ context: CrashContext) {}
   }
 #endif

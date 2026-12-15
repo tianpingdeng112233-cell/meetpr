@@ -55,7 +55,8 @@
           selection: selection,
           thumbnails: thumbnails,
           onMoveStart: moveStart,
-          onMoveEnd: moveEnd
+          onMoveEnd: moveEnd,
+          onFinish: { session.measure?.end($0, selection: selection) }
         )
         .padding(.horizontal, MeetPRSpacing.space4)
         .padding(.vertical, MeetPRSpacing.space3)
@@ -119,6 +120,7 @@
           sourceDurationSeconds: duration.seconds,
           maxDurationSeconds: session.maxDurationSeconds
         )
+        session.measure?.prepare(selection)
         let preview = try await AVAssetMainVideoTrack.previewAsset(
           source: asset, mainTrack: mainTrack, videoTrackCount: videoTracks.count)
         try Task.checkCancellation()
@@ -220,6 +222,7 @@
     private func save() {
       guard isReady, selection.isValid, !isExporting else { return }
       pausePlayback()
+      if uploadsOnSave { session.confirmUpload() }
       isExporting = true
       let selection = selection
       exportTask = Task { @MainActor in

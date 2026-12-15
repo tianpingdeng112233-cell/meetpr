@@ -25,6 +25,7 @@ struct SetEntryAnalyticsModifier: ViewModifier {
   }
 
   private func beginEditing(_ field: SetEntryNumberField) {
+    guard Analytics.shared.canCollect else { return }
     switch field {
     case .weight: weightTracker.begin(value: weightText)
     case .reps: repsTracker.begin(value: repsText)
@@ -81,18 +82,5 @@ enum SetEntryAnalytics {
     Analytics.shared.navigationBack(from: .todayWorkout, in: .recordSet)
     FrictionFeedbackController.shared.recordFlowCancel(
       flow: .recordSet, fromScreen: .todayWorkout)
-  }
-
-  static func trackCommit(
-    draft: TodayWorkoutViewModel.SetRowDraft,
-    videoViewModel: VideoAttachmentViewModel?,
-    failed: Bool
-  ) {
-    let hasVideo = draft.loggedSetID.flatMap { videoViewModel?.rowStates[$0] } != nil
-    Analytics.shared.setLogged(
-      exerciseID: draft.exerciseID,
-      setIndex: draft.prescribed.setIndex,
-      hasVideo: hasVideo,
-      outcome: failed ? .failed : .completed)
   }
 }

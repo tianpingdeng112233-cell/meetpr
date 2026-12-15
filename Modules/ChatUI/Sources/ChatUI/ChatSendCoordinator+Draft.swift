@@ -5,11 +5,12 @@ import RepositoryContracts
 extension ChatSendCoordinator {
   @discardableResult
   public func sendExerciseNote(
-    in conversationID: UUID, reference: ExerciseRefV1, note: String, english: Bool
+    in conversationID: UUID, reference: ExerciseRefV1, note: String, english: Bool,
+    visit: MessageVisit? = nil
   ) -> String {
     enqueue(
       .exerciseNote(body: reference.body(note: note, english: english), reference: reference),
-      in: conversationID, clientID: Self.makeClientID())
+      in: conversationID, clientID: Self.makeClientID(), visit: visit ?? MessageVisit(kind: "note"))
   }
 
   public func sendEdited(_ draft: BlockedChatDraft, text: String) throws -> String {

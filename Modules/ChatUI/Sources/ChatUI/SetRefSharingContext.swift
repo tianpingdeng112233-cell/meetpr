@@ -9,12 +9,15 @@ public struct SetRefShareVideo: Sendable {
   }
 
   public let state: State
+  let boundSource: (@Sendable () async -> SetRefSourceSnapshot?)?
   private let resolve: @Sendable () async -> SetRefVideoSelection?
 
   public init(
     state: State,
+    boundSource: (@Sendable () async -> SetRefSourceSnapshot?)? = nil,
     resolve: @escaping @Sendable () async -> SetRefVideoSelection?
   ) {
+    self.boundSource = boundSource
     self.state = state
     self.resolve = resolve
   }
@@ -52,16 +55,36 @@ public struct SetRefShareCandidate: Identifiable, Sendable {
   }
 }
 
+public struct SetRefSelection: Sendable {
+  public let candidates: [SetRefShareCandidate]
+  public let planDayID: UUID?
+  public let loggedIDs: Set<UUID>
+  public var visible: Int {
+    loggedIDs.intersection(
+      candidates.compactMap {
+        (try? SetRefV1.normalizingSource($0.source)) == nil ? nil : $0.source.setLogId
+      }
+    ).count
+  }
+
+  public init(candidates: [SetRefShareCandidate], loggedIDs: Set<UUID>, planDayID: UUID? = nil) {
+    self.planDayID = planDayID
+    self.candidates = candidates
+    self.loggedIDs = loggedIDs
+  }
+}
+
 public struct SetRefSharingContext: Sendable {
-  private let load: @Sendable () async throws -> [SetRefShareCandidate]
+  private let load: @Sendable () async throws -> SetRefSelection
 
-  public init(
-    load: @escaping @Sendable () async throws -> [SetRefShareCandidate]
-  ) {
-    self.load = load
+  public init(load: @escaping @Sendable () async throws -> [SetRefShareCandidate]) {
+    self.load = { SetRefSelection(candidates: try await load(), loggedIDs: []) }
   }
 
-  public func candidates() async throws -> [SetRefShareCandidate] {
-    try await load()
+  public init(selection: @escaping @Sendable () async throws -> SetRefSelection) {
+    self.load = selection
   }
+
+  public func loadSelection() async throws -> SetRefSelection { try await load() }
+  public func candidates() async throws -> [SetRefShareCandidate] { try await load().candidates }
 }

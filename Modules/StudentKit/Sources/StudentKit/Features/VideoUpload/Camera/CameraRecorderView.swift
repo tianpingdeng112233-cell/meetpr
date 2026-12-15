@@ -6,6 +6,7 @@
   import UIKit
 
   struct CameraRecorderView: View {
+    let submission: VideoSubmission
     let maxDurationSeconds: TimeInterval
     @Binding var isPresented: Bool
     let onPicked: (URL) -> Void
@@ -33,14 +34,17 @@
     @State private var didRequestShutdown = false
 
     init(
+      submission: VideoSubmission,
       maxDurationSeconds: TimeInterval,
       isPresented: Binding<Bool>,
       onPicked: @escaping (URL) -> Void,
       onFailure: @escaping (Error?) -> Void,
       badge: @escaping () -> VideoBadgeInfo?,
       onAlbumSaveFailure: @escaping () -> Void,
-      allDayFlow: Bool = false
+      allDayFlow: Bool = false,
+      startVisit: @escaping () -> CameraVisit? = { CameraVisit(context: [:]) }
     ) {
+      self.submission = submission
       self.maxDurationSeconds = maxDurationSeconds
       _isPresented = isPresented
       self.onPicked = onPicked
@@ -49,7 +53,8 @@
       self.onAlbumSaveFailure = onAlbumSaveFailure
       self.allDayFlow = allDayFlow
       _controller = State(
-        initialValue: RecorderSessionController(maximumDuration: maxDurationSeconds))
+        initialValue: RecorderSessionController(
+          maximumDuration: maxDurationSeconds, startVisit: startVisit))
       _trimSuggestionState = State(
         initialValue: RecorderTrimSuggestionState(
           isPermanentlyDisabled:
@@ -184,7 +189,6 @@
         .permissionNotices(trimPermissionPrompt)
       }
       .task {
-        // Keep the screen awake while the student steps back to perform the set.
         UIApplication.shared.isIdleTimerDisabled = true
         if controller.phase == .preparing {
           await controller.prepare()
@@ -267,7 +271,7 @@
           return
         }
         let session = VideoTrimSession(
-          sourceURL: movie.url, maxDurationSeconds: maxDurationSeconds,
+          sourceURL: movie.url, maxDurationSeconds: maxDurationSeconds, submission: submission,
           onSave: { url in
             activeRecordingTrimSession = nil
             recordingToTrim = nil
@@ -299,7 +303,7 @@
         let workingURL = try RecorderVideoTrimFiles.makeWorkingCopy(of: sourceURL)
         let session = VideoTrimSession(
           sourceURL: workingURL,
-          maxDurationSeconds: maxDurationSeconds,
+          maxDurationSeconds: maxDurationSeconds, source: .camera, submission: submission,
           onSave: applyTrim,
           onCancel: { recordingToTrim = nil },
           onFailure: {
@@ -327,6 +331,7 @@
 
     private func useRecording(_ url: URL) {
       guard isPresented, !isUsingRecording else { return }
+      if allDayFlow { submission.confirm() }
       isUsingRecording = true
       Task {
         let accepted = await RecordingAlbumSave.authorizeAndUse(
@@ -340,20 +345,15 @@
               onPicked: onPicked, onFailure: onAlbumSaveFailure)
           },
           onDenied: onAlbumSaveFailure)
-        if accepted { isPresented = false }
+        if accepted { isPresented = false } else { submission.consume()?.fail() }
         isUsingRecording = false
       }
     }
 
     private func close() {
+      controller.visit?.record("exit")
       isPresented = false
       shutdownRecorder()
-    }
-
-    private func openSettings() {
-      if let url = URL(string: UIApplication.openSettingsURLString) {
-        UIApplication.shared.open(url)
-      }
     }
 
     private func disableTrimSuggestion() {

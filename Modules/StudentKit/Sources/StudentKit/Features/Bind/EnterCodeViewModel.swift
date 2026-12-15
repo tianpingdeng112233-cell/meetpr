@@ -100,7 +100,6 @@ public final class EnterCodeViewModel {
 
     guard await isOnboardingComplete() else {
       stash.stash(pending, studentId: studentId)
-      Analytics.shared.bindCoachAction(.submitted)
       return .stashedForOnboarding(pending)
     }
 

@@ -94,8 +94,14 @@ public struct TrainingHistoryView: View {
           switch destination {
           case .e1rm:
             ProgressE1RMPage(model: model, onOpenTraining: onOpenTraining)
+              .onChange(of: model.isLoaded, initial: true) { _, loaded in
+                if loaded { Analytics.shared.progressViewed(.e1rm) }
+              }
           case .history:
             AllHistoryScreen(viewModel: model.history, studentID: studentID)
+              .onChange(of: model.hasRecords != nil, initial: true) { _, loaded in
+                if loaded { Analytics.shared.progressViewed(.history) }
+              }
           case .feedback:
             FeedbackInboxView(studentID: studentID, viewModel: model.feedback)
           case .bodyWeight:
@@ -106,6 +112,9 @@ public struct TrainingHistoryView: View {
             E1RMConversionPage(unit: model.unit)
           case .intensity:
             ProgressIntensityPage(model: model)
+              .onChange(of: model.isLoaded, initial: true) { _, loaded in
+                if loaded { Analytics.shared.progressViewed(.intensity) }
+              }
           }
         }
       }
@@ -137,8 +146,6 @@ public struct TrainingHistoryView: View {
     .background(Color.MeetPR.bgBase)
     .task {
       await model.load()
-      Analytics.shared.progressViewed(.e1rm)
-      Analytics.shared.progressViewed(.volume)
     }
     .task(id: importedHistoryRefreshToken) {
       guard importedHistoryRefreshToken > 0 else { return }

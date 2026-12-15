@@ -33,12 +33,20 @@
     let maximumDuration: TimeInterval
     let captureSession: AVCaptureSession
 
+    let startVisit: () -> CameraVisit?
+    var visit: CameraVisit?
+    private var usingFrontLens: Bool {
+      captureSession.inputs.compactMap { $0 as? AVCaptureDeviceInput }
+        .contains { $0.device.position == .front }
+    }
+
     private let worker: RecorderSessionWorker
     private var machine = RecorderStateMachine()
     private var notificationTokens: [NSObjectProtocol] = []
     private var reviewFileOwner = RecorderReviewFileOwner()
 
-    init(maximumDuration: TimeInterval) {
+    init(maximumDuration: TimeInterval, startVisit: @escaping () -> CameraVisit? = { nil }) {
+      self.startVisit = startVisit
       self.maximumDuration = maximumDuration
       let worker = RecorderSessionWorker()
       self.worker = worker
@@ -48,14 +56,18 @@
 
     func prepare() async {
       guard machine.beginPreparation() else { return }
+      visit = startVisit()
+      visit?.prepare()
       phase = .preparing
       guard RecorderSessionWorker.isCameraAvailable else {
         machine.markUnavailable()
+        visit?.record("failed")
         phase = .unavailable
         return
       }
       guard capturePermissionsGranted else {
         machine.denyPermission()
+        visit?.record("permission")
         phase = .permissionDenied
         return
       }
@@ -67,10 +79,12 @@
           await worker.stopSession()
           return
         }
+        visit?.ready(front: usingFrontLens)
         phase = .ready
       } catch {
         guard machine.state == .preparing else { return }
         machine.failPreparation()
+        visit?.record("failed")
         phase = .failed(error.localizedDescription)
       }
     }
@@ -112,10 +126,12 @@
           try? FileManager.default.removeItem(at: outputURL)
           return
         }
+        visit?.record("start")
         phase = .recording
       } catch {
         try? FileManager.default.removeItem(at: outputURL)
         guard machine.failActiveOperation(generation: generation) else { return }
+        visit?.record("failed")
         phase = .failed(error.localizedDescription)
       }
     }
@@ -177,6 +193,7 @@
       guard machine.state == .ready || machine.state == .switchingCamera else { return }
       guard capturePermissionsGranted else {
         machine.denyPermission()
+        visit?.record("permission")
         phase = .permissionDenied
         await worker.stopSession()
         return
@@ -187,6 +204,7 @@
         guard machine.state == .ready || machine.state == .switchingCamera else { return }
         _ = machine.beginPreparation()
         machine.failPreparation()
+        visit?.record("failed")
         phase = .failed(error.localizedDescription)
       }
     }
@@ -209,6 +227,7 @@
       } catch {
         await worker.cancelRecording()
         guard machine.failActiveOperation(generation: generation) else { return }
+        visit?.record("failed")
         phase = .failed(error.localizedDescription)
       }
     }
@@ -257,6 +276,7 @@
 
     private func interruptRecording(message: String) async {
       guard machine.interruptActiveOperation() else { return }
+      visit?.record("interrupted")
       phase = .failed(message)
       await worker.cancelRecording()
       await worker.stopSession()
@@ -274,11 +294,16 @@
       }
       do {
         try await worker.switchCamera()
+        if machine.state == .switchingCamera { visit?.flipped(front: usingFrontLens) }
       } catch is RecorderSessionWorker.CameraSwitchRecoveryFailure {
         guard machine.state == .switchingCamera else { return }
         _ = machine.beginPreparation()
         machine.failPreparation()
+        visit?.record("flip_failed")
         phase = .failed(StudentStrings.localized(.cameraFlipFailed))
+      } catch {
+        visit?.record("flip_failed")
+        throw error
       }
     }
 
@@ -295,6 +320,7 @@
       message: String
     ) async {
       guard machine.failActiveOperation(generation: generation) else { return }
+      visit?.record("failed")
       phase = .failed(message)
       recordedDuration = 0
       reviewFileOwner.removeOwnedReviewFile()

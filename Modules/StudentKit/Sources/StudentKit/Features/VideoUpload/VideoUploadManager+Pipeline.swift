@@ -110,11 +110,7 @@ extension VideoUploadManager {
     uploading.status = .uploading
     try await repository.save(uploading)
     broadcast(.updated(uploading, progress: nil))
-    Analytics.shared.mediaUpload(
-      .started,
-      context: .setLog,
-      bytes: Int(clamping: uploading.sizeBytes)
-    )
+    mediaStage(.started, uploading)
 
     if let remoteID = uploading.remoteAttachmentID, uploading.uploadPartCount > 0,
       uploading.uploadedParts.count == uploading.uploadPartCount
@@ -250,15 +246,12 @@ extension VideoUploadManager {
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
     try await repository.save(uploaded)
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
+    delivery("linked", uploaded)
     broadcast(.updated(uploaded, progress: nil))
     _ = await removeLocalFileOrPersistCleanupIntent(at: lowURL(for: record))
     _ = await removeRetainedSourceFilesOrPersistCleanupIntent(recordID: record.id)
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
-    Analytics.shared.mediaUpload(
-      .succeeded,
-      context: .setLog,
-      bytes: Int(clamping: record.sizeBytes)
-    )
+    mediaStage(.succeeded, uploaded)
     // Remote completion and the local terminal state are authoritative. Chunk
     // deletion is best-effort after that commit; its durable intent and launch
     // sweep recover an interruption without replaying the remote transition.

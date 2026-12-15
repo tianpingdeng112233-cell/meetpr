@@ -1,3 +1,4 @@
+import ChatUI
 import CoreModels
 import DesignSystem
 import SwiftUI
@@ -111,6 +112,7 @@ struct AllDayExerciseBlock: View {
         .frame(width: MeetPRSpacing.minimumHitTarget, height: MeetPRSpacing.minimumHitTarget)
     }
     .accessibilityLabel(StudentStrings.localized(.allDayAskCoach))
+    .onAppear { viewModel?.noteVisit(first)?.record("shown") }
     .accessibilityIdentifier("allDay.note.\(group.id)")
   }
 }

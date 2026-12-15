@@ -22,6 +22,8 @@ enum AppShellStrings {
   static let consent = localized("appShell.login.consent")
   static let serviceTerms = String(localized: "auth.serviceTerms", bundle: .module)
   static let privacyPolicy = localized("appShell.privacy.policy")
+  static let analyticsAgree = localized("appShell.privacy.analytics.agree")
+  static let analyticsDecline = localized("appShell.privacy.analytics.decline")
   static let analyticsPrivacyTitle = localized("appShell.privacy.analytics.title")
   static func analyticsPrivacyBodyKey(for track: MeetPRBuildTrack) -> String {
     switch track {

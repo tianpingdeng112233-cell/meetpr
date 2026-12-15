@@ -25,6 +25,7 @@ public final class FrictionFeedbackController {
     @MainActor (AnalyticsFlow, AnalyticsScreen, FrictionTrigger) async -> FrictionFeedbackContext?
   private let submit:
     @MainActor (UUID, AnalyticsFlow, AnalyticsScreen, FrictionTrigger, String) -> Void
+  private var generation = 0
   private var shownThisSession = false
   private var isPreparing = false
 
@@ -98,7 +99,8 @@ public final class FrictionFeedbackController {
     pendingPrompt = nil
   }
 
-  func beginSession() {
+  public func beginSession() {
+    generation &+= 1
     shownThisSession = false
     isPreparing = false
     pendingPrompt = nil
@@ -117,9 +119,11 @@ public final class FrictionFeedbackController {
     }
     let countKey = Keys.flowCount(flow)
     guard defaults.integer(forKey: countKey) < maxPromptsPerFlow else { return }
+    let expected = generation
     isPreparing = true
     Task {
       let context = await prepare(flow, fromScreen, trigger)
+      guard expected == generation else { return }
       isPreparing = false
       guard let context else { return }
       shownThisSession = true

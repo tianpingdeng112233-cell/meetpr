@@ -61,6 +61,7 @@ public struct TodayWorkoutView: View {
   @State private var preparingVideoSetID: UUID?
   @State private var retryTargetSetLogID: UUID?
   @State private var showingReadinessSheet = false
+  @State private var noteVisit: MessageVisit?
   @State private var exerciseNoteSent = false
   @State private var exerciseNote: ExerciseRefV1?
   @Environment(ExerciseNoteNavigation.self) private var exerciseNavigation: ExerciseNoteNavigation?
@@ -207,18 +208,26 @@ public struct TodayWorkoutView: View {
       }
       .modifier(
         ExerciseNotePresentation(
-          reference: $exerciseNote, onDismiss: workoutModalDidDismiss
+          reference: $exerciseNote, onDismiss: dismissExerciseNote
         ) { reference in
           ExerciseNoteSheet(reference: reference) { note in
-            guard let notifications, let chat = notifications.chatContext else { return false }
+            let submitted = noteVisit?.confirmed()
+            guard let notifications, let chat = notifications.chatContext else {
+              submitted?.record("failed")
+              return false
+            }
             let result = await notifications.openExerciseNoteConversation()
-            guard case .opened(let id) = result else { return false }
+            guard case .opened(let id) = result else {
+              submitted?.record("failed")
+              return false
+            }
             let clientID = chat.sendCoordinator.sendExerciseNote(
               in: id, reference: reference, note: note,
-              english: Locale.current.language.languageCode?.identifier == "en")
+              english: Locale.current.language.languageCode?.identifier == "en", visit: submitted)
             if await chat.sendCoordinator.contentWasBlocked(in: id, clientID: clientID) {
               throw ChatRepositoryError.contentBlocked
             }
+            noteVisit = nil
             exerciseNoteSent = true
             return true
           }
@@ -519,7 +528,21 @@ public struct TodayWorkoutView: View {
         gymDayToday = today
       }
       .task {
+        viewModel.restRing.context = { [weak viewModel = viewModel] in
+          (viewModel?.currentDay?.id, viewModel?.currentRestExercise)
+        }
         videoViewModel.workoutForRetries = viewModel
+        let videos = videoViewModel
+        let replays = replay
+        viewModel.telemetry.hasVideo = { [weak videos, weak replays] draft in
+          if let id = draft.loggedSetID {
+            if videos?.rowStates[id] != nil { return true }
+            if replays?.videos.contains(where: { $0.setLogID == id }) == true { return true }
+          }
+          return videos?.rowStates.values.contains {
+            $0.attachment.pendingDraftID == draft.id
+          } == true
+        }
         gymDayToday = WorkoutDatePolicy.gymDayToday()
         let isFirstLoad = viewModel.state == .idle
         if isFirstLoad {
@@ -997,6 +1020,7 @@ public struct TodayWorkoutView: View {
   #if os(iOS)
     private func directCamera(for target: DirectCameraTarget) -> CameraRecorderView {
       CameraRecorderView(
+        submission: target.submission,
         maxDurationSeconds: videoViewModel.maxDurationSeconds,
         isPresented: Binding(
           get: { directCameraTarget != nil },
@@ -1014,7 +1038,12 @@ public struct TodayWorkoutView: View {
           viewModel.currentDrafts?.first { $0.id == target.id }?.videoBadge ?? target.badge
         },
         onAlbumSaveFailure: { albumSaveFailed = true },
-        allDayFlow: true
+        allDayFlow: true,
+        startVisit: {
+          CameraVisit(
+            context: viewModel.currentDrafts?.first { $0.id == target.id }?
+              .eventContext(day: currentDay?.id) ?? [:])
+        }
       )
     }
   #endif
@@ -1030,7 +1059,8 @@ public struct TodayWorkoutView: View {
   private func beginDirectCamera(for draft: TodayWorkoutViewModel.SetRowDraft) {
     let target = DirectCameraTarget(
       id: draft.id, trainingDate: selectedTrainingDate, slot: draft.pendingVideoSlot,
-      badge: draft.videoBadge)
+      badge: draft.videoBadge,
+      submission: VideoSubmission(studentID: studentID, target: draft.submissionTarget))
     if videoViewModel.hasConsented {
       presentRecorder(target)
     } else {
@@ -1058,6 +1088,7 @@ public struct TodayWorkoutView: View {
     await videoViewModel.attach(
       sourceURL: sourceURL, draftID: target.id, studentID: studentID,
       trainingDate: target.trainingDate, slot: target.slot,
+      receipt: target.submission.consume(),
       resolveSetLogID: {
         await viewModel.resolveVideoSetLogID(draftID: target.id, trainingDate: target.trainingDate)
       })
@@ -1072,15 +1103,7 @@ public struct TodayWorkoutView: View {
   private func markReviewCompleted(for date: Date, setCount: Int) {
     reviewStore.markReviewCompleted(studentId: studentID, date: date)
     reviewCompleted = true
-    guard let startedAt = workoutStartedAt.wrappedValue else { return }
-    Analytics.shared.workoutLogSaved(
-      setCount: setCount,
-      durationMilliseconds: max(
-        0,
-        Int(Date().timeIntervalSince(startedAt) * 1_000)
-      )
-    )
-    workoutStartedAt.wrappedValue = nil
+
   }
 
   private var actionErrorPresented: Binding<Bool> {
@@ -1154,8 +1177,16 @@ public struct TodayWorkoutView: View {
     )
   }
 
+  private func dismissExerciseNote() {
+    noteVisit?.record("exit")
+    noteVisit = nil
+    workoutModalDidDismiss()
+  }
+
   private func openExerciseNote(_ draft: TodayWorkoutSetRowDraft) {
     guard let day = currentDay else { return }
+    noteVisit = viewModel.noteVisit(draft)
+    noteVisit?.record("open")
     exerciseNote = ExerciseRefV1(
       exerciseName: draft.displayExerciseName,
       dayDate: day.date.formatted(.iso8601.year().month().day().dateSeparator(.dash)),
@@ -1367,6 +1398,7 @@ private struct DirectCameraTarget: Identifiable {
   let trainingDate: Date
   let slot: VideoAttachment.SetSlot?
   let badge: VideoBadgeInfo
+  let submission: VideoSubmission
 }
 
 private struct SetRefPickerRoute: Identifiable {

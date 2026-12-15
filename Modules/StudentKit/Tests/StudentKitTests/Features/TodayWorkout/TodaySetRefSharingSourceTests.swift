@@ -1,6 +1,7 @@
 import ChatUI
 import CoreModels
 import Foundation
+import Networking
 import Testing
 
 @testable import StudentKit
@@ -8,6 +9,98 @@ import Testing
 // swiftlint:disable file_length type_body_length
 @Suite("Today set-ref sharing")
 struct TodaySetRefSharingSourceTests {
+  @Test func serverVideoDistinguishesNoAttachmentFromLegacyUnknown() throws {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    func decode(_ suffix: String) throws -> SetLogDTO {
+      let id = UUID().uuidString
+      let data = Data(
+        """
+        {"id":"\(id)","student_id":"\(id)","plan_exercise_id":"\(id)","set_index":0,
+        "reps":5,"completed":true,"logged_at":0\(suffix)}
+        """.utf8)
+      return try decoder.decode(SetLogDTO.self, from: data)
+    }
+    let id = UUID()
+    #expect(try !decode("").hasVideoSnapshot)
+    #expect(try decode(",\"ready_video_id\":null").hasVideoSnapshot)
+    #expect(try decode(",\"ready_video_id\":\"\(id)\"").readyVideoID == id)
+  }
+
+  @Test func conflictingReadySnapshotCannotDropVideoOrAttachOlderCopy() async throws {
+    let fixture = makeFixture()
+    let source = makeSource(fixture: fixture, logs: fixture.logs)
+    let id = fixture.completedLogID
+    let localID = UUID()
+    var facts = SharingLogs(rows: fixture.logs)
+    facts.known.insert(id)
+    let local = VideoAttachment(
+      id: UUID(), setLogID: id, studentID: fixture.studentID,
+      remoteAttachmentID: localID, status: .uploaded,
+      contentType: "video/mp4", durationSeconds: 4, sizeBytes: 1, recordedAt: fixture.now)
+    let log = try #require(fixture.logs.first { $0.id == id })
+    func resolve(_ facts: SharingLogs) -> SetRefShareVideo? {
+      source.shareVideo(log: log, planned: nil, local: local, pending: [], facts: (facts, []))
+    }
+    #expect(resolve(facts)?.state == .failed)
+    facts.ready[id] = UUID()
+    #expect(resolve(facts)?.state == .failed)
+    facts.ready[id] = localID
+    #expect(resolve(facts)?.state == .ready)
+  }
+
+  @Test func detachedLogsAffectOnlyCoverageOnTheirRecordedDay() throws {
+    let fixture = makeFixture()
+    let range = WorkoutDatePolicy.gymDayRange(containing: fixture.now, calendar: fixture.calendar)
+    let day = StudentSetLog.gymDay(of: range.lowerBound, calendar: fixture.calendar)
+    let date = TodaySetRefSharingSource.dayDate(day, calendar: fixture.calendar)
+    let id = UUID()
+    let json = """
+      {"logs":[
+      {"id":"\(id)","plan_exercise_id":null,"adhoc":false,
+      "completed":false,"failed":true,"logged_date":"\(date)","logged_at":"2025-10-14T08:00:00Z"},
+      {"id":"\(UUID())","plan_exercise_id":null,"adhoc":false,"assumed":true,
+      "completed":true,"logged_date":"\(date)","logged_at":"2025-10-14T08:00:00Z"},
+      {"id":"\(UUID())","plan_exercise_id":null,"adhoc":false,
+      "completed":true,"logged_date":"1999-11-10","logged_at":"2025-10-14T08:00:00Z"}]}
+      """
+    let response = try MeetPRCodec.decoder.decode(AllStudentSetLogsDTO.self, from: Data(json.utf8))
+    let facts = SharingLogs(rows: [], unassigned: response.unassigned)
+    #expect(facts.rows.isEmpty && facts.added.isEmpty)
+    #expect(facts.recorded(in: range, calendar: fixture.calendar) == [id])
+  }
+
+  @Test func restoredVideoAndCoverageUseLoggedIDs() async throws {
+    struct Replay: StudentReplayVideoRepository {
+      var item: StudentVideo
+      func fetchVideos(studentID: UUID) async throws -> [StudentVideo] { [item] }
+      func playbackURL(videoID: UUID) async throws -> URL { throw CancellationError() }
+    }
+    let fixture = makeFixture()
+    let now = fixture.now
+    let video = StudentVideo(
+      id: UUID(), setLogID: fixture.completedLogID, planExerciseID: nil, contentType: "video/mp4",
+      sizeBytes: 1, filename: nil, createdAt: now, loggedAt: nil)
+    let source = TodaySetRefSharingSource(
+      studentID: fixture.studentID,
+      plans: InMemoryStudentPlanRepository(
+        store: TestStudentPlanStore(seed: [fixture.studentID: fixture.plan])),
+      logs: InMemoryStudentTrainingLogRepository(seed: fixture.logs),
+      videoManager: VideoUploadServices.demo().manager,
+      replay: Replay(item: video), calendar: fixture.calendar, now: { now })
+    let result = try await source.sharingContext().loadSelection()
+    let logged = fixture.logs.filter { !$0.assumed && ($0.completed || $0.failed) }
+    #expect(result.loggedIDs == Set(logged.map(\.id)))
+    #expect(result.visible == logged.count)
+    let candidate = try #require(
+      result.candidates.first(where: { $0.id == fixture.completedLogID }))
+    guard case .ready(let remote) = await candidate.video?.selection() else {
+      Issue.record("Expected remote video")
+      return
+    }
+    #expect(remote == video.id)
+  }
+
   @MainActor
   @Test("ask coach hides after every prescribed set has a result")
   func allRecordedSetsHideAskCoach() throws {

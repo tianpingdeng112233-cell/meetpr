@@ -19,9 +19,10 @@
 
 - **学员操作埋点和「分享训练组」**（P1，T2，spec 127，[iOS #564](https://github.com/tianpingdeng112233-cell/meetpr/pull/564)）。David 于 2026-12-15 指定排入 1.0 (51)。当前为草稿，未合并，未入包。[功能提交 CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/49255781270) 已通过。
   - 聊天选组时自动附带已有视频，仍须点发送。附件失败可重试，不静默改发纯数据。
-  - 发版前须单独批准迁移 [0104](https://github.com/tianpingdeng112233-cell/MeetPR-backend/blob/28dee073b3b52c979feeafed18732f4dfce4c0c2/db/migrations/0104-analytics.sql)。先迁移，再部署[后端 #553](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/553) 的兼容接口，核对旧端兼容、目标组挂片及埋点入库去重。
-  - 新版隐私政策发布后须重新征得同意，同意前不采集、不补记。主会话逐项验收，T2 合并待 David 放行。关联安卓 rn#294、工作台 plan-web#266、官网 site#24。
-- **隐私政策 v2.4 与同意版本号**（meetpr-site#25，草稿）。David 2026-12-15 定：两端同意弹窗版本号跟 v2.4 换，值取 v2.4 生效日，切包当天定死并写进 `AnalyticsRootModifier.swift` 的 `currentNoticeVersion`；老用户升级后再弹一次「隐私政策已更新」。
+  - David 确认 v2.4 正式生效日为 2026-12-15。iOS 和 CN26 同步采用该日期。旧版本 2026-12-12 和 2026-12-14 均须重新同意，见 [A12](specs/127-student-telemetry/ACCEPTANCE.md)。
+  - David 已批准 T2 合并和国内迁移。[0104 台账](https://github.com/tianpingdeng112233-cell/MeetPR-backend/blob/ca7ae681a7a70fa6dcd7410e4bbcda82c24b3d9c/db/MIGRATIONS-APPLIED.md) 已回读，[后端 #553](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/553) 已合入。放客户端前须验证国内部署和旧端兼容。
+  - 新版隐私政策发布后须重新征得同意，同意前不采集、不补记。关联安卓 rn#294、工作台 plan-web#266、官网 site#24。
+- **隐私政策 v2.4 与同意版本号**（meetpr-site#25，草稿）。David 2026-12-15 定：v2.4 生效日为 2026-12-15，双端同步采用该日，政策实际发布另验；老用户升级后再弹一次「隐私政策已更新」。
 
 ## 延期候选（未排期，前置解锁后另行排期）
 

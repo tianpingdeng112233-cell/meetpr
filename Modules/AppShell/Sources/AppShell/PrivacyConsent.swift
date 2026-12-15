@@ -1,22 +1,60 @@
-import Analytics
 import Foundation
 
-func shouldShowPrivacyNotice(authenticated: Bool, accepted: Bool, demo: Bool) -> Bool {
-  authenticated && !accepted && !demo
+func shouldShowPrivacyNotice(
+  authenticated: Bool, decision: String?, demo: Bool,
+  version: String = AnalyticsRootModifier.currentNoticeVersion
+) -> Bool {
+  authenticated && !demo && PrivacyConsent.needsDecision(decision, version: version)
 }
 
-@MainActor
-struct PrivacyConsent {
-  var defaults: UserDefaults = .standard
-  var openGate: () -> Void = { Analytics.shared.confirmPrivacyNotice() }
+struct PrivacyConsent: Sendable {
+  private let suiteName: String?
+  let version: String
 
-  // Consent depends on the stored version even when the login screen suppresses the sheet.
-  var accepted: Bool {
-    !AnalyticsRootModifier.shouldShowNotice(mode: .live, defaults: defaults)
+  // Keep the versioned key used by login. A refusal suppresses only this revision's prompt.
+  private static let versionKey = "meetpr.analytics.privacy_notice_accepted_version"
+
+  init(
+    suiteName: String? = nil, version: String = AnalyticsRootModifier.currentNoticeVersion
+  ) {
+    self.suiteName = suiteName
+    self.version = version
+  }
+
+  // Capture the same suite and version in the asynchronous sender. Read the decision
+  // again for each operation so an existing permit also observes later withdrawal.
+  var defaults: UserDefaults? {
+    if let suiteName { return UserDefaults(suiteName: suiteName) }
+    return .standard
+  }
+
+  var stillConsented: @Sendable () -> Bool { { self.accepted } }
+
+  static func needsDecision(
+    _ stored: String?, version: String = AnalyticsRootModifier.currentNoticeVersion
+  ) -> Bool {
+    stored != version && stored != "declined:" + version
+  }
+
+  static func accepts(
+    _ stored: String?, live: Bool, version: String = AnalyticsRootModifier.currentNoticeVersion
+  ) -> Bool {
+    live && stored == version
+  }
+
+  private var stored: String? { defaults?.string(forKey: Self.versionKey) }
+  var accepted: Bool { Self.accepts(stored, live: true, version: version) }
+
+  func shouldPrompt(authenticated: Bool, demo: Bool) -> Bool {
+    shouldShowPrivacyNotice(
+      authenticated: authenticated, decision: stored, demo: demo, version: version)
   }
 
   func confirm() {
-    AnalyticsRootModifier.acceptCurrentNotice(defaults: defaults)
-    openGate()
+    defaults?.set(version, forKey: Self.versionKey)
+  }
+
+  func decline() {
+    defaults?.set("declined:" + version, forKey: Self.versionKey)
   }
 }

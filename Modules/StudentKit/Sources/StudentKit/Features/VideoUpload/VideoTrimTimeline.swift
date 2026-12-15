@@ -10,6 +10,7 @@
     let thumbnails: [CGImage?]
     let onMoveStart: (Double) -> Void
     let onMoveEnd: (Double) -> Void
+    let onFinish: (TrimMeasurement.Edge) -> Void
 
     var body: some View {
       VStack(spacing: MeetPRSpacing.space2) {
@@ -43,7 +44,7 @@
               edge: .leading,
               currentSeconds: selection.startSeconds,
               secondsPerPoint: selection.sourceDurationSeconds / trackWidth,
-              onChange: onMoveStart
+              onChange: onMoveStart, onFinish: { onFinish(.start) }
             )
             .position(x: startX, y: Self.stripHeight / 2)
 
@@ -51,7 +52,7 @@
               edge: .trailing,
               currentSeconds: selection.endSeconds,
               secondsPerPoint: selection.sourceDurationSeconds / trackWidth,
-              onChange: onMoveEnd
+              onChange: onMoveEnd, onFinish: { onFinish(.end) }
             )
             .position(x: endX, y: Self.stripHeight / 2)
           }
@@ -114,6 +115,7 @@
     let currentSeconds: Double
     let secondsPerPoint: Double
     let onChange: (Double) -> Void
+    let onFinish: () -> Void
 
     @State private var dragOriginSeconds: Double?
 
@@ -138,6 +140,7 @@
             if let origin = dragOriginSeconds {
               onChange(origin + Double(value.translation.width) * secondsPerPoint)
             }
+            onFinish()
             dragOriginSeconds = nil
           }
       )
@@ -152,8 +155,9 @@
         switch direction {
         case .increment: onChange(currentSeconds + step)
         case .decrement: onChange(currentSeconds - step)
-        @unknown default: break
+        @unknown default: return
         }
+        onFinish()
       }
     }
   }
