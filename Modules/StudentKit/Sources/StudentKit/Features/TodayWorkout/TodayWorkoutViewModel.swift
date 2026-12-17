@@ -96,6 +96,7 @@ public final class TodayWorkoutViewModel {
   var exerciseCatalog: [Exercise] = []
   private var hasLoadedExerciseCatalog = false
   var inlineCompletionFeedback = 0
+  private(set) var inlineWarningFeedback = 0
 
   private(set) var setSyncQueue: SetSyncQueue?
   private(set) var setSyncCompletion: SetSyncCompletionCoordinator?
@@ -1010,6 +1011,11 @@ public final class TodayWorkoutViewModel {
     let saved = await persist(rowIndex: index, completed: !row.failed, failed: failed)
     telemetry.finish(operation, affected: saved ? 1 : 0)
     guard saved else { return }
+    if failed {
+      inlineWarningFeedback += 1
+    } else if !row.failed {
+      inlineCompletionFeedback += 1
+    }
     telemetry.result(
       row, operation: operation, outcome: row.failed ? "cleared" : failed ? "failed" : "completed")
   }
@@ -2896,6 +2902,7 @@ extension TodayWorkoutViewModel {
     allDayCollapsed[day.id, default: []].insert(exerciseID)
     allDayExpansion[day.id] =
       allDaySheet.drop(while: { $0.id != exerciseID }).dropFirst().first?.id
+    inlineCompletionFeedback += 1
     return true
   }
 
