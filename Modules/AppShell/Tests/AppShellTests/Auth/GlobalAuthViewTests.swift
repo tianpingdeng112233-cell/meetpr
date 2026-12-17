@@ -53,6 +53,20 @@ private func expectAuthScrollTargets<Content: View>(
 
 @MainActor
 @available(iOS 17.0, macOS 14.0, *)
+@Test func chinaLoginAccountPlaceholderOnlySuggestsEmail() throws {
+  let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
+  let inspected = try GlobalLoginView(buildTrack: .china).environment(session).inspect()
+  let prompt = try inspected.find(viewWithAccessibilityIdentifier: "global.login.email")
+    .find(ViewType.TextField.self).prompt().string()
+  for (language, expected) in [("zh-Hans", "邮箱"), ("zh-Hant", "電子郵件"), ("en", "Email")] {
+    let placeholder = try LocalizationCatalogTestSupport.source(
+      prompt, key: "auth.accountPlaceholder", language: language)
+    #expect(placeholder == expected)
+  }
+}
+
+@MainActor
+@available(iOS 17.0, macOS 14.0, *)
 @Test func chinaLoginUsesAccountAndBottomRegistrationLink() throws {
   let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
   let inspected = try GlobalLoginView(buildTrack: .china).environment(session).inspect()
