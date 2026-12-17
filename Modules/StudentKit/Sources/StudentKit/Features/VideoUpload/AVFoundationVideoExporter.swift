@@ -72,7 +72,7 @@ public struct AVFoundationVideoExporter: VideoExporting {
       }
       var omittedAudio = false
       step = .audioTracks
-      let audioTrack = try await asset.loadTracks(withMediaType: .audio).first
+      let audioTrack = try await asset.firstEnabledAudioTrack()
       step = .strategy
       do {
         try await writeMovie(asset, video: videoTrack, audio: audioTrack, to: destinationURL)
