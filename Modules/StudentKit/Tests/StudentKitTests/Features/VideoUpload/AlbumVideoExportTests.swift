@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreMedia
+import CoreModels
 import Foundation
 import Testing
 
@@ -107,6 +108,54 @@ func albumHDRExportConvertsToSDR() async throws {
       source: source, mainTrack: main, videoTrackCount: videos.count)
 
     try await checkAudio(in: preview, hasMono: hasAudio)
+  }
+
+  @Test("A retained trim with an unreadable disabled track can reach its original set")
+  func retainedTrimIgnoresUnreadableDisabledAudio() async throws {
+    let fixture = try await VideoExportFixture.make(
+      .init(frameCount: 30, audioChannelCount: 2, audioSampleRate: 48_000, audioEncoding: .aac))
+    defer { fixture.remove() }
+    let movie = try await albumWithDisabledFirstAudio(fixture, enableMono: true)
+    var selection = VideoTrimSelection(sourceDurationSeconds: 1, maxDurationSeconds: 120)
+    selection.moveStart(to: 0.13)
+    selection.moveEnd(to: 0.83)
+    let trimmed = try await PassthroughVideoTrimExporter().export(
+      sourceURL: movie, selection: selection)
+    defer { try? FileManager.default.removeItem(at: trimmed) }
+
+    let harness = VideoUploadHarness(exporter: AVFoundationVideoExporter(), configuration: .default)
+    defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+    let record = VideoAttachment(
+      id: UUID(), setLogID: UUID(), studentID: UUID(), status: .failed,
+      contentType: "video/mp4", durationSeconds: 0.7, sizeBytes: 0, recordedAt: Date(),
+      uploadRetryCount: 1, firstUploadFailureAt: Date(), uploadGeneration: 2)
+    let source = await harness.manager.sourceFileURL(recordID: record.id, pathExtension: "mov")
+    // Only the disabled AAC track gets an unknown codec. The enabled mono track stays intact.
+    var data = try Data(contentsOf: trimmed)
+    let codec = try #require(data.range(of: Data("mp4a".utf8)))
+    data.replaceSubrange(codec, with: "xxxx".utf8)
+    try data.write(to: source)
+    let tracks = try await AVURLAsset(url: source).loadTracks(withMediaType: .audio)
+    try #require(tracks.count == 2)
+    try #require(try await !tracks[0].load(.isEnabled))
+    try #require(try await tracks[1].load(.isEnabled))
+    let disabled = try #require(try await tracks[0].load(.formatDescriptions).first)
+    let enabled = try #require(try await tracks[1].load(.formatDescriptions).first)
+    try #require(CMFormatDescriptionGetMediaSubType(disabled) == 0x7878_7878)  // xxxx
+    try #require(CMFormatDescriptionGetMediaSubType(enabled) == kAudioFormatMPEG4AAC)
+    try await harness.repository.save(record)
+
+    await harness.manager.retry(attachmentID: record.id)
+
+    let result = try await waitForStatus(
+      harness.repository, id: record.id, oneOf: [.uploaded, .failed])
+    try #require(result.status == .uploaded)
+    #expect(result.setLogID == record.setLogID)
+    let calls = await harness.service.calls
+    #expect(calls.filter { $0.hasPrefix("initiate:") }.count == 1)
+    #expect(calls.filter { $0.hasPrefix("complete:") }.count == 1)
+    let output = await harness.manager.fileURL(for: result)
+    try await checkAudio(in: AVURLAsset(url: output), hasMono: true)
   }
 
   private func checkAudio(in asset: AVAsset, hasMono: Bool) async throws {
