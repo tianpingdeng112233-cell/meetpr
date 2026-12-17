@@ -1157,19 +1157,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Phone number / Email"
+            "value": "Email"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "手机号 / 邮箱"
+            "value": "邮箱"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "手機號碼 / 電子郵件"
+            "value": "電子郵件"
           }
         }
       }
