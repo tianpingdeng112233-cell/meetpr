@@ -70,7 +70,8 @@ struct AllDaySetVideoButton: View {
         )
         .foregroundStyle(color)
         .font(.MeetPR.system(size: MeetPRFontMetrics.size16))
-        .frame(width: 40, height: MeetPRSpacing.minimumHitTarget)
+        .frame(width: MeetPRSpacing.point48, height: MeetPRSpacing.point48)
+        .contentShape(.rect)
       }
       .buttonStyle(.plain)
       .disabled(!editable && video == nil && status != .failed)
