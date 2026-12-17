@@ -21,7 +21,7 @@ enum AVAssetMainVideoTrack {
     guard videoTrackCount > 1 else { return source }
     let composition = AVMutableComposition()
     var tracks = [mainTrack]
-    if let audio = try await source.loadTracks(withMediaType: .audio).first {
+    if let audio = try await source.firstEnabledAudioTrack() {
       tracks.append(audio)
     }
     for track in tracks {
@@ -34,5 +34,15 @@ enum AVAssetMainVideoTrack {
       copy.preferredTransform = try await track.load(.preferredTransform)
     }
     return composition
+  }
+}
+
+extension AVAsset {
+  // An edited movie can keep disabled alternatives ahead of its audible track.
+  // Don't feed these to the reader or restore audio that was switched off.
+  func firstEnabledAudioTrack() async throws -> AVAssetTrack? {
+    let tracks = try await loadTracks(withMediaType: .audio)
+    for track in tracks where try await track.load(.isEnabled) { return track }
+    return nil
   }
 }
