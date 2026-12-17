@@ -32,20 +32,52 @@ struct AllDaySetRow: View {
   }
 
   var body: some View {
-    HStack(spacing: MeetPRSpacing.space2) {
-      Text(
-        draft.isWarmup
-          ? StudentStrings.localized(.warmupBadge)
-          : String(
-            viewModel?.allDayDisplayNumber(for: draft) ?? SetDisplayNumber.number(for: draft))
-      )
-      .font(.MeetPR.mono(size: MeetPRFontMetrics.size12))
-      .foregroundStyle(draft.isWarmup ? Color.MeetPR.goldText : Color.MeetPR.textSecondary)
-      .fontWeight(draft.isWarmup ? .bold : .regular)
-      .frame(width: 20)
-      .accessibilityIdentifier("todayWorkout.set.\(draft.id.uuidString).number")
+    let number = Text(
+      draft.isWarmup
+        ? StudentStrings.localized(.warmupBadge)
+        : String(viewModel?.allDayDisplayNumber(for: draft) ?? SetDisplayNumber.number(for: draft))
+    )
+    .font(.MeetPR.mono(size: MeetPRFontMetrics.size12, weight: removable ? .bold : .semibold))
+    .lineLimit(1)
+    .minimumScaleFactor(0.75)
+    .accessibilityIdentifier("todayWorkout.set.\(draft.id.uuidString).number")
+
+    HStack(spacing: MeetPRSpacing.zero) {
+      if draft.isWarmup || removable {
+        number.foregroundStyle(Color.MeetPR.goldText)
+          .frame(width: MeetPRSpacing.point48, height: MeetPRSpacing.point48)
+      } else {
+        Button {
+          Task { await viewModel?.cycleSetResult(id: draft.id) }
+        } label: {
+          ZStack {
+            if draft.needsTrainingResult && !draft.failed {
+              Circle().strokeBorder(Color.MeetPR.textMuted, lineWidth: 1.8)
+              number.foregroundStyle(Color.MeetPR.textSecondary)
+            } else {
+              Circle().fill(draft.failed ? Color.MeetPR.danger : Color.MeetPR.success)
+              Image(systemName: draft.failed ? "xmark" : "checkmark")
+                .font(.MeetPR.system(size: MeetPRFontMetrics.size15, weight: .bold))
+                .foregroundStyle(Color.MeetPR.inkOnCTAFill)
+            }
+          }
+          .frame(width: MeetPRSpacing.point28, height: MeetPRSpacing.point28)
+          .frame(width: MeetPRSpacing.point48, height: MeetPRSpacing.point48)
+          .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(!editable)
+        .accessibilityLabel(
+          StudentStrings.localized(
+            draft.failed ? .loadTypeUndo : draft.completed ? .setEntrySheet009 : .setEntrySheet012)
+        )
+        .accessibilityIdentifier("allDay.result.\(draft.id)")
+      }
       if editing {
         AllDayInlineEditor(draft: draft, viewModel: viewModel, keypad: keypad)
+        if case .percentage(let value) = draft.prescribed.intensity {
+          AllDayPercentage(value: value)
+        }
       } else {
         AllDaySetValues(
           draft: draft, shortReps: shortReps,
@@ -55,41 +87,11 @@ struct AllDaySetRow: View {
         )
       }
       if draft.isWarmup {
-        Color.clear.frame(width: 40, height: 40)
+        Color.clear.frame(width: MeetPRSpacing.point48, height: MeetPRSpacing.point48)
       } else {
         camera
       }
-      if !draft.isWarmup, !draft.isExtra, !draft.isStudentAdded {
-        Button {
-          Task { await viewModel?.cycleSetResult(id: draft.id) }
-        } label: {
-          Image(
-            systemName: draft.failed
-              ? "xmark.circle" : draft.needsTrainingResult ? "circle" : "checkmark.circle.fill"
-          )
-          .foregroundStyle(
-            draft.failed
-              ? Color.MeetPR.danger
-              : draft.needsTrainingResult ? Color.MeetPR.textMuted : Color.MeetPR.success
-          )
-          .frame(
-            minWidth: MeetPRSpacing.minimumHitTarget, minHeight: MeetPRSpacing.minimumHitTarget)
-        }
-        .disabled(!editable)
-        .accessibilityLabel(
-          StudentStrings.localized(
-            draft.failed ? .loadTypeUndo : draft.completed ? .setEntrySheet009 : .setEntrySheet012)
-        )
-        .accessibilityIdentifier("allDay.result.\(draft.id)")
-      }
-      if case .percentage(let value) = draft.prescribed.intensity {
-        Text(StudentFormatting.decimal(value) + "%")
-          .font(.MeetPR.body(size: MeetPRFontMetrics.size11))
-          .foregroundStyle(Color.MeetPR.textSecondary)
-          .fixedSize()
-      }
     }
-    .padding(.horizontal, MeetPRSpacing.space2)
     .padding(.vertical, editing ? MeetPRSpacing.space2 : 0)
     .background(
       editing
@@ -169,7 +171,7 @@ private struct AllDaySetValues: View {
   let onEdit: (MeetPRNumberPad.Field) -> Void
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.space1) {
+    HStack(spacing: MeetPRSpacing.zero) {
       Button {
         onEdit(.weight)
       } label: {
@@ -179,33 +181,25 @@ private struct AllDaySetValues: View {
               weightChanged || (draft.isHistoryWeightPrefill == true && !draft.hasSavedRecord)
                 ? Color.MeetPR.goldText : Color.MeetPR.textPrimary)
           if draft.actualWeight != nil {
-            Text(UnitDisplay.weightUnitSuffix(unit)).font(
-              .MeetPR.body(size: MeetPRFontMetrics.size12)
-            )
-            .foregroundStyle(Color.MeetPR.textSecondary)
+            Text(UnitDisplay.weightUnitSuffix(unit))
+              .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
+              .foregroundStyle(Color.MeetPR.textSecondary)
           }
           if weightChanged, let original = draft.allDayComparisonWeight {
-            Text(
-              StudentStrings.replacing(
-                .allDayOriginal, values: [UnitDisplay.weightText(kg: original, unit: unit)])
-            )
-            .font(.MeetPR.body(size: MeetPRFontMetrics.size10))
-            .foregroundStyle(Color.MeetPR.textSecondary)
+            AllDayOriginalValue(value: UnitDisplay.weightText(kg: original, unit: unit))
           }
-
         }
-        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: MeetPRSpacing.point48)
         .contentShape(.rect)
       }
-      .buttonStyle(.plain)
-      .disabled(!editable)
       .accessibilityIdentifier("allDay.row.\(draft.id)")
       Button {
         onEdit(.reps)
       } label: {
         HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.space1) {
           Text("×").foregroundStyle(Color.MeetPR.textSecondary)
-          VStack(alignment: .leading, spacing: 2) {
+          VStack(alignment: .leading, spacing: MeetPRSpacing.point2) {
             Text(repsText)
               .foregroundStyle(
                 shortReps
@@ -216,33 +210,35 @@ private struct AllDaySetValues: View {
             }
           }
         }
-        .frame(minWidth: 44, minHeight: 38, alignment: .leading)
+        .frame(width: MeetPRSpacing.point52, height: MeetPRSpacing.point48, alignment: .leading)
         .contentShape(.rect)
       }
-      .buttonStyle(.plain)
-      .disabled(!editable)
       .accessibilityIdentifier("allDay.reps.\(draft.id)")
       Button {
         onEdit(effortField)
       } label: {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: MeetPRSpacing.point2) {
           Text(effortText)
             .font(.MeetPR.body(size: MeetPRFontMetrics.size13))
             .foregroundStyle(
               effortChanged ? Color.MeetPR.goldText : Color.MeetPR.textSecondary)
           if effortChanged, let originalEffort {
             AllDayOriginalValue(value: originalEffort)
+          } else if case .percentage(let value) = draft.prescribed.intensity {
+            AllDayPercentage(value: value)
           }
         }
-        .frame(minHeight: 38)
+        .frame(width: MeetPRSpacing.point64, height: MeetPRSpacing.point48, alignment: .leading)
         .contentShape(.rect)
       }
-      .buttonStyle(.plain)
-      .disabled(!editable)
       .accessibilityIdentifier("allDay.effort.\(draft.id)")
     }
     .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .semibold))
     .monospacedDigit()
+    .buttonStyle(.plain)
+    .disabled(!editable)
+    .lineLimit(1)
+    .minimumScaleFactor(0.7)
   }
 
   private var effortField: MeetPRNumberPad.Field {
@@ -382,6 +378,15 @@ private struct AllDayInlineEditor: View {
     viewModel.rememberAllDayEffort(field == .rir ? .rir : .rpe, for: draft)
   }
 
+}
+
+private struct AllDayPercentage: View {
+  let value: Decimal
+  var body: some View {
+    Text(StudentFormatting.decimal(value) + "%")
+      .font(.MeetPR.body(size: MeetPRFontMetrics.size11))
+      .foregroundStyle(Color.MeetPR.textSecondary)
+  }
 }
 
 private struct AllDayOriginalValue: View {

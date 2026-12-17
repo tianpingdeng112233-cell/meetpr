@@ -81,7 +81,9 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
     trainingScrollView
       .modifier(WorkoutKeypadScrollAvoidance())
       .sensoryFeedback(
-        .impact(weight: .light), trigger: accessoryViewModel?.inlineCompletionFeedback ?? 0)
+        .impact(weight: .light), trigger: accessoryViewModel?.inlineCompletionFeedback ?? 0
+      )
+      .sensoryFeedback(.warning, trigger: accessoryViewModel?.inlineWarningFeedback ?? 0)
   }
 
   private var trainingScrollView: some View {
