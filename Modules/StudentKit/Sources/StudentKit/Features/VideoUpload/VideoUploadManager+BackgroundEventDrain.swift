@@ -37,7 +37,7 @@ extension VideoUploadManager {
 
   private func drainRestoredBackgroundRecordsSingleFlight(identifier: String) async {
     guard drainingBackgroundSessionIdentifiers.insert(identifier).inserted else { return }
-    defer { drainingBackgroundSessionIdentifiers.remove(identifier) }
+    var pendingExports: Set<UUID> = []
 
     repeat {
       let records = restoredBackgroundRecords.removeValue(forKey: identifier) ?? [:]
@@ -45,7 +45,8 @@ extension VideoUploadManager {
       drainingBackgroundRecordIDs.formUnion(recordIDs)
       await processRestoredBackgroundRecords(records)
       await sweepDormantBackgroundRecords(
-        excluding: drainingBackgroundRecordIDs.union(manualHarvestingRecordIDs)
+        excluding: drainingBackgroundRecordIDs.union(manualHarvestingRecordIDs),
+        pendingExports: &pendingExports
       )
       drainingBackgroundRecordIDs.subtract(recordIDs)
     } while !(restoredBackgroundRecords[identifier]?.isEmpty ?? true)
@@ -58,6 +59,8 @@ extension VideoUploadManager {
     BackgroundUploadCompletionRegistry.shared.discardDeliveredSessionIfNoHandler(
       identifier: identifier
     )
+    drainingBackgroundSessionIdentifiers.remove(identifier)
+    await resumePendingExports(pendingExports)
   }
 
   private func processRestoredBackgroundRecords(
@@ -100,7 +103,9 @@ extension VideoUploadManager {
     }
   }
 
-  private func sweepDormantBackgroundRecords(excluding excludedRecordIDs: Set<UUID>) async {
+  private func sweepDormantBackgroundRecords(
+    excluding excludedRecordIDs: Set<UUID>, pendingExports: inout Set<UUID>
+  ) async {
     for studentID in recoveringStudentIDs {
       let dormantRecords = (try? await repository.fetchAll(studentID: studentID)) ?? []
       // Records with a live pipeline task are not dormant: waking them here
@@ -114,8 +119,17 @@ extension VideoUploadManager {
         && scheduledRetries[record.id] == nil
         && !removingRecordIDs.contains(record.id)
         && !manualHarvestingRecordIDs.contains(record.id)
+        && !retainingSourceRecordIDs.contains(record.id)
       {
-        await continueDuringBackgroundWake(record)
+        // An intact source awaiting export has no MP4 to resume. Finish the
+        // OS callback before handing a cold record back to foreground recovery.
+        if record.status == .pending, record.sizeBytes == 0, record.remoteAttachmentID == nil,
+          retainedSourceURL(recordID: record.id) != nil
+        {
+          pendingExports.insert(record.id)
+        } else {
+          await continueDuringBackgroundWake(record)
+        }
       }
     }
   }

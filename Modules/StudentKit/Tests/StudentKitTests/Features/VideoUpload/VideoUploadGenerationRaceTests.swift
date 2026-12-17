@@ -15,7 +15,7 @@ import Testing
   try writeGenerationRaceFixture(record: record, harness: harness)
   try await harness.repository.save(record)
   await harness.service.suspendNextSchedulePart()
-  let completionCounter = GenerationRaceCounter()
+  let completionCounter = RecoveryLockedCounter()
   BackgroundUploadCompletionRegistry.shared.store(
     identifier: harness.service.backgroundSessionIdentifier
   ) {
@@ -52,7 +52,7 @@ import Testing
   try writeGenerationRaceFixture(record: record, harness: harness)
   try await harness.repository.save(record)
   await harness.service.suspendNextSchedulePart()
-  let completionCounter = GenerationRaceCounter()
+  let completionCounter = RecoveryLockedCounter()
   BackgroundUploadCompletionRegistry.shared.store(
     identifier: harness.service.backgroundSessionIdentifier
   ) {
@@ -111,7 +111,7 @@ import Testing
 
 @Test func foregroundWriterDoesNotRecreatePartsAfterRemovalDuringUploadingSave() async throws {
   let service = MockVideoUploadService()
-  let repository = GatedUploadingVideoAttachmentRepository()
+  let repository = GatedVideoAttachmentRepository()
   let filesDirectory = FileManager.default.temporaryDirectory.appending(
     path: "foreground-generation-race-\(UUID().uuidString)",
     directoryHint: .isDirectory
@@ -124,14 +124,14 @@ import Testing
     filesDirectory: filesDirectory
   )
   let sourceURL = try makeTemporaryVideoSource()
-  await repository.suspendNextUploadingSave()
+  await repository.suspendNextSave(of: .uploading)
 
   let record = try await manager.enqueue(
     sourceURL: sourceURL,
     setLogID: UUID(),
     studentID: UUID()
   )
-  try await waitUntil { await repository.uploadingSaveStarted }
+  try await waitUntil { await repository.saveStarted }
 
   let chunkDirectory = filesDirectory.appending(
     path: "\(record.id.uuidString).parts",
@@ -140,12 +140,97 @@ import Testing
   await manager.remove(attachmentID: record.id)
   #expect(!FileManager.default.fileExists(atPath: chunkDirectory.path))
 
-  await repository.releaseUploadingSave()
+  await repository.releaseSave()
   try await waitUntil { await manager.activeUploads[record.id] == nil }
 
   #expect(!FileManager.default.fileExists(atPath: chunkDirectory.path))
   #expect(await repository.fetch(id: record.id) == nil)
   #expect(await service.calls.isEmpty)
+}
+
+enum UploadHandoffEvent: CaseIterable {
+  case sessionEnd, networkWake, activation
+
+  func deliver(to manager: VideoUploadManager, service: MockVideoUploadService, studentID: UUID)
+    async throws
+  {
+    switch self {
+    case .sessionEnd: try await finishSession(service)
+    case .networkWake:
+      let token = BackgroundUploadCompletionRegistry.shared.beginEvent(
+        identifier: service.backgroundSessionIdentifier)
+      await manager.receiveBackgroundEvent(.recoveryWake(studentID: studentID, token: token))
+    case .activation: await manager.resumeInForeground(studentID: studentID)
+    }
+  }
+}
+
+@Test(arguments: [false, true], UploadHandoffEvent.allCases)
+func backgroundDrainLeavesRetainedSourceForExport(manualRetry: Bool, event: UploadHandoffEvent)
+  async throws
+{
+  let repository = GatedVideoAttachmentRepository()
+  let service = MockVideoUploadService()
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let manager = VideoUploadManager(
+    service: service, exporter: MockVideoExporter(), repository: repository,
+    configuration: VideoUploadHarness.testConfiguration(), filesDirectory: directory)
+  let studentID = UUID()
+  let setLogID = UUID()
+  await manager.recoverInterruptedUploads(studentID: studentID)
+  let source = try makeTemporaryVideoSource()
+  defer { try? FileManager.default.removeItem(at: source) }
+  var record = try await manager.retainForSet(
+    sourceURL: source, draftID: UUID(), studentID: studentID, trainingDate: Date())
+  let id = record.id
+  if manualRetry {
+    record.pendingDraftID = nil
+    record.setLogID = setLogID
+    record.status = .failed
+    record.uploadGeneration = 3
+    await repository.save(record)
+  }
+
+  // Both paths publish a bound, pending record before the export task takes ownership.
+  await repository.suspendNextSave(of: .pending)
+  let handoff = Task {
+    if manualRetry {
+      await manager.retry(attachmentID: id)
+    } else {
+      _ = try await manager.bindPending(recordID: id, setLogID: setLogID)
+    }
+  }
+  try await waitUntil { await repository.saveStarted }
+  do {
+    try await event.deliver(to: manager, service: service, studentID: studentID)
+    #expect(await manager.activeUploads[id] == nil)
+    #expect(await service.calls.isEmpty)
+    let retained = try #require(await manager.retainedSourceURL(recordID: id))
+    #expect(try Data(contentsOf: retained) == Data(contentsOf: source))
+  } catch {
+    await repository.releaseSave()
+    throw error
+  }
+  let interim = await repository.fetch(id: id)
+  await repository.releaseSave()
+  #expect(interim?.status == .pending)
+  #expect(interim?.setLogID == setLogID)
+  try await handoff.value
+
+  let result = try await waitForStatus(repository, id: id, oneOf: [.uploaded, .failed])
+  #expect(result.status == .uploaded)
+  #expect(result.setLogID == setLogID)
+  #expect(await service.calls.filter { $0.hasPrefix("initiate:") }.count == 1)
+}
+
+private func finishSession(_ service: MockVideoUploadService) async throws {
+  let finished = RecoveryLockedCounter()
+  BackgroundUploadCompletionRegistry.shared.store(identifier: service.backgroundSessionIdentifier) {
+    finished.increment()
+  }
+  await service.finishBackgroundEvents()
+  try await waitUntil { finished.value == 1 }
 }
 
 private func makeGenerationRaceRecord(harness: VideoUploadHarness) throws -> VideoAttachment {
@@ -180,7 +265,7 @@ private func assertStaleBackgroundEventIsAcknowledged(
   let staleIdentifier = try #require(await harness.service.scheduledPartIdentifiers.first)
   let currentGeneration = try #require(await harness.manager.uploadGenerations[recordID])
   #expect(staleIdentifier.generation != currentGeneration)
-  let counter = GenerationRaceCounter()
+  let counter = RecoveryLockedCounter()
   BackgroundUploadCompletionRegistry.shared.store(
     identifier: harness.service.backgroundSessionIdentifier
   ) {
@@ -219,41 +304,28 @@ private func generationRaceChunkDirectory(
   )
 }
 
-private final class GenerationRaceCounter: @unchecked Sendable {
-  private let lock = NSLock()
-  private var storage = 0
-
-  var value: Int {
-    lock.withLock { storage }
-  }
-
-  func increment() {
-    lock.withLock { storage += 1 }
-  }
-}
-
-private actor GatedUploadingVideoAttachmentRepository: VideoAttachmentRepository {
+private actor GatedVideoAttachmentRepository: VideoAttachmentRepository {
   private var storage: [UUID: VideoAttachment] = [:]
-  private var shouldSuspendUploadingSave = false
-  private var uploadingSaveContinuation: CheckedContinuation<Void, Never>?
-  private(set) var uploadingSaveStarted = false
+  private var suspendedStatus: VideoAttachment.Status?
+  private var saveContinuation: CheckedContinuation<Void, Never>?
+  private(set) var saveStarted = false
 
-  func suspendNextUploadingSave() {
-    shouldSuspendUploadingSave = true
+  func suspendNextSave(of status: VideoAttachment.Status) {
+    suspendedStatus = status
   }
 
-  func releaseUploadingSave() {
-    uploadingSaveContinuation?.resume()
-    uploadingSaveContinuation = nil
+  func releaseSave() {
+    saveContinuation?.resume()
+    saveContinuation = nil
   }
 
   func save(_ attachment: VideoAttachment) async {
     storage[attachment.id] = attachment
-    if shouldSuspendUploadingSave, attachment.status == .uploading {
-      shouldSuspendUploadingSave = false
-      uploadingSaveStarted = true
+    if attachment.status == suspendedStatus {
+      suspendedStatus = nil
+      saveStarted = true
       await withCheckedContinuation { continuation in
-        uploadingSaveContinuation = continuation
+        saveContinuation = continuation
       }
     }
   }

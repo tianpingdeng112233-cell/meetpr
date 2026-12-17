@@ -98,6 +98,8 @@ extension VideoUploadManager {
         }
         continue
       }
+      // The foreground owner may still be returning from its pending save.
+      if retainingSourceRecordIDs.contains(record.id) || record.awaitsStudentLogin { continue }
       if await holdsUploadBackoff(record) { continue }
       scheduledRetries.removeValue(forKey: record.id)?.cancel()
       scheduledRetryGenerations[record.id] = nil
