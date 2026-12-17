@@ -50,6 +50,83 @@ import Testing
   try await expectNoLeakedWakeSideEffects(recordID: record.id, harness: harness)
 }
 
+enum UploadWakeOrder: CaseIterable {
+  case noActivation, beforeActivation, activationDuringDrain, duringRecovery
+}
+
+@Test(arguments: [true, false], UploadWakeOrder.allCases)
+func backgroundDrainFindsDormantExport(sourceExists: Bool, order: UploadWakeOrder) async throws {
+  let harness = VideoUploadHarness()
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  let record = VideoAttachment(
+    id: UUID(), setLogID: UUID(), studentID: UUID(), status: .pending,
+    contentType: "video/mp4", durationSeconds: 5, sizeBytes: 0, recordedAt: Date())
+  try await harness.repository.save(record)
+  if sourceExists {
+    let target = await harness.manager.sourceFileURL(recordID: record.id, pathExtension: "mov")
+    try FileManager.default.copyItem(at: harness.sourceURL, to: target)
+  }
+
+  var recovery: Task<Void, Never>?
+  if order == .duringRecovery {
+    await harness.service.suspendBackgroundWakeCheck(call: 2)
+    recovery = Task { await harness.manager.recoverInterruptedUploads(studentID: record.studentID) }
+    try await waitUntil { await harness.service.suspendedBackgroundWakeCheckCount == 1 }
+  }
+  let finished = RecoveryLockedCounter()
+  BackgroundUploadCompletionRegistry.shared.store(
+    identifier: harness.service.backgroundSessionIdentifier
+  ) {
+    finished.increment()
+  }
+  if let recovery {
+    await harness.service.releaseBackgroundWakeChecks()
+    await recovery.value
+  } else {
+    await harness.manager.recoverInterruptedUploads(studentID: record.studentID)
+  }
+  if order == .beforeActivation {
+    await harness.manager.resumeInForeground(studentID: record.studentID)
+  } else if order == .activationDuringDrain {
+    await harness.manager.installCompletionRecovery { manager in
+      await manager.resumeInForeground(studentID: record.studentID)
+    }
+  }
+  await harness.service.finishBackgroundEvents()
+  try await waitUntil { finished.value == 1 }
+  let result = try await waitForStatus(
+    harness.repository, id: record.id, oneOf: [.uploaded, .failed])
+  #expect(result.status == (sourceExists ? .uploaded : .failed))
+  #expect(
+    await harness.service.calls.filter { $0.hasPrefix("initiate:") }.count == (sourceExists ? 1 : 0)
+  )
+}
+
+@Test func deferredExportCannotRestartAfterForegroundUploadFinishes() async throws {
+  let harness = VideoUploadHarness()
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  let record = VideoAttachment(
+    id: UUID(), setLogID: UUID(), studentID: UUID(), status: .pending,
+    contentType: "video/mp4", durationSeconds: 5, sizeBytes: 0, recordedAt: Date())
+  try await harness.repository.save(record)
+  let target = await harness.manager.sourceFileURL(recordID: record.id, pathExtension: "mov")
+  try FileManager.default.copyItem(at: harness.sourceURL, to: target)
+  await harness.service.suspendBackgroundWakeCheck(call: 1)
+  let stale = Task { await harness.manager.resumePendingExports([record.id]) }
+  try await waitUntil { await harness.service.suspendedBackgroundWakeCheckCount == 1 }
+  await harness.manager.resumeInForeground(studentID: record.studentID)
+  await harness.manager.activeUploads[record.id]?.value
+  let completed = try await harness.repository.fetch(id: record.id)
+  #expect(completed?.status == .uploaded)
+  #expect(completed?.uploadGeneration == nil)
+  await harness.service.releaseBackgroundWakeChecks()
+  await stale.value
+  await harness.manager.activeUploads[record.id]?.value
+  #expect(await harness.service.cancelPartsCount == 1)
+  #expect(await harness.service.calls.filter { $0.hasPrefix("complete:") }.count == 1)
+  #expect(try await harness.repository.fetch(id: record.id) == completed)
+}
+
 @Test func osWakeRegistrationDuringRecoveryWinsBeforeManualHarvest() async throws {
   let harness = VideoUploadHarness()
   let record = try await prepareRemovalWakeRace(harness: harness)
