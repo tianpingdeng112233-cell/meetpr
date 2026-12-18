@@ -66,6 +66,173 @@ private final class RestTimerActivityControllerSpy: RestTimerActivityControlling
 }
 
 @MainActor
+@Test func checkedSetStartsRestForItsExerciseAndSignalsOneImpact() async throws {
+  let model = try await makeViewModel()
+  let row = try #require(model.currentDrafts?.first(where: { $0.isMainLift }))
+  model.restRing.settings.mainSeconds = 225
+  #expect(model.restRing.model.phase == .idle)
+
+  await model.cycleSetResult(id: row.id)
+
+  #expect(model.restRing.model.phase == .running)
+  #expect(model.restRing.model.totalSeconds == 225)
+  #expect(model.restRing.model.exercise == row.displayExerciseName)
+  #expect(model.inlineCompletionFeedback == 1)
+}
+
+@MainActor
+@Test func checkedSetRestartsWithItsOwnDuration() async throws {
+  let activity = RestTimerActivityControllerSpy()
+  let model = try await makeViewModel(
+    plan: planReplacingFirstSet(restSeconds: 75), restTimerActivityController: activity)
+  let rows = try #require(model.currentDrafts)
+  let coached = try #require(rows.first { $0.prescribed.restSeconds == 75 })
+  let variation = try #require(rows.first { !$0.isMainLift && !$0.isAccessory })
+  let accessory = try #require(rows.first { $0.isAccessory })
+  await model.cycleSetResult(id: coached.id)
+  #expect(model.restTimer?.totalSeconds == 75)
+
+  model.restRing.settings.mainSeconds = 240
+  await model.cycleSetResult(id: variation.id)
+  #expect(model.restTimer?.totalSeconds == 240)
+  model.restRing.settings.accessorySeconds = 90
+  await model.cycleSetResult(id: accessory.id)
+  #expect(model.restRing.model.exercise == accessory.displayExerciseName)
+  #expect(model.inlineCompletionFeedback == 3)
+  #expect(
+    activity.events == [
+      .start(endsAt: frozenNow.addingTimeInterval(75), totalSeconds: 75), .end,
+      .start(endsAt: frozenNow.addingTimeInterval(240), totalSeconds: 240), .end,
+      .start(endsAt: frozenNow.addingTimeInterval(90), totalSeconds: 90),
+    ])
+}
+
+@MainActor
+@Test func checkedSetClearOnlyStopsTheTriggeringSet() async throws {
+  let activity = RestTimerActivityControllerSpy()
+  let model = try await makeViewModel(restTimerActivityController: activity)
+  let rows = try #require(model.currentDrafts)
+  let first = try #require(rows.first)
+  let second = try #require(rows.dropFirst().first)
+  await model.cycleSetResult(id: first.id)
+  await model.cycleSetResult(id: second.id)
+  let running = model.restRing.model
+  let events = activity.events
+
+  await model.cycleSetResult(id: first.id)
+  await model.cycleSetResult(id: first.id)
+  await model.cycleSetResult(id: second.id)
+  #expect(model.restRing.model == running)
+  #expect(activity.events == events)
+  await model.cycleSetResult(id: second.id)
+  #expect(model.restRing.model.phase == .idle)
+  #expect(activity.events == events + [.end])
+  #expect(model.inlineCompletionFeedback == 2)
+  #expect(model.inlineWarningFeedback == 2)
+
+  await model.cycleSetResult(id: first.id)
+  model.skipRestTimer()
+  model.restRing.tap(seconds: 120, exercise: "Bench")
+  let manual = model.restRing.model
+  await model.cycleSetResult(id: first.id)
+  await model.cycleSetResult(id: first.id)
+  #expect(model.restRing.model == manual)
+  #expect(
+    activity.events.last == .start(endsAt: frozenNow.addingTimeInterval(120), totalSeconds: 120))
+}
+
+@MainActor
+@Test func checkedSetFinishingTheDayEndsRestWithoutRestarting() async throws {
+  let activity = RestTimerActivityControllerSpy()
+  let model = try await makeViewModel(restTimerActivityController: activity)
+  let groups = model.allDaySheet
+  let last = try #require(groups.last)
+  for group in groups.dropLast() {
+    #expect(await model.toggleAllDayExercise(group.id))
+  }
+  #expect(activity.events.isEmpty)
+  let finalRow = try #require(last.rows.last)
+  for row in last.rows.dropLast() {
+    await model.cycleSetResult(id: row.id)
+  }
+  #expect(model.restRing.model.phase == .running)
+  let before = activity.events
+  await model.cycleSetResult(id: finalRow.id)
+  #expect(model.completionPhase == .celebration)
+  #expect(model.restRing.model.phase == .idle)
+  #expect(activity.events == before + [.end])
+}
+
+@MainActor
+@Test func checkedSetExcludesWarmupsAndExtraSets() async throws {
+  let model = try await makeViewModel()
+  let exercise = try #require(model.allDaySheet.first)
+  let warmup = try #require(model.addWarmupSet(exerciseID: exercise.id))
+  model.addExtraSet(exerciseID: exercise.id, copyLastVisible: true)
+  let extra = try #require(model.currentDrafts?.first { $0.isExtra && !$0.isWarmup })
+  await model.cycleSetResult(id: warmup)
+  await model.cycleSetResult(id: extra.id)
+  #expect(model.restRing.model.phase == .idle)
+  #expect(model.inlineCompletionFeedback == 0)
+}
+
+@MainActor
+@Test(arguments: [0.0, -86_400.0])
+func checkedSetOnCompletedDayNeverStartsRest(offset: TimeInterval) async throws {
+  let base = StudentDemoSeed.makePlanView(today: frozenNow)
+  let day = try #require(
+    base.days.first { Calendar.current.isDate($0.date, inSameDayAs: frozenNow) })
+  let completed = day.replacingCompletion(
+    completedAt: frozenNow.addingTimeInterval(offset), source: "manual")
+  let plan = StudentPlanView(
+    cycleID: base.cycleID, weekIndex: base.weekIndex, startDate: base.startDate, days: [completed])
+  let model = try await makeViewModel(plan: plan)
+  let row = try #require(model.currentDrafts?.first)
+  #expect(model.canWrite(completed) == (offset == 0))
+  await model.cycleSetResult(id: row.id)
+  #expect(model.restRing.model.phase == .idle)
+}
+
+@MainActor
+@Test func checkedSetStartsOfflineOnlyAfterLocalSave() async throws {
+  let student = StudentDemoSeed.studentID
+  let queue = try SetSyncQueue(studentID: student, storage: MemorySetSyncStorage()) { _ in
+    throw URLError(.notConnectedToInternet)
+  }
+  let model = try await makeViewModel()
+  model.connectSetSync(queue)
+  let row = try #require(model.currentDrafts?.first)
+  await model.cycleSetResult(id: row.id)
+  await queue.drain()
+  #expect(queue.isOffline)
+  #expect(queue.pendingCount == 1)
+  #expect(model.restRing.model.phase == .running)
+  #expect(model.inlineCompletionFeedback == 1)
+}
+
+@MainActor
+@Test func checkedSetIgnoresFailedLocalWrites() async throws {
+  let queue = try SetSyncQueue(studentID: StudentDemoSeed.studentID, storage: FailedSetStorage()) {
+    .planned($0.plannedLog)
+  }
+  let model = try await makeViewModel()
+  model.connectSetSync(queue)
+  let row = try #require(model.currentDrafts?.first)
+  await model.cycleSetResult(id: row.id)
+  #expect(model.actionErrorMessage != nil)
+  #expect(queue.pendingCount == 0)
+  #expect(model.restRing.model.phase == .idle)
+  #expect(model.inlineCompletionFeedback == 0)
+}
+
+@MainActor private struct FailedSetStorage: SetSyncStorage {
+  func read(account: UUID, name: String) -> Data? { nil }
+  func write(_ data: Data, account: UUID, name: String) throws {
+    throw CocoaError(.fileWriteOutOfSpace)
+  }
+}
+
+@MainActor
 @Test func allDayCompletionNeverStartsRestOrLiveActivity() async throws {
   let activity = RestTimerActivityControllerSpy()
   let model = try await makeViewModel(restTimerActivityController: activity)
