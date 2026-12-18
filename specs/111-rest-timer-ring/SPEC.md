@@ -2,6 +2,7 @@
 
 - **状态**：Ready（2026-11-17 /grill 三轮共识；屏幕稿 2026-11-17 David 逐张改定 https://claude.ai/artifact/PsiBtNYQy8Qu4UX5GDGF3z ；可交互稿 https://claude.ai/artifact/3eQK3vRhydL3ZXP82X4Yt9 ，同日 David 指示「推进开发」）。
 - **级别 / 节奏**：T2（新的用户可见行为，两端客户端）；P1。iOS（`release/1.0`）与安卓 RN（`main`）同批派卡、同批验收。零后端。
+- **2026-12-18 补记**：下文「已拍板」第 1 条「触发：手动」已改为打勾自动开始 + 手动并存，Out of Scope 里与「逐组打勾」相关的一条作废，见 [spec 107 的 2026-12-18 修订](../107-all-day-sheet/SPEC.md)。其余规则不变。
 - **前置**：spec 107 表格模式已把组间休息整体下线（代码保留），并写明「新触发方式另立 spec」——本 spec 即是。
 
 ## 问题
