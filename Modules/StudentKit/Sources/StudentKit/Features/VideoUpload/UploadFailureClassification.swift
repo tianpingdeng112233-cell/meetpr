@@ -19,6 +19,7 @@ enum UploadFailureClassification {
     if isDiskFull(error) { return .actionable }
     if VideoExportInterruption.matches(error) { return .interrupted }
     if let part = error as? VideoPartUploadFailure, case .httpStatus(let status) = part {
+      if stage == .part && status == 400 { return .invalidSession }
       if status == 403 || status == 404 { return .invalidSession }
       return http(status)
     }
