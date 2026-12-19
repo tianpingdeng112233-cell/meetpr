@@ -1,12 +1,13 @@
 import Foundation
 
-/// The manual rest timer's clock and policy, independent of SwiftUI and system effects.
+/// The rest timer's clock and policy, independent of SwiftUI and system effects.
 struct RestRingModel: Equatable, Sendable {
   enum Phase: Sendable { case idle, running, done }
   private(set) var phase: Phase = .idle
   private(set) var endsAt: Date?
   private(set) var totalSeconds = 0
   private(set) var exercise = ""
+  private(set) var triggeringSetID: UUID?
   private var lastRemaining: Int?
 
   struct Alert: Equatable, Sendable {
@@ -15,10 +16,11 @@ struct RestRingModel: Equatable, Sendable {
     static let silent = Self(vibrate: false, sound: false)
   }
 
-  mutating func start(seconds: Int, exercise: String, at now: Date) {
+  mutating func start(seconds: Int, exercise: String, at now: Date, triggeringSetID: UUID? = nil) {
     totalSeconds = min(900, max(0, seconds))
     endsAt = now.addingTimeInterval(TimeInterval(totalSeconds))
     self.exercise = exercise
+    self.triggeringSetID = triggeringSetID
     phase = .running
     lastRemaining = nil
   }
@@ -37,6 +39,7 @@ struct RestRingModel: Equatable, Sendable {
   mutating func end() {
     phase = .idle
     endsAt = nil
+    triggeringSetID = nil
   }
 
   mutating func completeToday() { end() }
