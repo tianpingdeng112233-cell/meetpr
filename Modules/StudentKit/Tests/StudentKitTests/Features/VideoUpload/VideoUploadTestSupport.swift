@@ -38,6 +38,7 @@ actor MockVideoUploadService: VideoUploadService {
   private var partFailuresRemaining: [Int: Int] = [:]
   private var signatureFailuresRemaining: [Int: Int] = [:]
   private var deterministicFailuresRemaining: [Int: Int] = [:]
+  private var queuedPartErrors: [any Error] = []
   private var initiateError: Error?
   private var completeError: Error?
   private var queuedCompleteErrors: [any Error] = []
@@ -47,6 +48,7 @@ actor MockVideoUploadService: VideoUploadService {
   private var pendingParts: Set<Int> = []
   private var hasLegacyPendingParts = false
   private var abortFailuresRemaining = 0
+  private var successfulAbortsBeforeFailure = 0
   private var schedulePartSuspensionsRemaining = 0
   private var schedulePartWaiters: [CheckedContinuation<Void, Never>] = []
   private var cancelLegacyPartsSuspensionsRemaining = 0
@@ -108,10 +110,6 @@ actor MockVideoUploadService: VideoUploadService {
 
   func setHasLegacyPendingParts(_ hasLegacyParts: Bool) {
     hasLegacyPendingParts = hasLegacyParts
-  }
-
-  func setAbortFailures(_ count: Int) {
-    abortFailuresRemaining = count
   }
 
   func suspendNextSchedulePart() {
@@ -228,6 +226,7 @@ actor MockVideoUploadService: VideoUploadService {
     calls.append("part:\(partNumber)")
     partAttempts[partNumber, default: 0] += 1
     try onPartAttempt?(partNumber)
+    if !queuedPartErrors.isEmpty { throw queuedPartErrors.removeFirst() }
     if hangOnParts {
       try await Task.sleep(for: .seconds(60))
     }
@@ -240,7 +239,7 @@ actor MockVideoUploadService: VideoUploadService {
     }
     if let remaining = deterministicFailuresRemaining[partNumber], remaining > 0 {
       deterministicFailuresRemaining[partNumber] = remaining - 1
-      throw VideoPartUploadFailure.httpStatus(400)
+      throw VideoPartUploadFailure.httpStatus(422)
     }
     if let remaining = partFailuresRemaining[partNumber], remaining > 0 {
       partFailuresRemaining[partNumber] = remaining - 1
@@ -296,6 +295,15 @@ actor MockVideoUploadService: VideoUploadService {
 }
 
 extension MockVideoUploadService {
+  func setPartErrors(_ errors: [any Error]) {
+    queuedPartErrors = errors
+  }
+
+  func setAbortFailures(_ count: Int, after successes: Int = 0) {
+    successfulAbortsBeforeFailure = successes
+    abortFailuresRemaining = count
+  }
+
   func setPartReader(_ read: @escaping @Sendable (URL) async throws -> Void) {
     readPart = read
   }
@@ -303,7 +311,9 @@ extension MockVideoUploadService {
   func abort(attachmentID: UUID) async throws {
     calls.append("abort")
     abortCount += 1
-    if abortFailuresRemaining > 0 {
+    if successfulAbortsBeforeFailure > 0 {
+      successfulAbortsBeforeFailure -= 1
+    } else if abortFailuresRemaining > 0 {
       abortFailuresRemaining -= 1
       throw MockServiceError.partFailed
     }
