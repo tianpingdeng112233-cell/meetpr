@@ -55,6 +55,16 @@ enum StudentChatTimeline {
     return .position(unread?.id ?? items.last?.id)
   }
 
+  enum Presentation { case loading, empty, failed, content }
+
+  static func presentation(
+    entryReady: Bool, hasItems: Bool, hasLoadError: Bool
+  ) -> Presentation {
+    guard entryReady else { return .loading }
+    if hasItems { return .content }
+    return hasLoadError ? .failed : .empty
+  }
+
   enum EntryAction { case reveal, align, release, none }
 
   struct EntryGeometry: Equatable {
