@@ -10,6 +10,7 @@ struct CycleOutlookSet: Decodable, Sendable {
   var e1rmKg: Double?
   var resolvedPctKg: Double?
   var allowsRPEEstimate = true
+  var isBodyweight = false
 
   enum CodingKeys: String, CodingKey {
     case weightKg = "kg"
@@ -96,6 +97,7 @@ enum CycleOutlook {
 
   static func load(_ set: CycleOutlookSet, e1RM: Double?, oneRM: Double?) -> Load {
     if let weightKg = set.weightKg { return Load(weightKg: weightKg, fixed: true) }
+    guard !set.isBodyweight else { return Load(weightKg: nil) }
     if let weightKg = set.e1rmKg { return Load(weightKg: weightKg, approximate: true) }
     if let weightKg = set.resolvedPctKg { return Load(weightKg: weightKg) }
     if let pct = set.pct, let oneRM, oneRM > 0 {

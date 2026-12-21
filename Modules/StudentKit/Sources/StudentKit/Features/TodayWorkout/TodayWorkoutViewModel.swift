@@ -1339,12 +1339,8 @@ public final class TodayWorkoutViewModel {
       let prescription = drafts[index].prescribed
       drafts[index].actualWeight = drafts[index].allDayComparisonWeight
       drafts[index].actualReps = prescription.reps ?? prescription.repsMax
-      drafts[index].actualRPE = prescription.rpe
-      if case .rir(let rir) = prescription.intensity {
-        drafts[index].actualRIR = rir
-      } else {
-        drafts[index].actualRIR = nil
-      }
+      drafts[index].actualRPE = prescription.initialRPE
+      drafts[index].actualRIR = prescription.initialRIR
       editedDraftFields.removeValue(forKey: draftIdentity(for: drafts[index]))
       drafts[index].completed = false
       drafts[index].assumed = false
@@ -2776,7 +2772,7 @@ extension TodayWorkoutViewModel {
     for index in drafts.indices {
       let row = drafts[index]
       guard case .percentage = row.prescribed.intensity,
-        row.prescribed.weightKg == nil, !row.hasSavedRecord,
+        row.prescribed.allowsWeightSuggestion, !row.hasSavedRecord,
         editedDraftFields[draftIdentity(for: row)]?.contains(.weight) != true
       else { continue }
       var inputs = drafts

@@ -103,7 +103,7 @@ func loadTypeLegacyProjectionDoesNotInventIntensity(
       == studentCopy(
         "\(expected) · 1 组", traditional: "\(expected) · 1 組", english: "\(expected) · 1 set"))
   #expect(presentation.currentRow?.record.rpe == (targetRPE == nil ? 0 : 8))
-  #expect(draft.actualRPE == targetRPE)
+  #expect(draft.actualRPE == (mode == .bodyweight ? nil : targetRPE))
   let row = AccessoryRow(draft: draft, previous: nil, unit: .kg)
   #expect(row.input.rpe.isEmpty)
   #expect(row.rpePlaceholder == (targetRPE == nil ? "" : "8"))
@@ -164,7 +164,7 @@ func loadTypeLegacyProjectionEntryPreservesOptionalRPE(
   let draft = try #require(model.currentDrafts?.first)
   let sheet = SetEntrySheet(rowIndex: 0, draft: draft, setNumber: 1, viewModel: model)
   try sheet.inspect().find(button: StudentStrings.localized(.setEntrySheet012)).tap()
-  #expect(model.currentDrafts?.first?.actualRPE == targetRPE)
+  #expect(model.currentDrafts?.first?.actualRPE == (mode == .bodyweight ? nil : targetRPE))
 }
 
 @Test(arguments: [PlanLoadMode?.none, .bodyweight, .freeWeight], [nil, Decimal(8)])
@@ -195,7 +195,8 @@ func loadTypeLegacyProjectionKeepsRIRPercentageAndIncompleteRange(mode: PlanLoad
     loadTypeProjection(mode: mode, rpeLow: 7, coachNote: note),
   ]
   let label = expectedLoadLabel(mode)
-  let expected = ["\(label) × 5 · RIR 2", "\(label) × 5 · 75%", "\(label) × 5"]
+  let percentage = mode == .bodyweight ? "75% · 1RM" : "75%"
+  let expected = ["\(label) × 5 · RIR 2", "\(label) × 5 · \(percentage)", "\(label) × 5"]
   for (plan, text) in zip(plans, expected) {
     let set = try #require(plan.days.first?.exercises.first?.prescribedSets.first)
     #expect(StudentFormatting.prescribed(set) == text)

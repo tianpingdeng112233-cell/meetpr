@@ -266,20 +266,23 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   public let setIndex: Int
   public let setType: SetType
   public let weightKg: Decimal?
+  let usesLegacyBodyweightMarker: Bool
+  /// Stored separately when a coach prescribes both a range and an intensity.
+  private let independentWeightRange: ClosedRange<Decimal>?
+  public var weightRange: ClosedRange<Decimal>? {
+    if case .weightRange(let low, let high) = intensity, low <= high { return low...high }
+    return independentWeightRange
+  }
   public let intensity: PrescribedIntensity?
   /// Percentage reference. Missing cached values retain the backend contract's
   /// default registered-1RM meaning.
   public let percentageAnchor: PercentageAnchor?
-  /// Contract v2.1 provenance: `nil` marks a legacy row (`load_mode == null`),
-  /// which must keep rendering and prefill exactly as before spec 072. New-form
-  /// rows carry their wire mode even when the value column is sparse.
+  /// Legacy rows omit the wire mode. New rows retain it even with sparse values.
   public let loadMode: PlanLoadMode?
   public let reps: Int?
   public let repsMax: Int?
   public let restSeconds: Int?
-  /// Student-visible coach cue for this set (spec 043 §G): the original
-  /// shorthand the coach kept as context next to the structured target.
-  /// `nil` for pre-043 data.
+  /// Original student-visible coach cue for this set (spec 043 §G).
   public let coachNote: String?
 
   public init(
@@ -287,6 +290,8 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     setIndex: Int,
     setType: SetType = .working,
     weightKg: Decimal? = nil,
+    weightRange: ClosedRange<Decimal>? = nil,
+    usesLegacyBodyweightMarker: Bool = false,
     intensity: PrescribedIntensity? = nil,
     percentageAnchor: PercentageAnchor? = nil,
     loadMode: PlanLoadMode? = nil,
@@ -300,6 +305,8 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     self.setIndex = setIndex
     self.setType = setType
     self.weightKg = weightKg
+    self.independentWeightRange = weightRange
+    self.usesLegacyBodyweightMarker = usesLegacyBodyweightMarker
     self.intensity = intensity ?? rpe.map(PrescribedIntensity.rpe)
     if case .some(.percentage) = self.intensity {
       self.percentageAnchor = percentageAnchor ?? .registeredOneRM
@@ -321,6 +328,8 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     weightKg = try container.decodeDecimalIfPresent(forKey: .weightKg)
     reps = try container.decodeIfPresent(Int.self, forKey: .reps)
     repsMax = try container.decodeIfPresent(Int.self, forKey: .repsMax)
+    independentWeightRange = try container.decodeIfPresent(
+      ClosedRange<Decimal>.self, forKey: .weightRange)
     let legacyRPE = try container.decodeDecimalIfPresent(forKey: .rpe)
     intensity =
       try container.decodeIfPresent(PrescribedIntensity.self, forKey: .intensity)
@@ -335,6 +344,9 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
       percentageAnchor = decodedPercentageAnchor
     }
     loadMode = try container.decodeIfPresent(PlanLoadMode.self, forKey: .loadMode)
+    usesLegacyBodyweightMarker =
+      try container.decodeIfPresent(Bool.self, forKey: .usesLegacyBodyweightMarker)
+      ?? (loadMode == .bodyweight)
     restSeconds = try container.decodeIfPresent(Int.self, forKey: .restSeconds)
     coachNote = try container.decodeIfPresent(String.self, forKey: .coachNote)
   }
@@ -347,9 +359,13 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     try container.encodeDecimalStringIfPresent(weightKg, forKey: .weightKg)
     try container.encodeIfPresent(reps, forKey: .reps)
     try container.encodeIfPresent(repsMax, forKey: .repsMax)
+    try container.encodeIfPresent(independentWeightRange, forKey: .weightRange)
     try container.encodeIfPresent(intensity, forKey: .intensity)
     try container.encodeIfPresent(percentageAnchor, forKey: .percentageAnchor)
     try container.encodeIfPresent(loadMode, forKey: .loadMode)
+    if loadMode == .bodyweight {
+      try container.encode(usesLegacyBodyweightMarker, forKey: .usesLegacyBodyweightMarker)
+    }
     try container.encodeDecimalStringIfPresent(rpe, forKey: .rpe)
     try container.encodeIfPresent(restSeconds, forKey: .restSeconds)
     try container.encodeIfPresent(coachNote, forKey: .coachNote)
@@ -361,6 +377,8 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     case setType
     case weightKg
     case intensity
+    case weightRange
+    case usesLegacyBodyweightMarker
     case percentageAnchor
     case loadMode
     case reps
@@ -375,15 +393,5 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   public var rpe: Decimal? {
     guard case .rpe(let value) = intensity else { return nil }
     return value
-  }
-
-  /// Legacy rows (`load_mode == null`) keep the pre-072 rendering and prefill
-  /// paths byte-for-byte; only new-form rows enter the six-form presentation.
-  public var isLegacyPrescription: Bool {
-    loadMode == nil
-  }
-
-  public var effectivePercentageAnchor: PercentageAnchor {
-    percentageAnchor ?? .registeredOneRM
   }
 }

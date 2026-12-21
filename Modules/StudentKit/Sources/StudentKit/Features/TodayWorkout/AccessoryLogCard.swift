@@ -41,7 +41,8 @@ struct AccessoryLogCard: View {
       let set = $0.draft.prescribed
       return set.loadMode == first.loadMode && set.isBodyweight == first.isBodyweight
         && set.reps == first.reps && set.repsMax == first.repsMax
-        && set.intensity == first.intensity
+        && set.intensity == first.intensity && set.percentageAnchor == first.percentageAnchor
+        && set.weightRange == first.weightRange && set.weightKg == first.weightKg
     }
   }
 

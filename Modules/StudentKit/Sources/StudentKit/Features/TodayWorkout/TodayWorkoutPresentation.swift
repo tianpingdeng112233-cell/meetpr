@@ -349,7 +349,7 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
   ) -> (id: UUID, rpe: Decimal)? {
     guard
       let firstBackoffIndex = exerciseDrafts.firstIndex(where: {
-        if case .percentage = $0.prescribed.intensity {
+        if $0.prescribed.allowsWeightSuggestion, case .percentage = $0.prescribed.intensity {
           return $0.prescribed.effectivePercentageAnchor == .topSet
         }
         return false
@@ -379,6 +379,16 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
       (draft.completed || draft.failed ? draft.actualRPE : draft.prescribed.rpe)
       .map(StudentFormatting.decimal) ?? "—"
 
+    let set = draft.prescribed
+    if let range = set.weightRange, let intensity = set.intensity {
+      if case .weightRange = intensity { return nil }
+      let weight = StudentFormatting.intensityText(.weightRange(range.lowerBound, range.upperBound))
+      let effort =
+        StudentFormatting.percentageAnchorText(set)
+        ?? StudentFormatting.intensityText(intensity)
+      return ExerciseSetRecord.PrescriptionDisplay(
+        weightPrimary: weight, weightSecondary: effort, rpeText: rpeText, emphasis: .primary)
+    }
     if let topSetTarget, topSetTarget.id == draft.id {
       return ExerciseSetRecord.PrescriptionDisplay(
         weightPrimary: StudentStrings.localized(.todayWorkoutTypes024),
@@ -414,7 +424,9 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
   ) -> String? {
     guard
       drafts.contains(where: {
-        if case .percentage = $0.prescribed.intensity { return true }
+        if case .percentage = $0.prescribed.intensity {
+          return $0.prescribed.allowsWeightSuggestion
+        }
         return false
       })
     else { return nil }

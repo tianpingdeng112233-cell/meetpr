@@ -49,8 +49,7 @@ extension TodayWorkoutViewModel {
       return .unavailableWithoutReason
     }
     let target = drafts[targetIndex]
-    guard !target.isExtra, !target.isStudentAdded, target.prescribed.weightKg == nil,
-      !target.prescribed.hasUnspecifiedLoad
+    guard !target.isExtra, !target.isStudentAdded, target.prescribed.allowsWeightSuggestion
     else {
       return .unavailableWithoutReason
     }
@@ -330,13 +329,11 @@ extension TodayWorkoutViewModel {
       $0.planExerciseID == exercise.id && $0.setIndex == set.setIndex
     }
     let suggestedWeight: Decimal?
-    if case .rpe = set.intensity {
+    if set.allowsWeightSuggestion, case .rpe = set.intensity {
       suggestedWeight = suggestions.first { $0.planSetID == set.id }?.weightKg
     } else {
       suggestedWeight = nil
     }
-    let prescribedRIR: Int?
-    if case .rir(let value) = set.intensity { prescribedRIR = value } else { prescribedRIR = nil }
     return SetRowDraft(
       id: set.id,
       planExerciseID: exercise.id,
@@ -355,8 +352,8 @@ extension TodayWorkoutViewModel {
       prescribed: set,
       actualWeight: existingLog == nil ? (set.weightKg ?? suggestedWeight) : existingLog?.weightKg,
       actualReps: existingLog?.reps ?? set.reps ?? set.repsMax,
-      actualRPE: existingLog == nil ? set.rpe : existingLog?.rpe,
-      actualRIR: existingLog == nil ? prescribedRIR : existingLog?.actualRIR,
+      actualRPE: existingLog == nil ? set.initialRPE : existingLog?.rpe,
+      actualRIR: existingLog == nil ? set.initialRIR : existingLog?.actualRIR,
       completed: existingLog?.completed ?? false,
       failed: existingLog?.failed ?? false,
       filledBy: existingLog?.filledBy,
@@ -376,5 +373,15 @@ extension TodayWorkoutViewModel {
     case .deadlift:
       return onboardingProfile?.deadlift1RMKg
     }
+  }
+}
+
+extension PrescribedSet {
+  // Newly visible targets must not become the student's recorded effort.
+  private var seedsEffort: Bool { weightRange == nil && !isCanonicalBodyweight }
+  var initialRPE: Decimal? { seedsEffort ? rpe : nil }
+  var initialRIR: Int? {
+    guard seedsEffort, case .rir(let value) = intensity else { return nil }
+    return value
   }
 }
