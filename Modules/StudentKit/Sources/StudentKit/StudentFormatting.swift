@@ -83,7 +83,7 @@ enum StudentFormatting {
     if set.hasUnspecifiedLoad {
       let label = StudentStrings.localized(
         set.isBodyweight ? .loadTypeBodyweight : .loadTypeFreeWeight)
-      let target = set.intensity.map { " · " + intensityText($0) } ?? ""
+      let target = loadTypeIntensity(set).map { " · " + $0 } ?? ""
       return "\(label) × \(loadTypeReps(set))\(target)"
     }
     // Legacy rows (load_mode == null) keep the pre-072 string byte-for-byte;
@@ -104,28 +104,30 @@ enum StudentFormatting {
     } else {
       reps = set.reps.map(String.init) ?? "-"
     }
-    if case .weightRange(let low, let high) = set.intensity {
-      return "\(weightDecimal(low))–\(weightDecimal(high))kg × \(reps)"
+    if let range = set.weightRange {
+      let weight = intensityText(.weightRange(range.lowerBound, range.upperBound))
+      return "\(weight) × \(reps)" + inlineTarget(set)
     }
 
-    if case .percentage(let value) = set.intensity,
+    if set.allowsWeightSuggestion, case .percentage(let value) = set.intensity,
       let percentageOutcome
     {
       return "\(percentagePrescription(value, set: set, outcome: percentageOutcome)) × \(reps)"
     }
 
     if let weightKg = set.weightKg {
-      var result = "\(weightDecimal(weightKg))kg × \(reps)"
-      if let intensity = set.intensity {
-        result += " @\(inlineIntensity(intensity))"
-      }
-      return result
+      return "\(weightDecimal(weightKg))kg × \(reps)" + inlineTarget(set)
     }
 
     if let intensity = set.intensity {
       return "\(intensityText(intensity)) × \(reps)"
     }
     return "× \(reps)"
+  }
+
+  static func loadTypeIntensity(_ set: PrescribedSet) -> String? {
+    if set.isCanonicalBodyweight, let anchor = percentageAnchorText(set) { return anchor }
+    return set.intensity.map(intensityText)
   }
 
   static func loadTypeReps(_ set: PrescribedSet) -> String {
@@ -251,6 +253,12 @@ enum StudentFormatting {
     default:
       return raw
     }
+  }
+
+  private static func inlineTarget(_ set: PrescribedSet) -> String {
+    guard let intensity = set.intensity else { return "" }
+    if case .weightRange = intensity { return "" }
+    return " @" + (percentageAnchorText(set) ?? inlineIntensity(intensity))
   }
 
   private static func inlineIntensity(_ intensity: PrescribedIntensity) -> String {

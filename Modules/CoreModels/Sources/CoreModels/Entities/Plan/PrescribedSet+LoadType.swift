@@ -14,14 +14,36 @@ extension PrescribedSet {
 
   public var hasUnspecifiedLoad: Bool { loadMode == .freeWeight || isBodyweight }
 
-  /// Keep the coach's other cues when removing the legacy compatibility marker.
+  /// Explicit loads take precedence over resolved percentages and history.
+  public var allowsWeightSuggestion: Bool {
+    weightKg == nil && weightRange == nil && !hasUnspecifiedLoad
+  }
+
+  public var isCanonicalBodyweight: Bool {
+    loadMode == .bodyweight && !usesLegacyBodyweightMarker
+  }
+
+  /// Remove only the first standalone compatibility marker in an old projection.
   public var visibleCoachNote: String? {
     guard let coachNote else { return nil }
-    let note =
-      isBodyweight
-      ? coachNote.replacing(#/(?i)自重|bodyweight/#, with: "") : coachNote
-    let trimmed = note.trimmingCharacters(
+    if isCanonicalBodyweight { return coachNote }
+    if isBodyweight, let marker = legacyBodyweightMarker(in: coachNote) {
+      let original = coachNote.replacingCharacters(in: marker, with: "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      return original.isEmpty ? nil : original
+    }
+    let trimmed = coachNote.trimmingCharacters(
       in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: " ·,，;；|｜/")))
     return trimmed.isEmpty ? nil : trimmed
+  }
+
+  /// Legacy rows (`load_mode == null`) keep the pre-072 rendering and prefill
+  /// paths byte-for-byte; only new-form rows enter the six-form presentation.
+  public var isLegacyPrescription: Bool {
+    loadMode == nil
+  }
+
+  public var effectivePercentageAnchor: PercentageAnchor {
+    percentageAnchor ?? .registeredOneRM
   }
 }

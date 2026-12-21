@@ -14,6 +14,8 @@ struct AllDayExerciseSummary: Equatable, Sendable {
     var weightChanged = false
     var effortChanged = false
     var shortReps = false
+    var hasWeightRange = false
+    var hasEffortRange = false
   }
   let segments: [Segment]
 
@@ -41,8 +43,18 @@ struct AllDayExerciseSummary: Equatable, Sendable {
         result.intensityOnly = group.allSatisfy(\.intensityOnly)
         result.weightChanged = group.contains(where: \.weightChanged)
         result.effortChanged = group.contains(where: \.effortChanged)
-        result.load = compressed(group.map(\.load))
+        let loads = group.map(\.load)
         let efforts = group.map(\.effort)
+        // Align both columns by set. Compressing either column independently
+        // would detach a repeated value from its corresponding range.
+        if group.contains(where: \.hasWeightRange) && Set(loads).count > 1
+          || group.contains(where: \.hasEffortRange) && Set(efforts).count > 1
+        {
+          result.load = loads.joined(separator: "\n")
+          result.effort = efforts.joined(separator: "\n")
+          return result
+        }
+        result.load = compressed(loads)
         if let prefix = ["RPE ", "RIR "].first(where: { prefix in
           efforts.contains(where: { $0.hasPrefix(prefix) })
             && efforts.allSatisfy { $0 == "—" || $0.hasPrefix(prefix) }
@@ -75,19 +87,24 @@ struct AllDayExerciseSummary: Equatable, Sendable {
     let load = load(row, recorded: recorded, unit: unit, locale: locale)
     let rowEffort = recorded ? actualEffort(row) : effort(row.prescribed)
     let text = load.intensityOnly && load.text == rowEffort ? "—" : load.text
+    let weightChanged = recorded && row.differsFromTargetWeight
+    let effortChanged = recorded && row.differsFromTargetEffort
+    let hasEffortRange: Bool
+    if case .rpeRange = row.prescribed.intensity {
+      hasEffortRange = true
+    } else {
+      hasEffortRange = false
+    }
     return Segment(
       reps: reps, load: text,
       effort: rowEffort ?? (row.emptyEffortMode(previous: previousEffort).label + " —"),
       intensityOnly: load.intensityOnly,
       repsChanged: recorded && count != row.prescribed.reps,
-      loadChanged: recorded
-        && (row.actualWeight != row.prescribed.weightKg
-          || row.actualRPE != row.prescribed.rpe
-          || actualEffort(row) != effort(row.prescribed)),
-      weightChanged: recorded && row.actualWeight != row.prescribed.weightKg,
-      effortChanged: recorded && rowEffort != nil
-        && actualEffort(row) != effort(row.prescribed),
-      shortReps: short)
+      loadChanged: weightChanged || effortChanged,
+      weightChanged: weightChanged,
+      effortChanged: effortChanged,
+      shortReps: short, hasWeightRange: !recorded && row.prescribed.weightRange != nil,
+      hasEffortRange: !recorded && hasEffortRange)
   }
 
   private static func actualEffort(_ row: TodayWorkoutSetRowDraft) -> String? {
@@ -97,6 +114,8 @@ struct AllDayExerciseSummary: Equatable, Sendable {
 
   private static func effort(_ set: PrescribedSet) -> String? {
     switch set.intensity {
+    case .percentage where !set.allowsWeightSuggestion:
+      return StudentFormatting.percentageAnchorText(set)
     case .rpe(let value): return "RPE " + StudentFormatting.decimal(value)
     case .rir(let value): return "RIR \(value)"
     case .rpeRange(let low, let high):
@@ -126,9 +145,10 @@ struct AllDayExerciseSummary: Equatable, Sendable {
     if set.loadMode == .freeWeight {
       return (StudentStrings.localized(.allDayFreeWeight, locale: locale), false)
     }
-    if case .weightRange(let low, let high) = set.intensity {
-      return (weight(low) + "–" + weight(high), false)
+    if let range = set.weightRange {
+      return (weight(range.lowerBound) + "–" + weight(range.upperBound), false)
     }
+    if let prescribed = set.weightKg { return (weight(prescribed), false) }
     if case .percentage(let value) = set.intensity {
       let percentage = StudentFormatting.decimal(value) + "%"
       if let resolved = row.actualWeight {
@@ -139,7 +159,6 @@ struct AllDayExerciseSummary: Equatable, Sendable {
         ? " " + StudentStrings.localized(.allDayTopSet, locale: locale) : ""
       return (percentage + suffix, true)
     }
-    if let prescribed = set.weightKg { return (weight(prescribed), false) }
     if let effort = effort(set) { return (effort, true) }
     return ("—", false)
   }
@@ -152,5 +171,34 @@ struct AllDayExerciseSummary: Equatable, Sendable {
       if runs.last?.0 == value { runs[runs.count - 1].1 += 1 } else { runs.append((value, 1)) }
     }
     return runs.map { $0.0 + ($0.1 > 1 ? "×\($0.1)" : "") }.joined(separator: " / ")
+  }
+}
+
+extension TodayWorkoutSetRowDraft {
+  var hasRecordedResult: Bool { completed || failed || hasSavedRecord }
+
+  var differsFromTargetWeight: Bool {
+    if let range = prescribed.weightRange {
+      return actualWeight.map { !range.contains($0) } ?? hasRecordedResult
+    }
+    return actualWeight != allDayComparisonWeight
+  }
+
+  var differsFromTargetEffort: Bool {
+    switch prescribed.intensity {
+    case .rir(let target):
+      return actualRIR != target || actualRPE != nil
+    case .rpeRange(let low, let high):
+      guard let actualRPE else { return actualRIR != nil || hasRecordedResult }
+      return actualRIR != nil || actualRPE < low || actualRPE > high
+    default:
+      return actualRPE != prescribed.rpe || actualRIR != nil
+    }
+  }
+
+  func rangeLabel(unit: UnitPreference) -> String? {
+    guard let range = prescribed.weightRange else { return nil }
+    return UnitDisplay.weightText(kg: range.lowerBound, unit: unit) + "–"
+      + UnitDisplay.weightText(kg: range.upperBound, unit: unit)
   }
 }
