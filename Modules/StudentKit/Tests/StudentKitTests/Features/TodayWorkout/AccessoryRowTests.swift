@@ -35,7 +35,7 @@ import Testing
   #expect(rows[2].isBodyweight)
   #expect(rows[2].rpePlaceholder == "2")
   #expect(rows[2].weightKg == 0)
-  #expect(rows[2].extraNote == nil)
+  #expect(rows[2].extraNote == "bodyweight")
   #expect(AccessoryRow.selection(rows).writable.map(\.id) == [sets[0].id, sets[2].id])
   #expect(AccessoryRow.selection(rows).skipped.map(\.id) == [sets[1].id])
   var filled = rows[1]

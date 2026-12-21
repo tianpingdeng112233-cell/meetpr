@@ -16,6 +16,15 @@ func legacyMarkerCoachProjectionIgnoresCompatibilityRPE(note: String) throws {
   #expect(set.visibleCoachNote == (note == "自重 慢下放" ? "慢下放" : nil))
 }
 
+@Test func formalBodyweightCoachProjectionPreservesLiteralNote() throws {
+  let set = try #require(
+    legacyMarkerCoachProjection(coachNote: "自重", targetRPE: 9, loadMode: .bodyweight)
+      .days.first?.exercises.first?.prescribedSets.first)
+  #expect(set.isCanonicalBodyweight)
+  #expect(set.intensity == .rpe(9))
+  #expect(set.visibleCoachNote == "自重")
+}
+
 private func legacyMarkerCoachProjection(
   coachNote: String?, targetRPE: Decimal? = nil,
   rirTarget: Int? = nil, targetPct: Decimal? = nil,
@@ -205,4 +214,27 @@ private func goldenMatrixSets(exerciseID: UUID) -> [PlanSet] {
   #expect(projected[9].weightKg == 140)
   #expect(projected[9].intensity == nil)
   #expect(projected[9].isLegacyPrescription)
+}
+
+@Test func coachPreviewKeepsIndependentRangeAndEffort() throws {
+  let day = ProjFixtures.day(id: UUID(), week: 1, dayOfWeek: 1, sortOrder: 0)
+  let exercise = ProjFixtures.exercise(
+    id: UUID(), dayID: day.id, exerciseID: ProjFixtures.squatID, isMain: true, sortOrder: 0)
+  let sets = (1...3).map { number in
+    PlanSet(
+      id: UUID(), planExerciseID: exercise.id, setNumber: number, targetReps: 5,
+      intensityMode: .weight, targetValue: 190, loadMode: .weightRange,
+      targetPct: number == 3 ? 80 : nil, percentageAnchor: number == 3 ? .topSet : nil,
+      targetRPE: number == 1 ? 9 : nil, rpeLow: number == 2 ? 6.5 : nil,
+      rpeHigh: number == 2 ? 7.5 : nil, weightLow: 190, weightHigh: 195,
+      setType: .working, createdAt: .distantPast)
+  }
+  let view = PlanToStudentProjection.project(
+    plan: ProjFixtures.plan(), days: [day], exercises: [exercise], sets: sets,
+    catalog: ProjFixtures.catalog(), weekIndex: 1)
+  let rows = try #require(view.days.first?.exercises.first?.prescribedSets)
+  #expect(rows.map(\.intensity) == [.rpe(9), .rpeRange(6.5, 7.5), .percentage(80)])
+  #expect(rows.allSatisfy { $0.weightRange == 190...195 })
+  #expect(rows.first?.restSeconds == 240)
+  #expect(rows.last?.percentageAnchor == .topSet)
 }
