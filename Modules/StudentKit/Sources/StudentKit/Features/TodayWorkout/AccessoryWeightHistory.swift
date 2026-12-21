@@ -7,6 +7,7 @@ enum AccessoryWeightHistory {
     to draft: TodayWorkoutSetRowDraft, previousWeight: Decimal?
   ) -> TodayWorkoutSetRowDraft {
     guard draft.isAccessory, !draft.isExtra, !draft.isStudentAdded,
+      draft.prescribed.topSetDropKg == nil,
       !draft.prescribed.isBodyweight, draft.prescribed.weightRange == nil
     else { return draft }
     switch draft.prescribed.intensity {

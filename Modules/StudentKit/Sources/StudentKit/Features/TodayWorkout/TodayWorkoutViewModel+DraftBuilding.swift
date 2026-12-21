@@ -53,9 +53,15 @@ extension TodayWorkoutViewModel {
     else {
       return .unavailableWithoutReason
     }
+    if target.prescribed.topSetDropKg != nil {
+      guard !target.completed, !target.failed else { return .unavailableWithoutReason }
+      return anchorSuggestionOutcome(
+        percentage: 100, target: target, drafts: drafts, currentE1RMKg: nil,
+        registeredOneRMKg: nil)
+    }
     switch target.prescribed.intensity {
     case .percentage(let percentage):
-      return percentageSuggestionOutcome(
+      return anchorSuggestionOutcome(
         percentage: percentage,
         target: target,
         drafts: drafts,
@@ -195,43 +201,27 @@ extension TodayWorkoutViewModel {
     return SetWeightSuggestion(weightKg: roundedWeight, basis: .e1RM(currentE1RMKg))
   }
 
-  private nonisolated static func percentageSuggestionOutcome(
+  private nonisolated static func anchorSuggestionOutcome(
     percentage: Decimal,
     target: SetRowDraft,
     drafts: [SetRowDraft],
     currentE1RMKg: Double?,
     registeredOneRMKg: Decimal?
   ) -> SetWeightSuggestionOutcome {
-    let sameDaySets = drafts.map {
-      PctAnchorResolver.LoggedSet(
-        exerciseID: $0.exerciseID,
-        planExerciseSortOrder: $0.planExerciseSortOrder,
-        actualWeightKg: $0.actualWeight,
-        actualReps: $0.actualReps,
-        completed: $0.completed,
-        failed: $0.failed
-      )
-    }
     let resolution = PctAnchorResolver.resolve(
-      PctAnchorResolver.Input(
-        percentage: percentage,
-        anchor: target.prescribed.effectivePercentageAnchor,
-        exerciseFamily: target.liftFamily,
-        registeredOneRMKg: registeredOneRMKg,
-        currentE1RMKg: currentE1RMKg,
-        exerciseID: target.exerciseID,
-        planExerciseSortOrder: target.planExerciseSortOrder,
-        sameDaySets: sameDaySets
-      )
-    )
+      PctAnchorResolver.input(
+        for: target, in: drafts, percentage: percentage,
+        currentE1RMKg: currentE1RMKg, registeredOneRMKg: registeredOneRMKg))
     guard let resolvedKg = resolution.resolvedKg else {
       return SetWeightSuggestionOutcome(
         suggestion: nil,
         unavailableReason: unavailableReason(for: resolution.source)
       )
     }
+    let basis: SetWeightSuggestion.Basis =
+      target.prescribed.topSetDropKg == nil ? .percentage(resolution.source) : .topSetDrop
     return suggestionOutcome(
-      SetWeightSuggestion(weightKg: resolvedKg, basis: .percentage(resolution.source)),
+      SetWeightSuggestion(weightKg: resolvedKg, basis: basis),
       for: target
     )
   }
@@ -329,7 +319,7 @@ extension TodayWorkoutViewModel {
       $0.planExerciseID == exercise.id && $0.setIndex == set.setIndex
     }
     let suggestedWeight: Decimal?
-    if set.allowsWeightSuggestion, case .rpe = set.intensity {
+    if set.topSetDropKg == nil, set.allowsWeightSuggestion, case .rpe = set.intensity {
       suggestedWeight = suggestions.first { $0.planSetID == set.id }?.weightKg
     } else {
       suggestedWeight = nil

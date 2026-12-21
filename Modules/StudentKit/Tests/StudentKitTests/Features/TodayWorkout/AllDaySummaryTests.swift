@@ -234,3 +234,49 @@ extension AllDaySummaryTests {
         == "RPE 8 / RIR —")
   }
 }
+
+extension AllDaySummaryTests {
+  @Test func allDayTopSetDropGroupsAdjacentPrescriptionsAndListsVaryingDrops() {
+    let top = PrescribedSet(id: UUID(), setIndex: 0, reps: 3, rpe: 8)
+    func backoffs(_ drops: [Decimal], reps: Int = 5) -> [PrescribedSet] {
+      drops.enumerated().map {
+        PrescribedSet(
+          id: UUID(), setIndex: $0.offset + 1, topSetDropKg: $0.element,
+          loadMode: .freeWeight, reps: reps)
+      }
+    }
+    let locale = studentTestLocale
+    let label = studentCopy("顶组", traditional: "頂組", english: "Top set")
+    var rows = Self.rows([top] + backoffs([10, 10, 10]))
+    let before = AllDayExerciseSummary.build(rows: rows, locale: locale).segments
+    #expect(before.map(\.reps) == ["1×3", "3×5"])
+    #expect(before.map(\.load) == ["—", label + " −10"])
+    #expect(before.map(\.effort) == ["RPE 8", "RPE —"])
+    let pounds = AllDayExerciseSummary.build(rows: rows, unit: .lb, locale: locale)
+    #expect(pounds.segments.last?.load == label + " −22")
+    for index in 1...3 { rows[index].actualWeight = 190 }
+    #expect(AllDayExerciseSummary.build(rows: rows).segments.last?.load == "190")
+    rows = Self.rows([top] + backoffs([5, 7.5, 10], reps: 3))
+    let varied = AllDayExerciseSummary.build(rows: rows, locale: locale).segments
+    #expect(varied.map(\.load) == ["—", label + " −5/−7.5/−10"])
+    rows[1].actualWeight = 95
+    rows[2].actualWeight = 92.5
+    rows[3].actualWeight = 90
+    #expect(AllDayExerciseSummary.build(rows: rows).segments.last?.load == "95/92.5/90")
+  }
+}
+
+extension AllDaySummaryTests {
+  @Test func pendingDropKeepsSavedRepsAndEffortWhileWaitingForWeight() {
+    let set = PrescribedSet(
+      id: UUID(), setIndex: 1, topSetDropKg: 10, loadMode: .freeWeight, reps: 5)
+    var row = Self.rows([set])[0]
+    row.loggedSetID = UUID()
+    row.actualRPE = 6
+    row.actualReps = 4
+    let segment = AllDayExerciseSummary.build(rows: [row], locale: studentTestLocale).segments.first
+    #expect(segment?.reps == "1×4/5")
+    #expect(segment?.effort == "RPE 6")
+    #expect(segment?.load == studentCopy("顶组 −10", traditional: "頂組 −10", english: "Top set −10"))
+  }
+}

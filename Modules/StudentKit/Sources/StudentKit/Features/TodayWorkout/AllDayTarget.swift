@@ -20,6 +20,19 @@ struct AllDayOriginalValue: View {
   }
 }
 
+extension TodayWorkoutSetRowDraft {
+  var topSetHint: String? {
+    guard let drop = prescribed.topSetDropKg, !completed, !failed else { return nil }
+    guard let actualWeight else { return StudentStrings.localized(.topSetPending) }
+    // Only untouched automatic weights express a top-set calculation.
+    guard !hasSavedRecord || actualWeight == allDayOriginalWeight,
+      isHistoryWeightPrefill != false
+    else { return nil }
+    return StudentStrings.replacing(
+      .topSetFrom, values: [StudentFormatting.decimal(actualWeight + drop)])
+  }
+}
+
 struct AllDayWeightValue: View {
   let draft: TodayWorkoutSetRowDraft
   let unit: UnitPreference
@@ -34,6 +47,9 @@ struct AllDayWeightValue: View {
         Text(
           draft.actualWeight.map { UnitDisplay.weightText(kg: $0, unit: unit) }
             ?? (draft.hasRecordedResult ? nil : range)
+            ?? (draft.needsTrainingResult
+              ? draft.prescribed.topSetDropKg.map { StudentFormatting.topSetDrop([$0], unit: unit) }
+              : nil)
             ?? (draft.prescribed.isBodyweight
               ? StudentStrings.localized(.loadTypeBodyweight) : "—")
         )
@@ -49,7 +65,11 @@ struct AllDayWeightValue: View {
           AllDayOriginalValue(value: UnitDisplay.weightText(kg: original, unit: unit))
         }
       }
-      if draft.actualWeight != nil || draft.hasRecordedResult, let range {
+      if let hint = draft.topSetHint {
+        Text(hint)
+          .font(.MeetPR.body(size: MeetPRFontMetrics.size11))
+          .foregroundStyle(Color.MeetPR.goldText)
+      } else if draft.actualWeight != nil || draft.hasRecordedResult, let range {
         AllDayTarget(value: range)
       }
     }

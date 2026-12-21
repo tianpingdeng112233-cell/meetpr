@@ -80,6 +80,9 @@ enum StudentFormatting {
     _ set: PrescribedSet,
     percentageOutcome: SetWeightSuggestionOutcome? = nil
   ) -> String {
+    if let drop = set.topSetDropKg {
+      return "\(topSetDrop([drop])) kg × \(loadTypeReps(set))" + inlineTarget(set)
+    }
     if set.hasUnspecifiedLoad {
       let label = StudentStrings.localized(
         set.isBodyweight ? .loadTypeBodyweight : .loadTypeFreeWeight)
@@ -321,5 +324,15 @@ extension StudentFormatting {
         }
     }.count
     return (completed, total)
+  }
+}
+
+extension StudentFormatting {
+  static func topSetDrop(_ drops: [Decimal], unit: UnitPreference = .kg, locale: Locale = .current)
+    -> String
+  {
+    let values = drops.map { "−" + UnitDisplay.weightText(kg: $0, unit: unit) }.joined(
+      separator: "/")
+    return StudentStrings.replacing(.topSetDrop, values: [values], locale: locale)
   }
 }

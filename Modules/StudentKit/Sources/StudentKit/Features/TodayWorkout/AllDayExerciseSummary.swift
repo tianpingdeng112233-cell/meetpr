@@ -16,6 +16,8 @@ struct AllDayExerciseSummary: Equatable, Sendable {
     var shortReps = false
     var hasWeightRange = false
     var hasEffortRange = false
+    var isDrop = false
+    var unresolvedDrop: Decimal?
   }
   let segments: [Segment]
 
@@ -23,12 +25,19 @@ struct AllDayExerciseSummary: Equatable, Sendable {
     rows: [TodayWorkoutSetRowDraft], unit: UnitPreference = .kg,
     locale: Locale = .current, previousEffort: ActualEffortMode? = nil
   ) -> Self {
-    let values = rows.filter { !$0.isWarmup }.map {
-      segment($0, unit: unit, locale: locale, previousEffort: previousEffort)
-    }
+    let visible = rows.filter { !$0.isWarmup }
+    let segmented =
+      visible.contains { $0.prescribed.topSetDropKg != nil }
+      || (visible.contains { $0.prescribed.referencesTopSet }
+        && visible.contains { !$0.prescribed.referencesTopSet && !$0.isExtra })
     var groups: [[Segment]] = []
-    for value in values {
-      if let last = groups.last?.first, last.reps == value.reps {
+    var previous: PrescribedSet?
+    for row in visible {
+      let value = segment(row, unit: unit, locale: locale, previousEffort: previousEffort)
+      defer { previous = row.prescribed }
+      if let last = groups.last?.first, last.reps == value.reps,
+        !segmented || samePrescription(previous, row.prescribed)
+      {
         groups[groups.count - 1].append(value)
       } else {
         groups.append([value])
@@ -54,7 +63,7 @@ struct AllDayExerciseSummary: Equatable, Sendable {
           result.effort = efforts.joined(separator: "\n")
           return result
         }
-        result.load = compressed(loads)
+        result.load = groupedLoad(group, loads: loads, unit: unit, locale: locale)
         if let prefix = ["RPE ", "RIR "].first(where: { prefix in
           efforts.contains(where: { $0.hasPrefix(prefix) })
             && efforts.allSatisfy { $0 == "—" || $0.hasPrefix(prefix) }
@@ -68,11 +77,24 @@ struct AllDayExerciseSummary: Equatable, Sendable {
       })
   }
 
+  // Keep the existing range and slash compression for plans without mixed top sets.
+  // Different drops within one prescription share a row and list each value.
+  private static func samePrescription(_ previous: PrescribedSet?, _ set: PrescribedSet) -> Bool {
+    guard let previous else { return false }
+    return previous.reps == set.reps && previous.repsMax == set.repsMax
+      && previous.intensity == set.intensity && previous.loadMode == set.loadMode
+      && previous.weightKg == set.weightKg && previous.weightRange == set.weightRange
+      && previous.percentageAnchor == set.percentageAnchor
+      && (previous.topSetDropKg == nil) == (set.topSetDropKg == nil)
+  }
+
   private static func segment(
     _ row: TodayWorkoutSetRowDraft, unit: UnitPreference, locale: Locale,
     previousEffort: ActualEffortMode?
   ) -> Segment {
     let recorded = row.hasSavedRecord || row.completed || row.isStudentAdded || row.isExtra
+    let pendingDrop =
+      row.needsTrainingResult && row.actualWeight == nil ? row.prescribed.topSetDropKg : nil
     let count = recorded ? row.actualReps : row.prescribed.reps
     let short =
       recorded && !row.isStudentAdded && !row.isExtra
@@ -84,7 +106,7 @@ struct AllDayExerciseSummary: Equatable, Sendable {
       reps += "–\(maximum)"
     }
     if !recorded, row.prescribed.setType == .amrap { reps += "+" }
-    let load = load(row, recorded: recorded, unit: unit, locale: locale)
+    let load = load(row, recorded: recorded && pendingDrop == nil, unit: unit, locale: locale)
     let rowEffort = recorded ? actualEffort(row) : effort(row.prescribed)
     let text = load.intensityOnly && load.text == rowEffort ? "—" : load.text
     let weightChanged = recorded && row.differsFromTargetWeight
@@ -104,7 +126,8 @@ struct AllDayExerciseSummary: Equatable, Sendable {
       weightChanged: weightChanged,
       effortChanged: effortChanged,
       shortReps: short, hasWeightRange: !recorded && row.prescribed.weightRange != nil,
-      hasEffortRange: !recorded && hasEffortRange)
+      hasEffortRange: !recorded && hasEffortRange, isDrop: row.prescribed.topSetDropKg != nil,
+      unresolvedDrop: pendingDrop)
   }
 
   private static func actualEffort(_ row: TodayWorkoutSetRowDraft) -> String? {
@@ -143,7 +166,11 @@ struct AllDayExerciseSummary: Equatable, Sendable {
       return (name + (set.weightKg.map { "+" + weight($0) } ?? ""), false)
     }
     if set.loadMode == .freeWeight {
-      return (StudentStrings.localized(.allDayFreeWeight, locale: locale), false)
+      let label = set.topSetDropKg.map { drop in
+        row.actualWeight.map { weight($0) }
+          ?? StudentFormatting.topSetDrop([drop], unit: unit, locale: locale)
+      }
+      return (label ?? StudentStrings.localized(.allDayFreeWeight, locale: locale), false)
     }
     if let range = set.weightRange {
       return (weight(range.lowerBound) + "–" + weight(range.upperBound), false)
@@ -161,6 +188,17 @@ struct AllDayExerciseSummary: Equatable, Sendable {
     }
     if let effort = effort(set) { return (effort, true) }
     return ("—", false)
+  }
+
+  private static func groupedLoad(
+    _ group: [Segment], loads: [String], unit: UnitPreference, locale: Locale
+  ) -> String {
+    guard group.first?.isDrop == true, Set(loads).count > 1 else { return compressed(loads) }
+    let drops = group.compactMap(\.unresolvedDrop)
+    if drops.count == group.count {
+      return StudentFormatting.topSetDrop(drops, unit: unit, locale: locale)
+    }
+    return loads.joined(separator: "/")
   }
 
   private static func compressed(_ values: [String]) -> String {

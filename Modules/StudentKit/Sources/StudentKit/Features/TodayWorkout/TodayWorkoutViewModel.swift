@@ -69,6 +69,7 @@ public final class TodayWorkoutViewModel {
   private(set) var accessoryBatchInFlight = false
   @ObservationIgnored var telemetry = WorkoutTelemetry()
   let restRing: RestRingSession
+  private var lastRestSetID: UUID?
   public var restTimer: RestTimerState? {
     guard restRing.model.phase == .running, let endsAt = restRing.model.endsAt else { return nil }
     return RestTimerState(endsAt: endsAt, totalSeconds: restRing.model.totalSeconds)
@@ -332,7 +333,10 @@ public final class TodayWorkoutViewModel {
     studentID: UUID,
     preloadedPlan: StudentPlanView? = nil
   ) async {
-    if currentStudentID != studentID || currentDay?.id != dayID { swipeHint.cancel() }
+    if currentStudentID != studentID || currentDay?.id != dayID {
+      swipeHint.cancel()
+      lastRestSetID = nil
+    }
     prepareForLoad(studentID: studentID)
     editedDraftFields = [:]
     loadGeneration += 1
@@ -702,7 +706,7 @@ public final class TodayWorkoutViewModel {
     lastWeightByExercise = snapshot.lastWeightByExercise
     state = .loaded(
       plan: snapshot.day, drafts: overlaySyncedDrafts(snapshot.drafts, dayID: snapshot.day.id))
-    prefillAllDayPercentages()
+    prefillAllDayAnchors()
     restorePendingCompletion(for: snapshot.day)
   }
 
@@ -754,7 +758,7 @@ public final class TodayWorkoutViewModel {
     lastWeightByExercise = snapshot.lastWeightByExercise
     state = .loaded(
       plan: snapshot.day, drafts: overlaySyncedDrafts(mergedDrafts, dayID: snapshot.day.id))
-    prefillAllDayPercentages()
+    prefillAllDayAnchors()
     restorePendingCompletion(for: snapshot.day)
   }
 
@@ -970,6 +974,7 @@ public final class TodayWorkoutViewModel {
     guard !pastDayIsReadOnly else { return }
     mutateDraft(rowIndex: rowIndex, editedField: .weight) {
       $0.actualWeight = weight
+      if $0.prescribed.topSetDropKg != nil { $0.allDayOriginalWeight = nil }
       $0.isHistoryWeightPrefill = false
     }
   }
@@ -1350,7 +1355,7 @@ public final class TodayWorkoutViewModel {
     }
     allDayCollapsed[dayID] = nil
     state = .loaded(plan: day, drafts: drafts)
-    prefillAllDayPercentages()
+    prefillAllDayAnchors()
   }
 
   private func performDayCompletion(
@@ -1841,6 +1846,7 @@ public final class TodayWorkoutViewModel {
         latestDrafts[rowIndex] = draft
       }
       state = .loaded(plan: plan, drafts: latestDrafts)
+      didSaveSet(draft, wasCompleted: previouslyCompleted, startsRestTimer: startsRestTimer)
 
       await finishIfAllRecorded(dayID: plan.id)
       if !isCompletionMutationInFlight {
@@ -1880,14 +1886,17 @@ public final class TodayWorkoutViewModel {
     loggedAt: Date,
     loggedDate: String? = nil
   ) -> StudentSetLog {
-    StudentSetLog(
+    // An effort-only save must not turn a live suggestion into a manual weight on reload.
+    let automaticDrop =
+      draft.prescribed.topSetDropKg != nil && draft.actualWeight == draft.allDayOriginalWeight
+    return StudentSetLog(
       id: draft.loggedSetID ?? UUID(),
       studentID: studentID,
       planExerciseID: draft.planExerciseID,
       setIndex: draft.prescribed.setIndex,
       loggedAt: loggedAt,
       loggedDate: loggedDate,
-      weightKg: draft.actualWeight,
+      weightKg: !completed && !failed && automaticDrop ? nil : draft.actualWeight,
       reps: draft.actualReps ?? draft.prescribed.reps ?? draft.prescribed.repsMax ?? 0,
       rpe: draft.actualRPE, actualRIR: draft.actualRIR,
       completed: completed,
@@ -1900,7 +1909,20 @@ public final class TodayWorkoutViewModel {
 
   public func skipRestTimer() { restRing.end() }
 
+  private func didSaveSet(_ row: SetRowDraft, wasCompleted: Bool, startsRestTimer: Bool) {
+    if startsRestTimer && row.completed && !row.failed && !wasCompleted {
+      lastRestSetID = row.id
+    }
+    prefillAllDayAnchors()
+  }
+
   var currentRestExercise: SetRowDraft? {
+    if let lastRestSetID,
+      let row = currentDrafts?.first(where: { $0.id == lastRestSetID && $0.completed && !$0.failed }
+      )
+    {
+      return row
+    }
     let groups = allDaySheet
     let id = RestRingModel.currentExercise(
       ids: groups.map(\.id), expanded: expandedAllDayExerciseID,
@@ -2671,8 +2693,10 @@ extension TodayWorkoutViewModel {
     telemetry.logged(
       drafts[rowIndex], completed: completed, failed: failed, recorder: telemetry.capture())
     recordingGeneration += 1
+    let wasCompleted = drafts[rowIndex].completed
     drafts[rowIndex] = draft
     state = .loaded(plan: day, drafts: drafts)
+    didSaveSet(draft, wasCompleted: wasCompleted, startsRestTimer: startsRestTimer)
     actionErrorMessage = nil
     return true
   }
@@ -2767,12 +2791,14 @@ extension TodayWorkoutViewModel {
 
 // MARK: - All-day sheet (spec 107)
 extension TodayWorkoutViewModel {
-  private func prefillAllDayPercentages() {
+  private func prefillAllDayAnchors() {
     guard case .loaded(let day, var drafts) = state else { return }
     for index in drafts.indices {
       let row = drafts[index]
-      guard case .percentage = row.prescribed.intensity,
-        row.prescribed.allowsWeightSuggestion, !row.hasSavedRecord,
+      guard row.prescribed.usesAnchorWeight, !row.completed, !row.failed,
+        !row.hasSavedRecord
+          || (row.prescribed.topSetDropKg != nil
+            && (row.actualWeight == nil || row.actualWeight == row.allDayOriginalWeight)),
         editedDraftFields[draftIdentity(for: row)]?.contains(.weight) != true
       else { continue }
       var inputs = drafts
@@ -2783,6 +2809,11 @@ extension TodayWorkoutViewModel {
           currentE1RMKg: suggestionE1RMByExercise[row.exerciseID],
           registeredOneRMKg: onboardingProfile?.registeredOneRMKg(for: row.liftFamily)
         ).suggestion?.weightKg
+      // An effort-only edit saves the draft too. Keep its automatic weight live
+      // without taking ownership of any manual or previously logged weight.
+      if row.prescribed.topSetDropKg != nil {
+        drafts[index].allDayOriginalWeight = drafts[index].actualWeight
+      }
     }
     state = .loaded(plan: day, drafts: drafts)
   }
@@ -2802,6 +2833,7 @@ extension TodayWorkoutViewModel {
   func toggleAllDayExpansion(_ exerciseID: UUID) {
     guard !pastDayIsReadOnly else { return }
     guard let day = currentDay else { return }
+    lastRestSetID = nil
     if expandedAllDayExerciseID == exerciseID {
       allDayExpansion.removeValue(forKey: day.id)
     } else {
@@ -2907,7 +2939,6 @@ extension TodayWorkoutViewModel {
     -> Bool
   {
     guard !pastDayIsReadOnly else { return false }
-    defer { prefillAllDayPercentages() }
     guard let drafts = currentDrafts, drafts.indices.contains(rowIndex) else { return false }
     if drafts[rowIndex].isWarmup && drafts[rowIndex].actualWeight == nil, let day = currentDay {
       return storeUnfilledDraft(drafts[rowIndex], day: day)

@@ -96,3 +96,24 @@ import ViewInspector
   }
   #expect(AllDayExerciseSummary.build(rows: [draft]).segments.first?.load == "120")
 }
+
+@MainActor
+@Test func allDayTopSetDropShowsPrescriptionAndCalculationBelowWeight() throws {
+  let set = PrescribedSet(
+    id: UUID(), setIndex: 1, intensity: .rpe(7), topSetDropKg: 10, loadMode: .freeWeight, reps: 5)
+  var draft = AllDaySummaryTests.rows([set])[0]
+  let pending = AllDaySetRow(draft: draft, viewModel: nil, editable: true, onVideo: {})
+  _ = try pending.inspect().find(text: "RPE 7")
+  _ = try pending.inspect().find(
+    text: studentCopy("顶组 −10", traditional: "頂組 −10", english: "Top set −10"))
+  _ = try pending.inspect().find(
+    text: studentCopy("先完成顶组", traditional: "先完成頂組", english: "Finish the top set first"))
+  _ = try AllDayWeightValue(draft: draft, unit: .lb).inspect().find(
+    text: studentCopy("顶组 −22", traditional: "頂組 −22", english: "Top set −22"))
+  draft.actualWeight = 190
+  let ready = AllDaySetRow(draft: draft, viewModel: nil, editable: true, onVideo: {})
+  _ = try ready.inspect().find(text: "190")
+  _ = try ready.inspect().find(
+    text: studentCopy("按顶组 200 kg 换算", traditional: "按頂組 200 kg 換算", english: "From top set 200 kg")
+  )
+}

@@ -188,3 +188,44 @@ import Testing
   await restored.load(dayID: plan.days[0].id, studentID: student)
   #expect(restored.previousAllDayEffort(for: row) == .rir)
 }
+
+@MainActor
+@Test func allDayTopSetDropTracksTheCheckedTopAndProtectsRecordedWeights() async throws {
+  let original = StudentAddedTestPlan.unsettledDemo().days[0]
+  let exercise = try #require(original.exercises.first?.exercise)
+  let top = PrescribedSet(id: UUID(), setIndex: 0, reps: 3, rpe: 8)
+  let drops: [Decimal] = [5, 7.5, 10]
+  let backoffs = drops.enumerated().map { index, drop in
+    PrescribedSet(
+      id: UUID(), setIndex: index + 1, intensity: index == 0 ? .rpe(7) : nil,
+      topSetDropKg: drop, loadMode: .freeWeight, reps: 5)
+  }
+  let slot = StudentPlanExercise(
+    id: UUID(), exercise: exercise, sequenceIndex: 0, prescribedSets: [top] + backoffs)
+  let day = StudentPlanDay(id: UUID(), date: original.date, exercises: [slot])
+  let plan = StudentPlanView(cycleID: UUID(), weekIndex: 1, startDate: day.date, days: [day])
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(
+      store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan])),
+    logs: InMemoryStudentTrainingLogRepository())
+  await model.load(dayID: day.id, studentID: StudentDemoSeed.studentID)
+  func weights() -> [Decimal?] { model.currentDrafts?.dropFirst().map(\.actualWeight) ?? [] }
+  #expect(weights() == [nil, nil, nil])
+  model.updateWeight(rowIndex: 0, weight: 100)
+  await model.cycleSetResult(id: top.id)
+  #expect(weights() == [95, 92.5, 90])
+  model.updateRPE(rowIndex: 2, rpe: 6)
+  #expect(await model.saveAllDayRow(rowIndex: 2))
+  model.updateWeight(rowIndex: 1, weight: 120)
+  await model.cycleSetResult(id: backoffs[0].id)
+  await model.load(dayID: day.id, studentID: StudentDemoSeed.studentID)
+  #expect(weights() == [120, 92.5, 90])
+  model.updateWeight(rowIndex: 0, weight: 105)
+  #expect(await model.saveAllDayRow(rowIndex: 0))
+  #expect(weights() == [120, 97.5, 95])
+  #expect(model.currentDrafts?[2].topSetHint != nil)
+  #expect(model.currentDrafts?[2].actualRPE == 6)
+  await model.cycleSetResult(id: top.id)
+  await model.cycleSetResult(id: top.id)
+  #expect(weights() == [120, nil, nil])
+}

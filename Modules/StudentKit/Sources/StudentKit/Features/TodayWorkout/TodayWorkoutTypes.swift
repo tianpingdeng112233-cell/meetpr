@@ -28,8 +28,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
   public let isMainLift: Bool
   /// Competition-family resolution from the canonical spec 050 resolver.
   public let liftFamily: LiftFamily?
-  /// Backend `plan_exercises.sort_order`; top-set anchors only inspect rows
-  /// with a strictly lower value.
+  /// Used for top-set fallback to earlier exercises.
   public let planExerciseSortOrder: Int
   public var prescribed: PrescribedSet
   /// Optional local-only metadata; old cached drafts decode without these keys.
@@ -179,6 +178,7 @@ public struct ExerciseReference: Equatable, Sendable {
 
 struct SetWeightSuggestion: Equatable, Sendable {
   enum Basis: Equatable, Sendable {
+    case topSetDrop
     case previousSet
     case e1RM(Double)
     /// Most recent logged weight for this exercise from an earlier session

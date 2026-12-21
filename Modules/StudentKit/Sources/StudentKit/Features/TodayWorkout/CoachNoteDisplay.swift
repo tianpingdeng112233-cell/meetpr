@@ -1,3 +1,4 @@
+import CoreModels
 import DesignSystem
 import Foundation
 import SwiftUI
@@ -9,6 +10,11 @@ enum CoachNoteDisplay {
 
   static func heroLowerNote(isEditable: Bool, notes: String?, coachNote: String?) -> String? {
     text(isEditable ? coachNote : notes)
+  }
+
+  static func historyNote(_ set: PrescribedSet?) -> String? {
+    guard let set else { return nil }
+    return set.topSetDropKg == nil ? text(set.coachNote) : set.visibleCoachNote
   }
 
   static func text(_ raw: String?) -> String? {
