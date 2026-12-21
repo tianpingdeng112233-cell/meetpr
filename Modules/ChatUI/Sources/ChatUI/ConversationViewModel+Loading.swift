@@ -11,20 +11,22 @@ extension ConversationViewModel {
       return
     }
     isLoading = true
-    defer { isLoading = false }
+    defer {
+      isLoading = false
+      if realtimeRefreshPending && !Task.isCancelled { scheduleRealtimeRefresh() }
+    }
     do {
       let query = try ChatMessageQuery.latest(limit: pageLimit)
       let page = try await repository.fetchMessages(in: conversationID, query: query)
-      merge(page.messages, obtainedAt: now())
-      updateOtherLastRead(page.otherLastRead)
+      mergeLatestPage(page)
       hasMoreHistory = page.hasMore
-      synchronizeOutbox()
       error = nil
       didFinishInitialLoad = true
+      needsMessageRefresh = false
       bindingInvalidationReported = false
       await markReadIfNeeded(from: page.messages)
     } catch {
-      handle(error)
+      handleRefreshFailure(error)
     }
   }
 
@@ -55,6 +57,7 @@ extension ConversationViewModel {
     isPolling = true
     let ownerID = UUID()
     pollingOwnerID = ownerID
+    if realtimeRefreshPending { scheduleRealtimeRefresh() }
     startPollingWorkerIfNeeded()
 
     await withTaskCancellationHandler {
@@ -76,10 +79,12 @@ extension ConversationViewModel {
   public func pollOnce() async {
     do {
       try await pollTick()
+      try Task.checkCancellation()
+      needsMessageRefresh = false
       error = nil
       bindingInvalidationReported = false
     } catch {
-      handle(error)
+      if !Task.isCancelled { handleRefreshFailure(error) }
     }
   }
 
@@ -163,8 +168,26 @@ extension ConversationViewModel {
     }
   }
 
+  // Realtime delivers pointers, not message bodies. A failed HTTP fetch needs
+  // another attempt even if the socket stays up and no new event arrives.
+  private func handleRefreshFailure(_ error: any Error) {
+    handle(error)
+    switch error {
+    case APIError.httpStatus(let status, _):
+      needsMessageRefresh = status == 408 || (500...599).contains(status)
+    case is APIError, is ChatRepositoryError, is SessionStateReaderError, is DecodingError,
+      is ChatQueryValidationError:
+      needsMessageRefresh = false
+    default:
+      needsMessageRefresh = true
+    }
+    startPollingWorkerIfNeeded()
+  }
+
   private func startPollingWorkerIfNeeded() {
-    guard isPolling, !isRealtimeConnected, pollingWorker == nil else { return }
+    guard isPolling, !isRealtimeConnected || needsMessageRefresh, pollingWorker == nil else {
+      return
+    }
     pollingGeneration &+= 1
     let generation = pollingGeneration
     pollingWorker = Task { @MainActor [weak self] in
@@ -195,30 +218,33 @@ extension ConversationViewModel {
       }
     }
     while !Task.isCancelled, generation == pollingGeneration {
-      do {
-        try await waitForPoll()
-        guard
-          !Task.isCancelled,
-          generation == pollingGeneration,
-          !isRealtimeConnected
-        else { return }
-        try await pollTick()
-        error = nil
-        bindingInvalidationReported = false
-      } catch {
-        if error.isChatTaskCancellation || Task.isCancelled {
-          return
+      do { try await waitForPoll() } catch { return }
+      guard !Task.isCancelled, generation == pollingGeneration else { return }
+      if isRealtimeConnected {
+        if needsMessageRefresh && !isLoading && realtimeRefreshTask == nil {
+          scheduleRealtimeRefresh()
         }
-        handle(error)
+        return
       }
+      // A cancelled request does not end the visible conversation's lifetime.
+      if !isLoading { await pollOnce() }
     }
   }
 
   private func handleRealtime(_ state: RealtimeConnectionState) {
     switch state {
     case .connected:
+      guard !isRealtimeConnected else { return }
       isRealtimeConnected = true
       suspendPollingWorker()
+      // A reconnect before the first fallback tick can otherwise miss a message.
+      if isLoading || didFinishInitialLoad || needsMessageRefresh {
+        if isPolling {
+          scheduleRealtimeRefresh()
+        } else {
+          realtimeRefreshPending = true
+        }
+      }
     case .disconnected:
       isRealtimeConnected = false
       startPollingWorkerIfNeeded()
@@ -244,7 +270,7 @@ extension ConversationViewModel {
   }
 
   private func scheduleRealtimeRefresh() {
-    if realtimeRefreshTask != nil {
+    if isLoading || realtimeRefreshTask != nil {
       realtimeRefreshPending = true
       return
     }
@@ -253,30 +279,27 @@ extension ConversationViewModel {
       repeat {
         realtimeRefreshPending = false
         await pollOnce()
-      } while realtimeRefreshPending && !Task.isCancelled
+      } while realtimeRefreshPending && !Task.isCancelled && !isLoading
       realtimeRefreshTask = nil
     }
   }
 
   private func pollTick() async throws {
     var query: ChatMessageQuery
-    // A tick with nothing local has to bootstrap from the newest page; only
-    // after that does polling mean "everything newer than what I hold".
-    let isBootstrappingFromLatest = messages.last?.seq == nil
-    if let maximumSequence = messages.last?.seq {
-      query = try .after(seq: maximumSequence, limit: pageLimit)
+    let isBootstrappingFromLatest = lastFetchedSequence == nil
+    if let lastFetchedSequence {
+      query = try .after(seq: lastFetchedSequence, limit: pageLimit)
     } else {
       query = try .latest(limit: pageLimit)
     }
 
     var incomingMessages: [ChatMessage] = []
     while true {
-      let previousMaximum = messages.last?.seq
+      let previousMaximum = lastFetchedSequence
       let page = try await repository.fetchMessages(in: conversationID, query: query)
+      try Task.checkCancellation()
       incomingMessages.append(contentsOf: page.messages)
-      merge(page.messages, obtainedAt: now())
-      updateOtherLastRead(page.otherLastRead)
-      synchronizeOutbox()
+      mergeLatestPage(page)
 
       if isBootstrappingFromLatest {
         // On a latest page `hasMore` means older history exists — the opposite
@@ -287,12 +310,8 @@ extension ConversationViewModel {
         break
       }
 
-      guard page.hasMore else {
-        break
-      }
-      guard
-        let nextSequence = messages.last?.seq,
-        previousMaximum == nil || nextSequence > (previousMaximum ?? 0)
+      guard page.hasMore, let nextSequence = lastFetchedSequence,
+        nextSequence > (previousMaximum ?? 0)
       else {
         break
       }

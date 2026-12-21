@@ -110,6 +110,10 @@ public final class ConversationViewModel {
   @ObservationIgnored var latestAppliedReadSequence = 0
   @ObservationIgnored var bindingInvalidationReported = false
   @ObservationIgnored var isRealtimeConnected = false
+  @ObservationIgnored var needsMessageRefresh = false
+  // Outbox confirmations can jump over unread messages. Only a fetched page
+  // establishes how far incremental reads have actually caught up.
+  @ObservationIgnored private(set) var lastFetchedSequence: Int?
   @ObservationIgnored var realtimeEventTask: Task<Void, Never>?
   @ObservationIgnored var realtimeStateTask: Task<Void, Never>?
   @ObservationIgnored var realtimeRefreshTask: Task<Void, Never>?
@@ -232,6 +236,16 @@ public final class ConversationViewModel {
       return .read
     }
     return .delivered
+  }
+
+  func mergeLatestPage(_ page: ChatMessagePage) {
+    merge(page.messages, obtainedAt: now())
+    updateOtherLastRead(page.otherLastRead)
+    synchronizeOutbox()
+    let sequences = page.messages.filter { $0.conversationID == conversationID }.map(\.seq)
+    if let latest = sequences.max(), latest > (lastFetchedSequence ?? 0) {
+      lastFetchedSequence = latest
+    }
   }
 
   public func message(withID messageID: UUID) -> ChatMessage? {
