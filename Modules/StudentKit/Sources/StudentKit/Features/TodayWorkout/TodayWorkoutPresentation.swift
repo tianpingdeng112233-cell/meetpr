@@ -350,7 +350,8 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
     guard
       let firstBackoffIndex = exerciseDrafts.firstIndex(where: {
         if $0.prescribed.allowsWeightSuggestion, case .percentage = $0.prescribed.intensity {
-          return $0.prescribed.effectivePercentageAnchor == .topSet
+          return $0.prescribed.refRowKey == nil
+            && $0.prescribed.effectivePercentageAnchor == .topSet
         }
         return false
       })
@@ -375,7 +376,14 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
       .map(StudentFormatting.decimal) ?? "—"
 
     let set = draft.prescribed
-    if let drop = set.topSetDropKg {
+    if set.refRowKey != nil, set.usesAnchorWeight {
+      let weight = draft.actualWeight.map(StudentFormatting.decimal)
+      return ExerciseSetRecord.PrescriptionDisplay(
+        weightPrimary: weight ?? draft.pendingAnchorText(unit: .kg) ?? "—",
+        weightUnit: weight == nil ? nil : "kg", weightSecondary: nil,
+        rpeText: rpeText, emphasis: .primary)
+    }
+    if let drop = set.topSetDropKg, set.usesAnchorWeight {
       return ExerciseSetRecord.PrescriptionDisplay(
         weightPrimary: StudentFormatting.topSetDrop([drop]),
         weightSecondary: draft.topSetHint, rpeText: rpeText, emphasis: .primary)
@@ -440,6 +448,7 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
       )
     }
 
+    if drafts.contains(where: { $0.prescribed.hasExplicitAnchor }) { return nil }
     if drafts.allSatisfy({ $0.liftFamily == nil }) {
       return StudentStrings.localized(.todayWorkoutTypes023)
     }

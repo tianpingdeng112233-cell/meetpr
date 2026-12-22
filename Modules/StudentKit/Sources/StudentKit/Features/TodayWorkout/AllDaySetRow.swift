@@ -42,6 +42,8 @@ struct AllDaySetRow: View {
     .minimumScaleFactor(0.75)
     .accessibilityIdentifier("todayWorkout.set.\(draft.id.uuidString).number")
 
+    let unit = viewModel?.onboardingProfile?.unitPreference ?? .kg
+    let hint = viewModel?.referenceHint(for: draft, unit: unit)
     HStack(spacing: MeetPRSpacing.zero) {
       if draft.isWarmup || removable {
         number.foregroundStyle(Color.MeetPR.goldText)
@@ -76,8 +78,7 @@ struct AllDaySetRow: View {
       if editing {
         VStack(alignment: .leading, spacing: MeetPRSpacing.point2) {
           AllDayInlineEditor(draft: draft, viewModel: viewModel, keypad: keypad)
-          let unit = viewModel?.onboardingProfile?.unitPreference ?? .kg
-          if let hint = draft.topSetHint {
+          if let hint = hint ?? draft.topSetHint {
             AllDayTarget(value: hint)
           } else if let target = draft.rangeLabel(unit: unit) {
             let effort = draft.prescribed.intensity.flatMap { intensity -> String? in
@@ -93,12 +94,20 @@ struct AllDaySetRow: View {
           }
         }
       } else {
-        AllDaySetValues(
-          draft: draft, shortReps: shortReps,
-          previousEffort: viewModel?.previousAllDayEffort(for: draft),
-          unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
-          editable: editable, onEdit: openEditor
-        )
+        VStack(alignment: .leading, spacing: MeetPRSpacing.zero) {
+          AllDaySetValues(
+            draft: draft, shortReps: shortReps,
+            previousEffort: viewModel?.previousAllDayEffort(for: draft),
+            unit: unit, editable: editable, onEdit: openEditor
+          )
+          if let hint {
+            Text(hint)
+              .font(.MeetPR.body(size: MeetPRFontMetrics.size11))
+              .foregroundStyle(Color.MeetPR.goldText)
+              .fixedSize(horizontal: false, vertical: true)
+              .padding(.bottom, MeetPRSpacing.space2)
+          }
+        }
       }
       if draft.isWarmup {
         Color.clear.frame(width: MeetPRSpacing.point48, height: MeetPRSpacing.point48)
@@ -231,7 +240,9 @@ private struct AllDaySetValues: View {
               draft.prescribed.weightRange != nil, let originalEffort
             {
               AllDayTarget(value: originalEffort)
-            } else if case .percentage(let value) = draft.prescribed.intensity {
+            } else if case .percentage(let value) = draft.prescribed.intensity,
+              draft.pendingAnchorText(unit: unit) == nil
+            {
               let plain = StudentFormatting.decimal(value) + "%"
               AllDayTarget(
                 value: draft.prescribed.allowsWeightSuggestion

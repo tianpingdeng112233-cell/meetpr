@@ -197,6 +197,7 @@ public struct PlanDayDTO: Codable, Equatable, Sendable {
 
 public struct PlanExerciseDTO: Codable, Equatable, Sendable {
   public let id: UUID
+  public let rowKey: UUID?
   public let planDayID: UUID
   public let exerciseID: UUID
   public let isMainLift: Bool
@@ -206,6 +207,7 @@ public struct PlanExerciseDTO: Codable, Equatable, Sendable {
 
   public init(
     id: UUID,
+    rowKey: UUID? = nil,
     planDayID: UUID,
     exerciseID: UUID,
     isMainLift: Bool,
@@ -214,6 +216,7 @@ public struct PlanExerciseDTO: Codable, Equatable, Sendable {
     sets: [PlanSetDTO] = []
   ) {
     self.id = id
+    self.rowKey = rowKey
     self.planDayID = planDayID
     self.exerciseID = exerciseID
     self.isMainLift = isMainLift
@@ -224,6 +227,7 @@ public struct PlanExerciseDTO: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case id
+    case rowKey
     case planDayID = "planDayId"
     case exerciseID = "exerciseId"
     case isMainLift
@@ -243,6 +247,10 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
   public let targetValue: Decimal?
   public let loadMode: PlanLoadMode?
   public let topSetDropKg: Decimal?
+  public let refRowKey: UUID?
+  public let refSetNumber: Int?
+  public let refActualKg: Decimal?
+  public let pctLift: LiftFamily?
   public let targetPct: Decimal?
   public let percentageAnchor: PercentageAnchor?
   public let targetRPE: Decimal?
@@ -268,6 +276,10 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     targetValue: Decimal?,
     loadMode: PlanLoadMode? = nil,
     topSetDropKg: Decimal? = nil,
+    refRowKey: UUID? = nil,
+    refSetNumber: Int? = nil,
+    refActualKg: Decimal? = nil,
+    pctLift: LiftFamily? = nil,
     targetPct: Decimal? = nil,
     percentageAnchor: PercentageAnchor? = nil,
     targetRPE: Decimal? = nil,
@@ -291,6 +303,10 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     self.targetValue = targetValue
     self.loadMode = loadMode
     self.topSetDropKg = topSetDropKg
+    self.refRowKey = refRowKey
+    self.refSetNumber = refSetNumber
+    self.refActualKg = refActualKg
+    self.pctLift = pctLift
     self.targetPct = targetPct
     self.percentageAnchor = percentageAnchor
     self.targetRPE = targetRPE
@@ -317,6 +333,11 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     targetValue = try container.decodeDecimalIfPresent(forKey: .targetValue)
     loadMode = try container.decodeIfPresent(PlanLoadMode.self, forKey: .loadMode)
     topSetDropKg = try container.decodeDecimalIfPresent(forKey: .topSetDropKg)
+    refRowKey = try container.decodeIfPresent(UUID.self, forKey: .refRowKey)
+    refSetNumber = try container.decodeIfPresent(Int.self, forKey: .refSetNumber)
+    refActualKg = try container.decodeDecimalIfPresent(forKey: .refActualKg)
+    pctLift = try container.decodeIfPresent(String.self, forKey: .pctLift)
+      .flatMap(LiftFamily.init(rawValue:))
     targetPct = try container.decodeDecimalIfPresent(forKey: .targetPct)
     percentageAnchor = PercentageAnchor(
       wireValue: try container.decodeIfPresent(String.self, forKey: .percentageAnchor)
@@ -345,6 +366,10 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     try container.encodeDecimalStringIfPresent(targetValue, forKey: .targetValue)
     try container.encodeIfPresent(loadMode, forKey: .loadMode)
     try container.encodeDecimalStringIfPresent(topSetDropKg, forKey: .topSetDropKg)
+    try container.encodeIfPresent(refRowKey, forKey: .refRowKey)
+    try container.encodeIfPresent(refSetNumber, forKey: .refSetNumber)
+    try container.encodeDecimalStringIfPresent(refActualKg, forKey: .refActualKg)
+    try container.encodeIfPresent(pctLift, forKey: .pctLift)
     try container.encodeDecimalStringIfPresent(targetPct, forKey: .targetPct)
     try container.encodeIfPresent(percentageAnchor?.rawValue, forKey: .percentageAnchor)
     try container.encodeDecimalStringIfPresent(targetRPE, forKey: .targetRPE)
@@ -363,23 +388,15 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case id
     case planExerciseID = "planExerciseId"
-    case setNumber
-    case targetReps
-    case targetRepsMax
-    case intensityMode
-    case targetValue
-    case loadMode
-    case topSetDropKg
+    case setNumber, targetReps, targetRepsMax
+    case intensityMode, targetValue, loadMode, topSetDropKg
+    case refRowKey, refSetNumber, refActualKg, pctLift
     case targetPct
     case percentageAnchor = "pctAnchor"
     // `convertFromSnakeCase` normalizes `target_rpe` to `targetRpe`.
     case targetRPE = "targetRpe"
-    case rirTarget
-    case rpeLow
-    case rpeHigh
-    case weightLow
-    case weightHigh
-    case targetWeight
+    case rirTarget, rpeLow, rpeHigh
+    case weightLow, weightHigh, targetWeight
     case setType
     case restSeconds
     case coachNote

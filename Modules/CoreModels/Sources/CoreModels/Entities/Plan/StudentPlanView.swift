@@ -227,31 +227,6 @@ public struct StudentPlanSequence: Equatable, Sendable {
   }
 }
 
-public struct StudentPlanExercise: Codable, Hashable, Sendable, Identifiable {
-  public let id: UUID
-  public let exercise: Exercise
-  public let sequenceIndex: Int
-  public let prescribedSets: [PrescribedSet]
-  /// Exercise-level coach note (backend `plan_exercises.notes`) — the free-text
-  /// 备注 the coach writes in the web plan editor. `nil` for pre-existing
-  /// cached projections and unannotated exercises.
-  public let notes: String?
-
-  public init(
-    id: UUID,
-    exercise: Exercise,
-    sequenceIndex: Int,
-    prescribedSets: [PrescribedSet],
-    notes: String? = nil
-  ) {
-    self.id = id
-    self.exercise = exercise
-    self.sequenceIndex = sequenceIndex
-    self.prescribedSets = prescribedSets
-    self.notes = notes
-  }
-}
-
 /// A single prescribed set the student is asked to perform.
 /// `setIndex` is zero-based throughout the execution domain.
 /// `reps` is the single target or lower bound; `repsMax` is the optional upper
@@ -261,6 +236,8 @@ public struct StudentPlanExercise: Codable, Hashable, Sendable, Identifiable {
 public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   public let id: UUID
   public let setIndex: Int
+  /// Wire identity for references. Older snapshots only recorded the log position.
+  public let setNumber: Int?
   public let setType: SetType
   public let weightKg: Decimal?
   let usesLegacyBodyweightMarker: Bool
@@ -272,6 +249,10 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   }
   public let intensity: PrescribedIntensity?
   public let topSetDropKg: Decimal?
+  public let refRowKey: UUID?
+  public let refSetNumber: Int?
+  public let refActualKg: Decimal?
+  public let pctLift: LiftFamily?
   /// Percentage reference. Missing cached values retain the backend contract's
   /// default registered-1RM meaning.
   public let percentageAnchor: PercentageAnchor?
@@ -286,12 +267,17 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   public init(
     id: UUID,
     setIndex: Int,
+    setNumber: Int? = nil,
     setType: SetType = .working,
     weightKg: Decimal? = nil,
     weightRange: ClosedRange<Decimal>? = nil,
     usesLegacyBodyweightMarker: Bool = false,
     intensity: PrescribedIntensity? = nil,
     topSetDropKg: Decimal? = nil,
+    refRowKey: UUID? = nil,
+    refSetNumber: Int? = nil,
+    refActualKg: Decimal? = nil,
+    pctLift: LiftFamily? = nil,
     percentageAnchor: PercentageAnchor? = nil,
     loadMode: PlanLoadMode? = nil,
     reps: Int? = nil,
@@ -302,6 +288,7 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   ) {
     self.id = id
     self.setIndex = setIndex
+    self.setNumber = setNumber
     self.setType = setType
     self.weightKg = weightKg
     self.independentWeightRange = weightRange
@@ -313,6 +300,10 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
       self.percentageAnchor = percentageAnchor
     }
     self.topSetDropKg = topSetDropKg
+    self.refRowKey = refRowKey
+    self.refSetNumber = refSetNumber
+    self.refActualKg = refActualKg
+    self.pctLift = pctLift
     self.loadMode = loadMode
     self.reps = reps
     self.repsMax = repsMax
@@ -323,6 +314,7 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     id = try container.decode(UUID.self, forKey: .id)
+    setNumber = try container.decodeIfPresent(Int.self, forKey: .setNumber)
     setIndex = try container.decode(Int.self, forKey: .setIndex)
     setType = try container.decodeIfPresent(SetType.self, forKey: .setType) ?? .working
     weightKg = try container.decodeDecimalIfPresent(forKey: .weightKg)
@@ -344,6 +336,11 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
       percentageAnchor = decodedPercentageAnchor
     }
     topSetDropKg = try container.decodeDecimalIfPresent(forKey: .topSetDropKg)
+    refRowKey = try container.decodeIfPresent(UUID.self, forKey: .refRowKey)
+    refSetNumber = try container.decodeIfPresent(Int.self, forKey: .refSetNumber)
+    refActualKg = try container.decodeDecimalIfPresent(forKey: .refActualKg)
+    pctLift = try container.decodeIfPresent(String.self, forKey: .pctLift)
+      .flatMap(LiftFamily.init(rawValue:))
     loadMode = try container.decodeIfPresent(PlanLoadMode.self, forKey: .loadMode)
     usesLegacyBodyweightMarker =
       try container.decodeIfPresent(Bool.self, forKey: .usesLegacyBodyweightMarker)
@@ -355,6 +352,7 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(id, forKey: .id)
+    try container.encodeIfPresent(setNumber, forKey: .setNumber)
     try container.encode(setIndex, forKey: .setIndex)
     try container.encode(setType, forKey: .setType)
     try container.encodeDecimalStringIfPresent(weightKg, forKey: .weightKg)
@@ -364,6 +362,10 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     try container.encodeIfPresent(intensity, forKey: .intensity)
     try container.encodeIfPresent(percentageAnchor, forKey: .percentageAnchor)
     try container.encodeDecimalStringIfPresent(topSetDropKg, forKey: .topSetDropKg)
+    try container.encodeIfPresent(refRowKey, forKey: .refRowKey)
+    try container.encodeIfPresent(refSetNumber, forKey: .refSetNumber)
+    try container.encodeDecimalStringIfPresent(refActualKg, forKey: .refActualKg)
+    try container.encodeIfPresent(pctLift, forKey: .pctLift)
     try container.encodeIfPresent(loadMode, forKey: .loadMode)
     if loadMode == .bodyweight {
       try container.encode(usesLegacyBodyweightMarker, forKey: .usesLegacyBodyweightMarker)
@@ -375,17 +377,14 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
 
   private enum CodingKeys: String, CodingKey {
     case id
-    case setIndex
+    case setIndex, setNumber
     case setType
     case weightKg
     case intensity
     case weightRange, usesLegacyBodyweightMarker
     case topSetDropKg, percentageAnchor, loadMode
-    case reps
-    case repsMax
-    case rpe
-    case restSeconds
-    case coachNote
+    case refRowKey, refSetNumber, refActualKg, pctLift
+    case reps, repsMax, rpe, restSeconds, coachNote
   }
 
   /// Compatibility accessor for legacy RPE-only consumers. Other intensity

@@ -10,6 +10,7 @@ public actor EventQueueStore {
   private let now: @Sendable () -> Date
   private var queue = PersistedAnalyticsQueue()
   private var hasLoaded = false
+  private var permit = CollectionPermit()
 
   public init(
     directory: URL? = nil,
@@ -24,7 +25,12 @@ public actor EventQueueStore {
     self.now = now
   }
 
+  func bind(to permit: CollectionPermit) {
+    self.permit = permit
+  }
+
   func enqueue(_ event: AnalyticsEnvelope, origin: EventOrigin? = nil) {
+    guard permit.active else { return }
     loadIfNeeded()
     pruneExpired()
     queue.origins[event.id] = origin
@@ -34,6 +40,7 @@ public actor EventQueueStore {
   }
 
   func enqueue(_ payload: FrictionFeedbackPayload) {
+    guard permit.active else { return }
     loadIfNeeded()
     pruneExpired()
     queue.feedback.append(payload)
@@ -142,13 +149,12 @@ public actor EventQueueStore {
   private func persist() {
     let retained = Set(queue.events.map(\.id))
     queue.origins = queue.origins.filter { retained.contains($0.key) }
-    do {
-      try FileManager.default.createDirectory(
+    guard let data = try? Self.encoder.encode(queue) else { return }
+    // Finish a write before revocation, or skip it. A late retry must never recreate the queue.
+    permit.writeIfActive {
+      try? FileManager.default.createDirectory(
         at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-      let data = try Self.encoder.encode(queue)
-      try data.write(to: fileURL, options: .atomic)
-    } catch {
-      // Analytics must never affect the feature that emitted it.
+      try? data.write(to: fileURL, options: .atomic)
     }
   }
 

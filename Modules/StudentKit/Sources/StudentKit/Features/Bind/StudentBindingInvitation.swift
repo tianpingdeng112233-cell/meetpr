@@ -9,7 +9,7 @@ public struct StudentBindingInvitation: Sendable {
   var coachName: String { pending?.coachDisplayName ?? StudentStrings.localized(.bindGateView004) }
   var profileTitle: String {
     pending == nil
-      ? StudentStrings.localized(.shellInvite)
+      ? StudentStrings.localized(.shellProfileConnect)
       : StudentStrings.replacing(.shellPendingCoach, values: [coachName])
   }
 }
@@ -57,7 +57,8 @@ struct BindingInvitationCard: View {
       } else {
         Text(StudentStrings.localized(prompt)).font(.headline)
         GoldCTA(
-          StudentStrings.localized(.shellInvite), sub: nil, icon: .none, action: invitation.open)
+          StudentStrings.localized(.shellConnectCoach), sub: nil, icon: .none,
+          action: invitation.open)
       }
     }
     .padding(MeetPRSpacing.space4)
