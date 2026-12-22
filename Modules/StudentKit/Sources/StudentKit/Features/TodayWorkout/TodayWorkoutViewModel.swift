@@ -1042,11 +1042,12 @@ public final class TodayWorkoutViewModel {
   }
 
   func cycleSetResult(id: UUID) async {
-    guard let rows = currentDrafts, let index = rows.firstIndex(where: { $0.id == id }),
-      !rows[index].isStudentAdded, !allDayWriting
+    guard let day = currentDay, let rows = currentDrafts,
+      let index = rows.firstIndex(where: { $0.id == id }), !allDayWriting
     else { return }
     let row = rows[index]
-    let operation = telemetry.operation("single", day: currentDay?.id)
+    guard !row.isStudentAdded, !row.isExtra, !row.isWarmup else { return }
+    let operation = telemetry.operation("single", day: day.id)
     let failed = row.completed && !row.failed && !row.needsTrainingResult
     let saved = await persist(rowIndex: index, completed: !row.failed, failed: failed)
     telemetry.finish(operation, affected: saved ? 1 : 0)
@@ -1055,6 +1056,14 @@ public final class TodayWorkoutViewModel {
       inlineWarningFeedback += 1
     } else if !row.failed {
       inlineCompletionFeedback += 1
+      if row.needsTrainingResult, currentDay?.id == day.id, currentDay?.completedAt == nil,
+        !allPrescribedSetsRecorded, row.prescribed.setType != .warmup
+      {
+        restRing.start(
+          seconds: restSeconds(for: row), exercise: row.displayExerciseName, triggeredBy: row)
+      }
+    } else {
+      restRing.end(ifTriggeredBy: id)
     }
     telemetry.result(
       row, operation: operation, outcome: row.failed ? "cleared" : failed ? "failed" : "completed")
@@ -1274,12 +1283,16 @@ public final class TodayWorkoutViewModel {
     return success
   }
 
+  private var allPrescribedSetsRecorded: Bool {
+    guard let rows = currentDrafts else { return false }
+    let prescribed = rows.filter { !$0.isExtra && !$0.isStudentAdded }
+    return !prescribed.isEmpty && prescribed.allSatisfy { !$0.needsTrainingResult }
+  }
+
   private func finishIfAllRecorded(dayID: UUID) async {
     guard let day = currentDay, day.id == dayID, day.completedAt == nil,
-      let rows = currentDrafts
+      allPrescribedSetsRecorded
     else { return }
-    let prescribed = rows.filter { !$0.isExtra && !$0.isStudentAdded }
-    guard !prescribed.isEmpty, prescribed.allSatisfy({ !$0.needsTrainingResult }) else { return }
     restRing.completeToday()
     _ = await completeDay(day, presentsCelebration: true)
   }
@@ -1968,6 +1981,10 @@ public final class TodayWorkoutViewModel {
 
   var currentRestSeconds: Int {
     guard let row = currentRestExercise else { return restRing.settings.mainSeconds }
+    return restSeconds(for: row)
+  }
+
+  private func restSeconds(for row: SetRowDraft) -> Int {
     return RestRingModel.duration(
       coachSeconds: row.prescribed.restSeconds, isAccessory: row.isAccessory,
       main: restRing.settings.mainSeconds, accessory: restRing.settings.accessorySeconds)

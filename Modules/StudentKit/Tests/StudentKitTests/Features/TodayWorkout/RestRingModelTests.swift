@@ -12,6 +12,35 @@ import Testing
     RestRingModel.duration(coachSeconds: nil, isAccessory: true, main: 210, accessory: 90) == 90)
   #expect(
     RestRingModel.duration(coachSeconds: 1200, isAccessory: true, main: 180, accessory: 60) == 900)
+  #expect(
+    RestRingModel.duration(coachSeconds: 45, isAccessory: true, main: 180, accessory: 60) == 45)
+}
+
+@MainActor
+@Test func restRingRestartDuringDoneReplacesTheTriggerAndStartsSilently() {
+  let now = Date(timeIntervalSince1970: 1000)
+  var alerts: [RestRingModel.Alert] = []
+  let session = RestRingSession(
+    controller: NoOpRestTimerActivityController(), now: { now },
+    feedback: { if $0 != .silent { alerts.append($0) } })
+  let first = SetSyncQueueTests.draft()
+  let next = SetSyncQueueTests.draft()
+  session.settings.didPresentFirstSettings()
+  session.hintDidAppear()
+  session.start(seconds: 15, exercise: "Bench", triggeredBy: first)
+  #expect(!session.showsHint)
+  session.adjust(by: -15)
+  #expect(session.model.phase == .done)
+  alerts.removeAll()
+
+  session.start(seconds: 10, exercise: "Row", triggeredBy: next)
+  session.end(ifTriggeredBy: first.id)
+  #expect(session.model.phase == .running)
+  #expect(session.model.remaining(at: now) == 10)
+  #expect(session.model.exercise == "Row")
+  session.end(ifTriggeredBy: next.id)
+  #expect(session.model.phase == .idle)
+  #expect(alerts.isEmpty)
 }
 
 @Test func restRingRunsToDoneThenReturnsToIdleOnWallClock() {
