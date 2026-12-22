@@ -23,13 +23,18 @@
       }
       var days: [StudentPlanDay] = []
       var logs: [StudentSetLog] = []
+      if ProcessInfo.processInfo.arguments.contains("--spec132-cross-week") {
+        self.plan = Self.crossWeekPlan(today: today, logs: &logs)
+        self.logs = logs
+        return
+      }
       for session in 0..<48 {
         days.append(Self.trainingDay(session: session, today: today, logs: &logs))
       }
       let cycleID = DemoShowcase.id(3)
       self.logs = logs
       self.plan = StudentPlanView(
-        cycleID: cycleID, weekDateOptions: Self.weekDateOptions(days: &days),
+        cycleID: cycleID,
         handoff: .init(
           currentPlanID: cycleID,
           plans: [
@@ -225,13 +230,20 @@
       return points
     }
 
-    private static func trainingDay(session: Int, today: Date, logs: inout [StudentSetLog])
+  }
+
+  extension DemoShowcaseTraining {
+    private static func trainingDay(
+      session: Int, today: Date, logs: inout [StudentSetLog], offset: Int? = nil
+    )
       -> StudentPlanDay
     {
-      let week = session / 4 + 1
-      let slot = session % 4
-      let date = DemoShowcase.day((week - 1) * 7 + [0, 2, 4, 6][slot] - 44, from: today)
-      let completed = session < 25
+      let count = offset == nil ? 4 : 3
+      let week = session / count + 1
+      let slot = session % count
+      let date = DemoShowcase.day(
+        offset ?? ((week - 1) * 7 + [0, 2, 4, 6][slot] - 44), from: today)
+      let completed = offset.map { $0 < 0 } ?? (session < 25)
       let movements = Movement.schedule[slot]
       var exercises: [StudentPlanExercise] = []
       for (index, movement) in movements.enumerated() {
@@ -263,21 +275,35 @@
             notes: session == 25 && index == 0 ? "脚跟踩稳，杠铃在胸口停稳再推。今天前三组留两次余力。" : nil))
       }
       return StudentPlanDay(
-        id: DemoShowcase.id(100 + session), weekNumber: week, dayOfWeek: slot + 1,
-        sortOrder: session, date: DemoShowcase.planDate(date),
+        id: DemoShowcase.id(100 + session), weekNumber: week,
+        dayOfWeek: offset.map { ($0 + 12) % 7 + 1 } ?? (slot + 1), sortOrder: session,
+        date: DemoShowcase.planDate(date),
         completedAt: completed ? date.addingTimeInterval(19 * 3600) : nil,
         completionSource: completed ? "manual" : nil, exercises: exercises)
     }
-  }
 
-  extension DemoShowcaseTraining {
-    fileprivate static func weekDateOptions(days: inout [StudentPlanDay]) -> [WeekDateOptions]? {
-      guard ProcessInfo.processInfo.arguments.contains("--spec131-week-dates"),
-        let start = days.first(where: { $0.weekNumber == 7 })?.date
-      else { return nil }
-      days.removeAll { $0.weekNumber == 7 && $0.dayOfWeek == 4 }
-      let dates = (0..<7).map { start.addingTimeInterval(Double($0 * 86_400)) }
-      return [WeekDateOptions(weekNumber: 7, dates: dates)]
+    fileprivate static func crossWeekPlan(
+      today: Date, logs: inout [StudentSetLog]
+    ) -> StudentPlanView {
+      var days = [StudentPlanDay]()
+      let monday = DemoShowcase.day(
+        -((Calendar.current.component(.weekday, from: today) + 5) % 7), from: today)
+      // The Wednesday start puts Tuesday W2D3 and Wednesday W3D1 in the same strip.
+      for (index, offset) in [-12, -10, -8, -2, -1, 1, 2, 4, 6, 9, 11, 13].enumerated() {
+        days.append(Self.trainingDay(session: index, today: monday, logs: &logs, offset: offset))
+      }
+      let cycle = DemoShowcase.id(3)
+      return StudentPlanView(
+        cycleID: cycle, dateWindow: .init(from: DemoShowcase.planDate(monday), to: nil),
+        handoff: .init(
+          currentPlanID: cycle,
+          plans: [
+            .init(
+              id: cycle, name: "冬季力量期", weeks: 4, completedTrainingDays: 5,
+              totalTrainingDays: days.count, status: .current)
+          ]),
+        weekIndex: 2, startDate: days[0].date, endDate: days.last?.date,
+        publishedAt: days[0].date, days: days)
     }
   }
 

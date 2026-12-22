@@ -38,12 +38,14 @@ import ViewInspector
     reviewCompleted: false, unreadCount: 0, showsNotifications: true, coachName: "Coach",
     showsAskCoach: false, isPreparingAskCoach: false,
     collapsedExercises: .constant([:]), sequenceContent: EmptyView(),
-    showsBackToToday: false, onBackToToday: {}, onRefresh: {}, onHistory: {},
+    onBackToToday: {}, onRefresh: {}, onHistory: {},
     onReadiness: {}, onNotifications: {}, onMessageCoach: {}, onAskCoach: {},
     onStart: {}, onQuickLog: {}, onEdit: { _ in }, onVideoAction: { _ in },
     onComplete: {})
   let inspected = try screen.inspect()
   #expect(try inspected.find(text: "W1").string() == "W1")
+  let titles = inspected.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+  #expect(!titles.contains("回到今天") && !titles.contains("Back to today"))
   let rowIDs = inspected.findAll {
     (try? $0.accessibilityIdentifier().hasPrefix("allDay.row.")) == true
   }

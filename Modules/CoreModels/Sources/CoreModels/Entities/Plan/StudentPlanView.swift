@@ -5,7 +5,7 @@ import Foundation
 /// coach's editing-time draft types (PlanRule / WeeklyVariation).
 public struct StudentPlanView: Codable, Hashable, Sendable {
   public var actualCompletionDateEnabled: Bool
-  public var weekDateOptions: [WeekDateOptions]?
+  public var dateWindow: TrainingDateWindow?
   public var handoff: StudentPlanHandoff?
   public let cycleID: UUID
   public let weekIndex: Int
@@ -23,7 +23,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
 
   public init(
     cycleID: UUID,
-    weekDateOptions: [WeekDateOptions]? = nil,
+    dateWindow: TrainingDateWindow? = nil,
     handoff: StudentPlanHandoff? = nil,
     actualCompletionDateEnabled: Bool = false,
     weekIndex: Int,
@@ -37,7 +37,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
   ) {
     self.actualCompletionDateEnabled = actualCompletionDateEnabled
     self.handoff = handoff
-    self.weekDateOptions = weekDateOptions
+    self.dateWindow = dateWindow
     self.cycleID = cycleID
     self.weekIndex = weekIndex
     self.startDate = startDate
@@ -53,8 +53,8 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     actualCompletionDateEnabled =
       try container.decodeIfPresent(Bool.self, forKey: .actualCompletionDateEnabled) ?? false
-    weekDateOptions = try container.decodeIfPresent(
-      [WeekDateOptions].self, forKey: .weekDateOptions)
+    dateWindow = try container.decodeIfPresent(
+      TrainingDateWindow.self, forKey: .dateWindow)
     handoff = try container.decodeIfPresent(StudentPlanHandoff.self, forKey: .handoff)
     cycleID = try container.decode(UUID.self, forKey: .cycleID)
     weekIndex = try container.decode(Int.self, forKey: .weekIndex)
@@ -68,7 +68,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case weekDateOptions, handoff, actualCompletionDateEnabled
+    case dateWindow, handoff, actualCompletionDateEnabled
     case cycleID = "cycleId"
     case weekIndex
     case startDate

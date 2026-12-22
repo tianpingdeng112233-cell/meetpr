@@ -6,7 +6,6 @@ import RepositoryContracts
 
 struct WeekDateChange: Codable, Equatable, Sendable {
   let dayID: UUID
-  let number: Int
   let from: Date
   let target: Date
 }
@@ -14,7 +13,6 @@ struct WeekDateChange: Codable, Equatable, Sendable {
 struct WeekDateBatch: Codable, Identifiable, Sendable {
   let id: UUID
   let planID: UUID
-  let week: Int
   let changes: [WeekDateChange]
   let text: String
   let coachID: UUID?
@@ -35,7 +33,7 @@ extension StudentPlanDay {
 extension StudentPlanView {
   func updatingDates(_ update: (StudentPlanDay) -> StudentPlanDay) -> Self {
     Self(
-      cycleID: cycleID, weekDateOptions: weekDateOptions, handoff: handoff,
+      cycleID: cycleID, dateWindow: dateWindow, handoff: handoff,
       actualCompletionDateEnabled: actualCompletionDateEnabled, weekIndex: weekIndex,
       startDate: startDate, endDate: endDate, planKind: planKind, publishedAt: publishedAt,
       totalShiftDays: totalShiftDays, latestShiftCreatedAt: latestShiftCreatedAt,
@@ -50,6 +48,7 @@ final class WeekDateSession {
   private let file: URL
   private var batches: [WeekDateBatch]
   private var undoID: UUID?
+  private var undoPosition: TrainingWeekPosition?
   private var undoable: WeekDateBatch? { batches.first { $0.id == undoID } }
 
   @ObservationIgnored private(set) var writes = WeekDateWrites()
@@ -72,7 +71,7 @@ final class WeekDateSession {
     if changes.count > 1 {
       return StudentStrings.replacing(.weekDatesCount, values: [String(changes.count)])
     }
-    return WeekDateText.weekday(first.from) + " → " + WeekDateText.weekday(first.target)
+    return WeekDateText.summary(from: first.from, to: first.target)
   }
 
   func setPressing(_ value: Bool) {
@@ -98,8 +97,10 @@ final class WeekDateSession {
     }
   }
 
-  func visibleWeekChanged(to week: Int) {
-    if let undoable, undoable.week != week { commit() }
+  func turnedCalendarPage() { commit() }
+
+  func blockedByNextPlan() {
+    show(.weekDatesNextPlan, error: true)
   }
 
   func enteredBackground() {
@@ -111,6 +112,7 @@ final class WeekDateSession {
     countdown?.cancel()
     deadline = nil
     undoID = nil
+    undoPosition = nil
     guard running == nil, !batches.isEmpty else { return }
     running = Task {
       await drain()
@@ -162,9 +164,9 @@ final class WeekDateSession {
     async throws -> WeekDateResponse
   {
     do {
-      return try await repository.saveWeek(batch, studentID: studentID)
+      return try await repository.saveTrainingDates(batch, studentID: studentID)
     } catch let error as URLError where error.code != .cancelled {
-      return try await repository.saveWeek(batch, studentID: studentID)
+      return try await repository.saveTrainingDates(batch, studentID: studentID)
     }
   }
 
@@ -227,56 +229,77 @@ final class WeekDateSession {
     }
   }
 
-  func isSaving(planID: UUID, week: Int) -> Bool {
-    batches.contains { $0.planID == planID && $0.week == week && !$0.saved && $0.id != undoID }
+  func isSaving(planID: UUID) -> Bool {
+    batches.contains { $0.planID == planID && !$0.saved && $0.id != undoID }
   }
 
-  func move(_ id: UUID, to target: Date, in plan: StudentPlanView) {
-    let visible = preview(plan)
-    guard let week = TrainingSequenceLayout.page(days: visible.days, selectedDayID: id).visibleWeek
-    else { return }
-    if let undoable, undoable.planID != plan.cycleID || undoable.week != week.weekNumber {
-      commit()
+  @discardableResult
+  func move(
+    _ id: UUID, to target: Date, in plan: StudentPlanView,
+    position: TrainingWeekPosition = TrainingWeekPosition()
+  ) -> Bool {
+    if let undoable, undoable.planID != plan.cycleID { commit() }
+    guard !isSaving(planID: plan.cycleID) else { return false }
+    let page = TrainingSequenceLayout.page(days: preview(plan).days, selectedDayID: id)
+    let placement = page.placement(of: id, to: target, window: plan.dateWindow)
+    guard case .move(let moved) = placement else {
+      if placement == .beyondPlan { blockedByNextPlan() }
+      return false
     }
-    guard !isSaving(planID: plan.cycleID, week: week.weekNumber) else { return }
-    let moved = week.moving(id, to: target, options: plan.weekDateOptions)
-    guard !moved.isEmpty else { return }
-    let changes = week.days.compactMap { item -> WeekDateChange? in
-      let from = undoable?.changes.first { $0.dayID == item.id }?.from ?? item.day.date
+    let previous = undoable?.changes ?? []
+    let changes = page.days.compactMap { item -> WeekDateChange? in
+      let from = previous.first { $0.dayID == item.id }?.from ?? item.day.date
       let destination = moved[item.id] ?? item.day.date
       guard from != destination else { return nil }
-      return WeekDateChange(dayID: item.id, number: item.dayNumber, from: from, target: destination)
+      return WeekDateChange(dayID: item.id, from: from, target: destination)
     }
-    guard !changes.isEmpty else {
-      undo()
-      return
-    }
+    guard !changes.isEmpty else { return undo() != nil }
     let batch = WeekDateBatch(
-      id: UUID(), planID: plan.cycleID, week: week.weekNumber,
-      changes: changes, text: WeekDateText.message(week: week.weekNumber, changes: changes),
-      coachID: coach?.coachID)
+      id: UUID(), planID: plan.cycleID, changes: changes,
+      text: WeekDateText.message(days: page.days, changes: changes), coachID: coach?.coachID)
     do {
       try persist(batches.filter { $0.id != undoID } + [batch])
+      if undoID == nil { undoPosition = position }
       undoID = batch.id
       remaining = .seconds(5)
+      failure = false
       notice = nil
       schedule()
-    } catch { show(.weekDatesFailure, error: true) }
+      return true
+    } catch {
+      show(.weekDatesFailure, error: true)
+      return false
+    }
   }
 
-  func undo() {
-    guard let undoID else { return }
-    do { try persist(batches.filter { $0.id != undoID }) } catch { return }
+  @discardableResult
+  func undo() -> TrainingWeekPosition? {
+    guard let undoID else { return nil }
+    do { try persist(batches.filter { $0.id != undoID }) } catch { return nil }
     countdown?.cancel()
+    deadline = nil
     self.undoID = nil
+    defer { undoPosition = nil }
+    return undoPosition
   }
 }
 
 extension TodayWorkoutViewModel {
-  func moveTrainingDay(_ id: UUID, to target: Date) {
-    guard !isPreviewingPlan, !browsingPastPlan, let planProjection else { return }
-    weekDates?.workout = self
-    weekDates?.move(id, to: target, in: planProjection)
+  @discardableResult
+  func moveTrainingDay(
+    _ id: UUID, to target: Date, position: TrainingWeekPosition = TrainingWeekPosition(),
+    allowSelection: Bool = true
+  ) -> TrainingWeekPosition? {
+    guard !isPreviewingPlan, !browsingPastPlan, let planProjection, let weekDates else {
+      return nil
+    }
+    weekDates.workout = self
+    guard weekDates.move(id, to: target, in: planProjection, position: position),
+      let held = weekDates.preview(planProjection).days.first(where: { $0.id == id })
+    else { return nil }
+    return TrainingWeekPosition(
+      selectedDayID: allowSelection && canBrowsePlan ? id : position.selectedDayID,
+      monday: TrainingSequenceLayout.monday(containing: held.date))
   }
 }
 

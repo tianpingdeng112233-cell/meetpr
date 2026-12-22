@@ -239,7 +239,7 @@ import Testing
   let source = StudentPlanDay(id: UUID(), dayOfWeek: 1, date: monday, exercises: [slots[0]])
   let target = StudentPlanDay(id: UUID(), dayOfWeek: 3, date: wednesday, exercises: [slots[1]])
   let plan = StudentPlanView(
-    cycleID: UUID(), weekDateOptions: [.init(weekNumber: 1, dates: [monday, tuesday, wednesday])],
+    cycleID: UUID(), dateWindow: .init(from: monday, to: wednesday),
     weekIndex: 1, startDate: monday, days: [source, target])
   let student = StudentDemoSeed.studentID
   let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))

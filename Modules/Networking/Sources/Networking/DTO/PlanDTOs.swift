@@ -112,7 +112,7 @@ public struct PlansResponseDTO: Codable, Equatable, Sendable {
 public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
   public let plan: PlanDTO
   public var actualCompletionDateEnabled = false
-  public var weekDateOptions: [WeekDateOptions]?
+  public var dateWindow: TrainingDateWindow?
   public let days: [PlanDayDTO]
 
   public init(plan: PlanDTO, days: [PlanDayDTO]) {
@@ -125,8 +125,8 @@ public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     actualCompletionDateEnabled =
       try container.decodeIfPresent(Bool.self, forKey: .actualCompletionDateEnabled) ?? false
-    weekDateOptions = try container.decodeIfPresent(
-      [WeekDateOptions].self, forKey: .weekDateOptions)
+    dateWindow = try container.decodeIfPresent(
+      TrainingDateWindow.self, forKey: .dateWindow)
     days = try container.decodeIfPresent([PlanDayDTO].self, forKey: .days) ?? []
   }
 
@@ -134,12 +134,12 @@ public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
     try plan.encode(to: encoder)
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(actualCompletionDateEnabled, forKey: .actualCompletionDateEnabled)
-    try container.encodeIfPresent(weekDateOptions, forKey: .weekDateOptions)
+    try container.encodeIfPresent(dateWindow, forKey: .dateWindow)
     try container.encode(days, forKey: .days)
   }
 
   private enum CodingKeys: String, CodingKey {
-    case days, actualCompletionDateEnabled, weekDateOptions
+    case days, actualCompletionDateEnabled, dateWindow
   }
 }
 

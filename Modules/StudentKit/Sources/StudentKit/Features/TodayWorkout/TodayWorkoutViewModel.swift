@@ -251,7 +251,7 @@ public final class TodayWorkoutViewModel {
     return candidates.first { $0.totalTrainingDays > 0 }
   }
 
-  private var canBrowsePlan: Bool {
+  var canBrowsePlan: Bool {
     guard !allDayWriting, !isCompletionMutationInFlight, completionPhase == nil,
       accessorySavingIDs.isEmpty, !accessoryBatchInFlight
     else { return false }
@@ -1802,7 +1802,7 @@ public final class TodayWorkoutViewModel {
   private func replacingDay(_ day: StudentPlanDay, in plan: StudentPlanView) -> StudentPlanView {
     StudentPlanView(
       cycleID: plan.cycleID,
-      weekDateOptions: plan.weekDateOptions,
+      dateWindow: plan.dateWindow,
       handoff: plan.handoff,
       actualCompletionDateEnabled: plan.actualCompletionDateEnabled,
       weekIndex: plan.weekIndex,

@@ -121,6 +121,7 @@
 
     var records: [PRBreakthroughEvent] {
       let squat = points.filter { $0.family == .squat && $0.origin == .logged }
+      guard plan.days.indices.contains(20) else { return [] }
       let weekSix = plan.days[20].date
       guard let point = squat.first(where: { $0.computedAt >= weekSix }),
         let previous = squat.last(where: { $0.computedAt < weekSix }),

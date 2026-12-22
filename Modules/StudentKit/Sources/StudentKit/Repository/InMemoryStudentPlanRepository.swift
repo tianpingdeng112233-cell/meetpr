@@ -114,7 +114,7 @@ public actor InMemoryStudentPlanRepository: StudentPlanRepository {
     }
     return StudentPlanView(
       cycleID: plan.cycleID,
-      weekDateOptions: plan.weekDateOptions,
+      dateWindow: plan.dateWindow,
       handoff: plan.handoff,
       actualCompletionDateEnabled: plan.actualCompletionDateEnabled,
       weekIndex: days.first(where: { $0.completedAt == nil })?.weekNumber
@@ -132,9 +132,9 @@ public actor InMemoryStudentPlanRepository: StudentPlanRepository {
 }
 
 extension InMemoryStudentPlanRepository: WeekDateRepository {
-  func saveWeek(_ batch: WeekDateBatch, studentID: UUID) async throws -> WeekDateResponse {
+  func saveTrainingDates(_ batch: WeekDateBatch, studentID: UUID) async throws -> WeekDateResponse {
     guard let plan = try await fetchCurrentPlan(studentID: studentID), plan.cycleID == batch.planID,
-      let options = plan.weekDateOptions
+      let window = plan.dateWindow
     else { throw APIError.httpStatus(409, Data()) }
     let updated = plan.updatingDates { day in
       guard let change = batch.changes.first(where: { $0.dayID == day.id }) else { return day }
@@ -142,10 +142,9 @@ extension InMemoryStudentPlanRepository: WeekDateRepository {
     }
     await store.savePublishedProjection(updated, forStudent: studentID)
     return WeekDateResponse(
-      weekNumber: batch.week,
-      days: updated.days.filter { $0.weekNumber == batch.week }.map {
+      days: updated.days.map {
         .init(dayID: $0.id, date: $0.date, coachDate: $0.coachDate)
-      }, weekDateOptions: options)
+      }, dateWindow: window)
   }
 
   func hasSeenWeekDateIntro(studentID: UUID) async throws -> Bool { false }

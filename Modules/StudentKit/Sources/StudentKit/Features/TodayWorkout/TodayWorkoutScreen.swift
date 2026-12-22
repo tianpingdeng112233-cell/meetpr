@@ -35,7 +35,6 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
   let isPreparingAskCoach: Bool
   @Binding var collapsedExercises: [UUID: Bool]
   let sequenceContent: SequenceContent
-  let showsBackToToday: Bool
   let onBackToToday: () -> Void
   let onRefresh: () -> Void
   let onHistory: () -> Void
@@ -75,6 +74,7 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
   @State private var isManualScrolling = false
   @State private var scrollBottom: CGFloat = 0
   @Environment(WorkoutKeypadSession.self) private var keypad: WorkoutKeypadSession?
+  @State private var draggingDate = false
   @State private var feedbackExercises: [UUID] = []
 
   var body: some View {
@@ -91,6 +91,8 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
       trainingScrollContent
     }
     .scrollIndicators(.hidden)
+    .scrollDisabled(draggingDate)
+    .onPreferenceChange(WeekDateDragging.self) { draggingDate = $0 }
     .scrollPosition(id: $scrollTarget, anchor: .top)
     .modifier(
       TrainingScrollInteraction(isScrolling: $isManualScrolling)
@@ -119,7 +121,6 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
         onRefresh: onRefresh,
         onReadiness: onReadiness,
         onNotifications: onNotifications,
-        showsBackToToday: showsBackToToday,
         onBackToToday: onBackToToday,
         browsingUpcoming: browsingUpcoming, showsReturnToCurrent: showsReturnToCurrent,
         onCycleOutlook: onCycleOutlook
@@ -411,7 +412,6 @@ private struct TodayWorkoutHeader: View {
   let onRefresh: () -> Void
   let onReadiness: () -> Void
   let onNotifications: () -> Void
-  let showsBackToToday: Bool
   let onBackToToday: () -> Void
 
   var browsingUpcoming = false
