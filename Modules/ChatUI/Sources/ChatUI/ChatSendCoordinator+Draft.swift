@@ -3,6 +3,27 @@ import Foundation
 import RepositoryContracts
 
 extension ChatSendCoordinator {
+  /// Durable callers keep the same client ID until POST or polling confirms delivery.
+  public func sendTextOnce(in conversationID: UUID, text: String, clientID: String) async throws {
+    guard !isDraining else { throw CancellationError() }
+    if settledClientIDs[conversationID]?.contains(clientID) != true {
+      if outbox(in: conversationID).contains(where: { $0.clientID == clientID }) {
+        retry(in: conversationID, clientID: clientID)
+      } else {
+        sendText(in: conversationID, text: text, clientID: clientID)
+      }
+    }
+    if await contentWasBlocked(in: conversationID, clientID: clientID) {
+      throw ChatRepositoryError.contentBlocked
+    }
+    if settledClientIDs[conversationID]?.contains(clientID) == true { return }
+    switch outbox(in: conversationID).first(where: { $0.clientID == clientID })?.state {
+    case .confirmed: return
+    case .failed(let error): throw error
+    default: throw CancellationError()
+    }
+  }
+
   @discardableResult
   public func sendExerciseNote(
     in conversationID: UUID, reference: ExerciseRefV1, note: String, english: Bool,

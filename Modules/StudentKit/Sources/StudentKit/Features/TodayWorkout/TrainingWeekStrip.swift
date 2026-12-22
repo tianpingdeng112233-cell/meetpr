@@ -7,6 +7,7 @@ struct TrainingWeekStrip: View {
   @Binding var selectedDayID: UUID?
   var today: Date = WorkoutDatePolicy.gymDayToday()
 
+  var editing: WeekDateEditing?
   var previousPlan: (() -> Void)?
   var nextPlan: (() -> Void)?
 
@@ -18,7 +19,8 @@ struct TrainingWeekStrip: View {
           systemImage: "chevron.left", label: .trainingWeekPrevious,
           selection: page.previousWeekSelection, onSelect: select, boundaryAction: previousPlan)
         TrainingWeekCalendarRow(
-          cells: week.calendarCells, today: today, onSelect: select,
+          cells: week.calendarCells, today: today, editing: editing,
+          vacated: week.vacatedCoachDates, onSelect: select,
           onSwipe: { forward in turnPage(page, forward: forward) }
         )
         TrainingWeekArrow(

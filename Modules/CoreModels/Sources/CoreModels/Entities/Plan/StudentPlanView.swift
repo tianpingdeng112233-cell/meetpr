@@ -5,6 +5,7 @@ import Foundation
 /// coach's editing-time draft types (PlanRule / WeeklyVariation).
 public struct StudentPlanView: Codable, Hashable, Sendable {
   public var actualCompletionDateEnabled: Bool
+  public var weekDateOptions: [WeekDateOptions]?
   public var handoff: StudentPlanHandoff?
   public let cycleID: UUID
   public let weekIndex: Int
@@ -22,6 +23,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
 
   public init(
     cycleID: UUID,
+    weekDateOptions: [WeekDateOptions]? = nil,
     handoff: StudentPlanHandoff? = nil,
     actualCompletionDateEnabled: Bool = false,
     weekIndex: Int,
@@ -35,6 +37,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
   ) {
     self.actualCompletionDateEnabled = actualCompletionDateEnabled
     self.handoff = handoff
+    self.weekDateOptions = weekDateOptions
     self.cycleID = cycleID
     self.weekIndex = weekIndex
     self.startDate = startDate
@@ -50,6 +53,8 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     actualCompletionDateEnabled =
       try container.decodeIfPresent(Bool.self, forKey: .actualCompletionDateEnabled) ?? false
+    weekDateOptions = try container.decodeIfPresent(
+      [WeekDateOptions].self, forKey: .weekDateOptions)
     handoff = try container.decodeIfPresent(StudentPlanHandoff.self, forKey: .handoff)
     cycleID = try container.decode(UUID.self, forKey: .cycleID)
     weekIndex = try container.decode(Int.self, forKey: .weekIndex)
@@ -63,7 +68,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case handoff, actualCompletionDateEnabled
+    case weekDateOptions, handoff, actualCompletionDateEnabled
     case cycleID = "cycleId"
     case weekIndex
     case startDate
@@ -83,7 +88,9 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
   public let sortOrder: Int
   /// The coach-authored recommended date.
   public let scheduledDate: Date
-  /// Latest coach-authored override for the student-facing recommended date.
+  /// Present when an athlete move overrides the coach date.
+  public let coachDate: Date?
+  /// Latest override for the student-facing recommended date.
   /// Sequence progression deliberately does not consume this value (spec 080).
   public let shiftedToDate: Date?
   public let completedAt: Date?
@@ -102,6 +109,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     dayOfWeek: Int = 1,
     sortOrder: Int = 0,
     date: Date,
+    coachDate: Date? = nil,
     shiftedToDate: Date? = nil,
     completedAt: Date? = nil,
     actualCompletionDate: String? = nil,
@@ -113,6 +121,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     self.dayOfWeek = dayOfWeek
     self.sortOrder = sortOrder
     self.scheduledDate = date
+    self.coachDate = coachDate
     self.shiftedToDate = shiftedToDate
     self.completedAt = completedAt
     self.actualCompletionDate = actualCompletionDate
@@ -126,26 +135,13 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     weekNumber = try container.decodeIfPresent(Int.self, forKey: .weekNumber) ?? 1
     dayOfWeek = try container.decodeIfPresent(Int.self, forKey: .dayOfWeek) ?? 1
     sortOrder = try container.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
-    scheduledDate = try container.decode(Date.self, forKey: .date)
+    scheduledDate = try container.decode(Date.self, forKey: .scheduledDate)
+    coachDate = try container.decodeIfPresent(Date.self, forKey: .coachDate)
     shiftedToDate = try container.decodeIfPresent(Date.self, forKey: .shiftedToDate)
     completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
     actualCompletionDate = try container.decodeIfPresent(String.self, forKey: .actualCompletionDate)
     completionSource = try container.decodeIfPresent(String.self, forKey: .completionSource)
     exercises = try container.decode([StudentPlanExercise].self, forKey: .exercises)
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(weekNumber, forKey: .weekNumber)
-    try container.encode(dayOfWeek, forKey: .dayOfWeek)
-    try container.encode(sortOrder, forKey: .sortOrder)
-    try container.encode(scheduledDate, forKey: .date)
-    try container.encodeIfPresent(shiftedToDate, forKey: .shiftedToDate)
-    try container.encodeIfPresent(completedAt, forKey: .completedAt)
-    try container.encodeIfPresent(actualCompletionDate, forKey: .actualCompletionDate)
-    try container.encodeIfPresent(completionSource, forKey: .completionSource)
-    try container.encode(exercises, forKey: .exercises)
   }
 
   public func replacingCompletion(
@@ -158,6 +154,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
       dayOfWeek: dayOfWeek,
       sortOrder: sortOrder,
       date: scheduledDate,
+      coachDate: coachDate,
       shiftedToDate: shiftedToDate,
       completedAt: completedAt,
       actualCompletionDate: actualDate,
@@ -171,8 +168,8 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     case weekNumber
     case dayOfWeek
     case sortOrder
-    case date
-    case shiftedToDate
+    case scheduledDate = "date"
+    case coachDate, shiftedToDate
     case completedAt
     case actualCompletionDate, completionSource
     case exercises

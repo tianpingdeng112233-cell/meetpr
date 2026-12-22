@@ -23,7 +23,7 @@ public final class TodayWorkoutViewModel {
   public static let historyWeightPrefillEnabledByDefault = false
 
   private struct LoadedDaySnapshot {
-    let day: StudentPlanDay
+    var day: StudentPlanDay
     let ledger: StudentAddedLedgerRepair.SourceSnapshot?
     let drafts: [SetRowDraft]
     let accessoryPreviousLogs: [UUID: [Int: StudentSetLog]]
@@ -114,6 +114,13 @@ public final class TodayWorkoutViewModel {
   private let completionSleep: @MainActor @Sendable () async -> Void
   private var currentStudentID: UUID?
   private var loadGeneration = 0
+  private var weekDateRevisionAtLoad = 0
+
+  private func beginPlanLoad() {
+    loadGeneration += 1
+    // Capture before fetching the plan, profile and workout logs in parallel.
+    weekDateRevisionAtLoad = weekDates?.writes.revision ?? 0
+  }
   private var recordingGeneration = 0
   private var pendingPersist: Task<Bool, Never>?
   private var planLogsSnapshot: PlanLogsSnapshot?
@@ -173,7 +180,7 @@ public final class TodayWorkoutViewModel {
   func invalidatePlanNavigation() { planInteractionRevision += 1 }
 
   private func navigationGuard(isSafe: @escaping () -> Bool) -> () -> Bool {
-    loadGeneration += 1
+    beginPlanLoad()
     let generation = loadGeneration
     let recording = recordingGeneration
     let interaction = planInteractionRevision
@@ -189,12 +196,20 @@ public final class TodayWorkoutViewModel {
   }
 
   /// Called only at a safe entry boundary, never by a background refresh.
-  func enterTraining(isSafe: @escaping () -> Bool = { true }) async {
+  func enterTraining(
+    preservingSelectionFor conflictPlan: UUID? = nil, isSafe: @escaping () -> Bool = { true }
+  ) async {
     guard canBrowsePlan, isSafe(), handoffIsSynced, let studentID = currentStudentID else { return }
     let canApply = navigationGuard { isSafe() && self.handoffIsSynced }
     do {
       let plan = try await plans.refreshCurrentPlan(studentID: studentID)
       guard canApply() else { return }
+      if let conflictPlan, let plan, plan.cycleID == conflictPlan,
+        let currentDay, plan.days.contains(where: { $0.id == currentDay.id })
+      {
+        applyPlanProjection(plan)
+        return
+      }
       guard
         try await applyPlan(
           plan, dayID: nil, studentID: studentID,
@@ -203,6 +218,7 @@ public final class TodayWorkoutViewModel {
       else { return }
       browsingPastPlan = false
       if !isPreviewingPlan { handoffCurrentPlan = nil }
+      if conflictPlan != nil { weekDates?.selectionRevision += 1 }
     } catch {
       // Offline entries retain the cached current cycle and its pending work.
     }
@@ -214,8 +230,17 @@ public final class TodayWorkoutViewModel {
   var isPreviewingPlan: Bool {
     handoff?.plans.first { $0.id == planProjection?.cycleID }?.status == .upcoming
   }
-  var displayedPlan: StudentPlanView? { planProjection }
+  var weekDates: WeekDateSession?
+  var displayedPlan: StudentPlanView? {
+    guard let planProjection, !isPreviewingPlan, !browsingPastPlan else { return planProjection }
+    return weekDates?.preview(planProjection) ?? planProjection
+  }
   var handoff: StudentPlanHandoff? { planProjection?.handoff ?? handoffCurrentPlan?.handoff }
+
+  func canReloadWeekDates(for planID: UUID) -> Bool {
+    currentStudentID != nil && canBrowsePlan && handoffIsSynced && !browsingPastPlan
+      && !isPreviewingPlan && planProjection?.cycleID == planID
+  }
 
   func adjacentPlan(forward: Bool) -> StudentPlanHandoff.Entry? {
     guard let entries = handoff?.plans,
@@ -265,7 +290,7 @@ public final class TodayWorkoutViewModel {
     else {
       return
     }
-    loadGeneration += 1
+    beginPlanLoad()
     _ = try? await applyPlan(
       plan, dayID: dayID, studentID: studentID,
       generation: loadGeneration, recordingGeneration: recordingGeneration)
@@ -341,7 +366,7 @@ public final class TodayWorkoutViewModel {
     }
     prepareForLoad(studentID: studentID)
     editedDraftFields = [:]
-    loadGeneration += 1
+    beginPlanLoad()
     let generation = loadGeneration
     let startingRecordingGeneration = recordingGeneration
     let isInitialLoad = state == .idle
@@ -412,7 +437,7 @@ public final class TodayWorkoutViewModel {
     restRing.configure(student: studentID, settings: ringSettings) { [restTimerSettings] settings in
       restTimerSettings.saveRingSettings(settings, for: studentID)
     }
-    loadGeneration += 1
+    beginPlanLoad()
     let generation = loadGeneration
     let startingRecordingGeneration = recordingGeneration
 
@@ -595,21 +620,25 @@ public final class TodayWorkoutViewModel {
       return true
     }
 
+    let revision = weekDateRevisionAtLoad
     let usesDefaultDay = dayID == nil
     let selection = try await resolveSelection(in: activePlan, dayID: dayID, studentID: studentID)
-    let plan = selection.plan
     let dayID = selection.dayID
-    let nextPlanContext = Self.planContext(from: plan, selectedDayID: dayID)
     let snapshot = try await loadDaySnapshot(
-      from: plan, dayID: dayID, studentID: studentID,
+      from: selection.plan, dayID: dayID, studentID: studentID,
       recheckHistory: onlyIfChanged || usesDefaultDay)
     guard isSafe(), canApplyLoad(generation, recordingGeneration: recordingGeneration) else {
       return false
     }
-    guard let snapshot else {
+    let plan = weekDates?.writes.applying(to: selection.plan, since: revision) ?? selection.plan
+    let nextPlanContext = Self.planContext(from: plan, selectedDayID: dayID)
+    guard var snapshot else {
       if onlyIfChanged, keepsCurrentWorkoutOnEmptyRefresh { return false }
       showNoPlan(plan, planContext: nextPlanContext)
       return true
+    }
+    if let updated = plan.days.first(where: { $0.id == snapshot.day.id }) {
+      snapshot.day = updated
     }
     rememberDefaultDay(usesDefaultDay, selection: selection, activePlan: activePlan)
     planProjection = plan
@@ -1760,6 +1789,7 @@ public final class TodayWorkoutViewModel {
   private func replacingDay(_ day: StudentPlanDay, in plan: StudentPlanView) -> StudentPlanView {
     StudentPlanView(
       cycleID: plan.cycleID,
+      weekDateOptions: plan.weekDateOptions,
       handoff: plan.handoff,
       actualCompletionDateEnabled: plan.actualCompletionDateEnabled,
       weekIndex: plan.weekIndex,

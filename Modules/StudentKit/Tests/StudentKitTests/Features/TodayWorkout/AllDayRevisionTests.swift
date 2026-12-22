@@ -231,6 +231,40 @@ import Testing
 }
 
 @MainActor
+@Test func referenceSetHintFollowsDisplayedWeekdayAcrossDays() async throws {
+  let monday = try Date("2026-12-21T00:00:00Z", strategy: .iso8601)
+  let tuesday = monday.addingTimeInterval(86_400)
+  let wednesday = tuesday.addingTimeInterval(86_400)
+  let slots = TrainingFlowDemoScenario.referenceSetExercises(date: monday)
+  let source = StudentPlanDay(id: UUID(), dayOfWeek: 1, date: monday, exercises: [slots[0]])
+  let target = StudentPlanDay(id: UUID(), dayOfWeek: 3, date: wednesday, exercises: [slots[1]])
+  let plan = StudentPlanView(
+    cycleID: UUID(), weekDateOptions: [.init(weekNumber: 1, dates: [monday, tuesday, wednesday])],
+    weekIndex: 1, startDate: monday, days: [source, target])
+  let student = StudentDemoSeed.studentID
+  let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+  let model = TodayWorkoutViewModel(plans: plans, logs: InMemoryStudentTrainingLogRepository())
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+  model.weekDates = session
+  await model.load(dayID: target.id, studentID: student)
+  let row = try #require(model.currentDrafts?.first)
+  let original = try #require(model.referenceHint(for: row, unit: .kg))
+  let mondayLabel = OnboardingLabels.label(TrainingDay.mon)
+  #expect(original.contains("W1 " + mondayLabel))
+  let moved = original.replacing(mondayLabel, with: OnboardingLabels.label(TrainingDay.tue))
+  model.moveTrainingDay(source.id, to: tuesday)
+  #expect(session.canUndo)
+  #expect(model.referenceHint(for: row, unit: .kg) == moved)
+  session.undo()
+  #expect(model.referenceHint(for: row, unit: .kg) == original)
+  model.applyPlanProjection(
+    plan.updatingDates { $0.id == source.id ? source.moving(to: tuesday, coach: tuesday) : $0 })
+  #expect(model.referenceHint(for: row, unit: .kg) == moved)
+}
+
+@MainActor
 @Test func referenceSetChainTracksAutomaticWeightsOnly() async throws {
   let date = StudentAddedTestPlan.unsettledDemo().days[0].date
   let slots = TrainingFlowDemoScenario.referenceSetExercises(date: date)

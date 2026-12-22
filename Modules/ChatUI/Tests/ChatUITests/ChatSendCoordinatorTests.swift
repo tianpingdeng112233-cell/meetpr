@@ -9,6 +9,19 @@ import Testing
   private let currentUserID = chatTestUUID(1)
   private let conversationID = chatTestUUID(10)
 
+  @Test func replayOfAcceptedWeekDateMessageDoesNotEnqueueAgain() async throws {
+    let repository = TestChatRepository()
+    let message = chatTestMessage(
+      conversationID: conversationID, seq: 1, senderID: currentUserID, clientID: "move")
+    await repository.enqueueTextSend(.message(message))
+    let queue = ChatSendCoordinator(repository: repository, currentUserID: currentUserID)
+    try await queue.sendTextOnce(in: conversationID, text: "W4", clientID: "move")
+    queue.acknowledgeConfirmed(in: conversationID, clientID: "move")
+    try await queue.sendTextOnce(in: conversationID, text: "W4", clientID: "move")
+    #expect(await repository.textClientIDs == ["move"])
+    #expect(queue.outbox(in: conversationID).isEmpty)
+  }
+
   @Test func pollFirstReconcilesAndLatePostCannotReviveBubble() async {
     let repository = TestChatRepository()
     await repository.suspendTextSends()

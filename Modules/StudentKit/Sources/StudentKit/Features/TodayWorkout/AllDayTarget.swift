@@ -127,10 +127,10 @@ extension TodayWorkoutViewModel {
     var parts: [String] = []
     if day.id != currentDay?.id {
       parts.append("W\(day.weekNumber)")
-      let index = day.dayOfWeek - 1
-      if TrainingDay.allCases.indices.contains(index) {
-        parts.append(OnboardingLabels.label(TrainingDay.allCases[index]))
-      }
+      let date = displayedPlan?.days.first(where: { $0.id == day.id })?.date ?? day.date
+      let weekday = PlanCalendarDayIdentity.utcCalendar.component(.weekday, from: date)
+      // Calendar starts at Sunday (1), TrainingDay at Monday (0).
+      parts.append(OnboardingLabels.label(TrainingDay.allCases[(weekday + 5) % 7]))
     }
     parts.append(name)
     let repeated = day.exercises.contains {

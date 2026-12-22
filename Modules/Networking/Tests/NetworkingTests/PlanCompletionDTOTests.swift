@@ -67,3 +67,74 @@ import Testing
   #expect(completion.source == "manual")
   #expect(completion.planDayID.uuidString.hasSuffix("0505"))
 }
+
+@Test func weekDateFieldsSurvivePlanDetailRoundTrip() throws {
+  let data = Data(
+    #"""
+    {
+      "id":"00000000-0000-4000-8000-000000000501",
+      "trainee_id":"00000000-0000-4000-8000-000000000502",
+      "name":"Cycle","start_date":"2026-12-21","end_date":"2026-12-27",
+      "plan_weeks":1,"source":"coach","status":"published",
+      "created_at":"2026-12-20T12:00:00Z","updated_at":"2026-12-20T12:00:00Z",
+      "days":[{
+        "id":"00000000-0000-4000-8000-000000000505",
+        "plan_id":"00000000-0000-4000-8000-000000000501",
+        "day_of_week":3,"week_number":1,"sort_order":1,"exercises":[],
+        "coach_date":"2026-12-23","shifted_to_date":"2026-12-24"
+      }],
+      "week_date_options":[{"week_number":1,"dates":["2026-12-23","2026-12-24"]}]
+    }
+    """#.utf8)
+  let detail = try MeetPRCodec.decoder.decode(PlanWithChildrenDTO.self, from: data)
+  let encoded = try MeetPRCodec.encoder.encode(detail)
+  let json = try #require(String(data: encoded, encoding: .utf8))
+  #expect(json.contains("week_date_options"))
+  #expect(json.contains("coach_date"))
+}
+
+@Test func weekDateWriteUsesOnlyDateStringsAndDecodesFinalWeek() async throws {
+  let planID = UUID()
+  let dayID = UUID()
+  let api = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
+    #expect(request.httpMethod == "PUT")
+    #expect(request.url?.path.hasSuffix("/plans/\(planID)/weeks/4/dates") == true)
+    let body = try JSONDecoder().decode(
+      [String: [[String: String]]].self, from: #require(request.httpBody))
+    #expect(
+      body == [
+        "days": [
+          ["day_id": dayID.uuidString, "from_date": "2026-12-23", "to_date": "2026-12-24"]
+        ]
+      ])
+    return APIResponse(
+      data: Data(
+        """
+        {"week_number":4,"days":[{"day_id":"\(dayID)","date":"2026-12-24",
+        "coach_date":"2026-12-23"}],"week_date_options":[{"week_number":4,"dates":["2026-12-25"]}]}
+        """.utf8), statusCode: 200)
+  }
+  let from = try Date("2026-12-23T00:00:00Z", strategy: .iso8601)
+  let result = try await api.updateWeekDates(
+    planID: planID, week: 4,
+    days: [
+      .init(dayID: dayID, from: from, to: from.addingTimeInterval(86_400))
+    ], accessToken: "fixture")
+  #expect(result.days.first?.dayID == dayID)
+  #expect(result.days.first?.coachDate == from)
+  #expect(result.weekDateOptions.first?.weekNumber == 4)
+}
+
+@Test func weekDateIntroReadsSeenKeysAndAcceptsEmptyAcknowledgement() async throws {
+  let api = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
+    if request.httpMethod == "GET" {
+      #expect(request.url?.path.hasSuffix("/me/intros") == true)
+      return APIResponse(data: Data(#"{"seen":["student_week_dates"]}"#.utf8), statusCode: 200)
+    }
+    #expect(request.httpMethod == "PUT")
+    #expect(request.url?.path.hasSuffix("/me/intros/student_week_dates") == true)
+    return APIResponse(data: Data(), statusCode: 204)
+  }
+  #expect(try await api.hasSeenWeekDateIntro(accessToken: "fixture"))
+  try await api.markWeekDateIntroSeen(accessToken: "fixture")
+}
