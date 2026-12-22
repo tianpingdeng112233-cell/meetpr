@@ -36252,29 +36252,6 @@
           }
         }
       }
-    },
-    "student.compliance.website": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Website"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "官网"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "官網"
-          }
-        }
-      }
     }
   },
   "version": "1.0"

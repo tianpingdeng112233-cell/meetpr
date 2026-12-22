@@ -27,24 +27,26 @@ public struct AuthFlowView: View {
     }
     .buttonStyle(PressScaleButtonStyle())
     .accountNotice(isPresented: $showsSuspensionNotice) {
-      SuspensionNotice(isPresented: $showsSuspensionNotice, openURL: { openURL($0) })
+      SuspensionNotice(
+        isPresented: $showsSuspensionNotice, buildTrack: buildTrack, openURL: { openURL($0) })
     }
   }
 }
 
 struct SuspensionNotice: View {
   @Binding var isPresented: Bool
+  let buildTrack: MeetPRBuildTrack
   let openURL: (URL) -> Void
   var message = AppShellStrings.suspensionContact
 
   private static let supportAddress = "meetpr.cn/support/"
-  private static let supportURL = URL(string: "https://\(supportAddress)")
+  private var supportURL: URL { LegalLinks.support(for: buildTrack) }
 
   var body: some View {
     var contact = AttributedString(message)
     if let range = contact.range(of: Self.supportAddress) {
       typealias Style = AttributeScopes.SwiftUIAttributes
-      contact[range][AttributeScopes.FoundationAttributes.LinkAttribute.self] = Self.supportURL
+      contact[range][AttributeScopes.FoundationAttributes.LinkAttribute.self] = supportURL
       contact[range][Style.ForegroundColorAttribute.self] = Color.MeetPR.goldText
       contact[range][Style.UnderlineStyleAttribute.self] = .single
     }
@@ -63,6 +65,6 @@ struct SuspensionNotice: View {
 
   private func dismiss(leaveMessage: Bool) {
     isPresented = false
-    if leaveMessage, let url = Self.supportURL { openURL(url) }
+    if leaveMessage { openURL(supportURL) }
   }
 }

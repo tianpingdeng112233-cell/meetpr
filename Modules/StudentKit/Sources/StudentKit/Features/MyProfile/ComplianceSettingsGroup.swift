@@ -143,12 +143,6 @@ private struct ComplianceAboutView: View {
             ComplianceRow(title: ComplianceStrings.text("filing"), subtitle: "浙ICP备2026105140号-2A")
           }
         }
-        if let site = URL(string: "https://meetpr.cn/") {
-          MyProfileDivider()
-          Link(destination: site) {
-            ComplianceRow(title: ComplianceStrings.text("website"), value: "meetpr.cn")
-          }
-        }
       }.inAppWebLinks()
     }
   }
