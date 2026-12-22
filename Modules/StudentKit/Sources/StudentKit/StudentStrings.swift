@@ -232,6 +232,10 @@ enum StudentStrings {
     static let allDayFreeWeight = Key("student.allDay.freeWeight")
     static let topSetDrop = Key("student.allDay.topSetDrop")
     static let topSetPending = Key("student.allDay.topSetPending")
+    static let referenceSetNumber = Key("student.allDay.referenceSetNumber")
+    static let referencePending = Key("student.allDay.referencePending")
+    static let referenceFrom = Key("student.allDay.referenceFrom")
+    static let referenceLiftFrom = Key("student.allDay.referenceLiftFrom")
     static let topSetFrom = Key("student.allDay.topSetFrom")
     static let allDayTopSet = Key("student.allDay.topSet")
     static let allDaySummary = Key(

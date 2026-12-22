@@ -63,12 +63,17 @@ enum StudentPlanProjection {
       .compactMap { planExercise -> StudentPlanExercise? in
         guard let exercise = exerciseByID[planExercise.exerciseID] else { return nil }
         return StudentPlanExercise(
-          id: planExercise.id,
+          id: planExercise.id, rowKey: planExercise.rowKey,
           exercise: exercise,
           sequenceIndex: planExercise.sortOrder,
           prescribedSets: (setsByExercise[planExercise.id] ?? [])
+            .filter { $0.setNumber >= 1 }
             .sorted { $0.setNumber < $1.setNumber }
-            .compactMap { prescribedSet($0, isAccessory: exercise.isAccessory) },
+            .enumerated().map { index, set in
+              // v3 logs use sorted positions, while a reference addresses the wire number.
+              let position = planExercise.rowKey == nil ? set.setNumber - 1 : index
+              return prescribedSet(set, position: position, isAccessory: exercise.isAccessory)
+            },
           notes: planExercise.notes
         )
       }
@@ -86,20 +91,22 @@ enum StudentPlanProjection {
     )
   }
 
-  /// Drops corrupt one-based set numbers instead of aliasing a legal set's log identity.
-  private static func prescribedSet(_ planSet: PlanSet, isAccessory: Bool) -> PrescribedSet? {
-    guard planSet.setNumber >= 1 else { return nil }
+  private static func prescribedSet(
+    _ planSet: PlanSet, position: Int, isAccessory: Bool
+  ) -> PrescribedSet {
     let prescription = prescription(for: planSet)
     let mode = effectiveLoadMode(for: planSet)
     return PrescribedSet(
       id: planSet.id,
-      setIndex: planSet.setNumber - 1,
+      setIndex: position, setNumber: planSet.setNumber,
       setType: planSet.setType,
       weightKg: prescription.weightKg,
       weightRange: prescription.weightRange,
       usesLegacyBodyweightMarker: planSet.loadMode == nil && mode == .bodyweight,
       intensity: prescription.intensity,
       topSetDropKg: planSet.topSetDropKg,
+      refRowKey: planSet.refRowKey, refSetNumber: planSet.refSetNumber,
+      refActualKg: planSet.refActualKg, pctLift: planSet.pctLift,
       percentageAnchor: prescription.percentageAnchor,
       loadMode: mode,
       reps: planSet.targetReps,

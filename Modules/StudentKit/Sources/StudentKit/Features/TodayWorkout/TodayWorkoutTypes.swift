@@ -15,6 +15,7 @@ enum QuickLogOutcome: Equatable, Sendable {
 public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiable {
   public let id: UUID
   public let planExerciseID: UUID
+  public let rowKey: UUID?
   /// Catalog exercise identity (variation-level) — spec 028 keys e1RM
   /// history and PR detection per exercise+variation, not per plan slot.
   public let exerciseID: UUID
@@ -71,6 +72,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
   public init(
     id: UUID,
     planExerciseID: UUID,
+    rowKey: UUID? = nil,
     exerciseID: UUID,
     exerciseName: String,
     exerciseNameEn: String? = nil,
@@ -93,6 +95,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
   ) {
     self.id = id
     self.planExerciseID = planExerciseID
+    self.rowKey = rowKey
     self.exerciseID = exerciseID
     self.exerciseName = exerciseName
     self.exerciseNameEn = exerciseNameEn

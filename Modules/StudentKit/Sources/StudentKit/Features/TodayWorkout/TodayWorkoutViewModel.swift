@@ -29,6 +29,7 @@ public final class TodayWorkoutViewModel {
     let accessoryPreviousLogs: [UUID: [Int: StudentSetLog]]
     let references: [UUID: ExerciseReference]
     let suggestionE1RMByExercise: [UUID: Double]
+    let suggestionE1RMByLift: [LiftFamily: Double]
     let lastWeightByExercise: [UUID: Decimal]
   }
 
@@ -79,6 +80,7 @@ public final class TodayWorkoutViewModel {
   public private(set) var exerciseReferences: [UUID: ExerciseReference] = [:]
   /// Best trusted e1RM under the stricter suggestion-only RPE policy.
   public private(set) var suggestionE1RMByExercise: [UUID: Double] = [:]
+  private(set) var suggestionE1RMByLift: [LiftFamily: Double] = [:]
   /// Latest logged weight per catalog exercise (variation/accessory fill).
   public private(set) var lastWeightByExercise: [UUID: Decimal] = [:]
   public private(set) var actionErrorMessage: String?
@@ -645,6 +647,7 @@ public final class TodayWorkoutViewModel {
     exerciseReferences = [:]
     if plan != nil {
       suggestionE1RMByExercise = [:]
+      suggestionE1RMByLift = [:]
     }
     state = .noPlan
   }
@@ -703,6 +706,7 @@ public final class TodayWorkoutViewModel {
     accessoryPreviousLogs = snapshot.accessoryPreviousLogs
     exerciseReferences = snapshot.references
     suggestionE1RMByExercise = snapshot.suggestionE1RMByExercise
+    suggestionE1RMByLift = snapshot.suggestionE1RMByLift
     lastWeightByExercise = snapshot.lastWeightByExercise
     state = .loaded(
       plan: snapshot.day, drafts: overlaySyncedDrafts(snapshot.drafts, dayID: snapshot.day.id))
@@ -755,6 +759,7 @@ public final class TodayWorkoutViewModel {
     accessoryPreviousLogs = snapshot.accessoryPreviousLogs
     exerciseReferences = snapshot.references
     suggestionE1RMByExercise = snapshot.suggestionE1RMByExercise
+    suggestionE1RMByLift = snapshot.suggestionE1RMByLift
     lastWeightByExercise = snapshot.lastWeightByExercise
     state = .loaded(
       plan: snapshot.day, drafts: overlaySyncedDrafts(mergedDrafts, dayID: snapshot.day.id))
@@ -900,6 +905,7 @@ public final class TodayWorkoutViewModel {
         planExerciseToExercise: Self.planExerciseMap(plan: plan, day: day)),
       references: referenceSnapshot.references,
       suggestionE1RMByExercise: referenceSnapshot.suggestionE1RMByExercise,
+      suggestionE1RMByLift: await percentageLiftHistory(for: day, studentID: studentID),
       lastWeightByExercise: Self.lastWeights(
         from: historyLogs,
         planExerciseToExercise: Self.planExerciseMap(plan: plan, day: day)
@@ -974,7 +980,7 @@ public final class TodayWorkoutViewModel {
     guard !pastDayIsReadOnly else { return }
     mutateDraft(rowIndex: rowIndex, editedField: .weight) {
       $0.actualWeight = weight
-      if $0.prescribed.topSetDropKg != nil { $0.allDayOriginalWeight = nil }
+      if $0.prescribed.tracksAutomaticWeight { $0.allDayOriginalWeight = nil }
       $0.isHistoryWeightPrefill = false
     }
   }
@@ -1887,8 +1893,8 @@ public final class TodayWorkoutViewModel {
     loggedDate: String? = nil
   ) -> StudentSetLog {
     // An effort-only save must not turn a live suggestion into a manual weight on reload.
-    let automaticDrop =
-      draft.prescribed.topSetDropKg != nil && draft.actualWeight == draft.allDayOriginalWeight
+    let automaticWeight =
+      draft.prescribed.tracksAutomaticWeight && draft.actualWeight == draft.allDayOriginalWeight
     return StudentSetLog(
       id: draft.loggedSetID ?? UUID(),
       studentID: studentID,
@@ -1896,7 +1902,7 @@ public final class TodayWorkoutViewModel {
       setIndex: draft.prescribed.setIndex,
       loggedAt: loggedAt,
       loggedDate: loggedDate,
-      weightKg: !completed && !failed && automaticDrop ? nil : draft.actualWeight,
+      weightKg: !completed && !failed && automaticWeight ? nil : draft.actualWeight,
       reps: draft.actualReps ?? draft.prescribed.reps ?? draft.prescribed.repsMax ?? 0,
       rpe: draft.actualRPE, actualRIR: draft.actualRIR,
       completed: completed,
@@ -1961,6 +1967,9 @@ public final class TodayWorkoutViewModel {
       editedDraftFields[draftIdentity(for: nextDrafts[rowIndex]), default: []]
         .insert(editedField)
       state = .loaded(plan: plan, drafts: nextDrafts)
+      if nextDrafts[rowIndex].completed, let key = nextDrafts[rowIndex].rowKey {
+        prefillAllDayAnchors(referencing: key)
+      }
     default:
       return
     }
@@ -2104,6 +2113,22 @@ public final class TodayWorkoutViewModel {
 
 @available(iOS 17.0, macOS 14.0, *)
 extension TodayWorkoutViewModel {
+  private func percentageLiftHistory(for day: StudentPlanDay, studentID: UUID)
+    async -> [LiftFamily: Double]
+  {
+    let lifts = Set(
+      day.exercises.flatMap(\.prescribedSets).compactMap { set in
+        set.effectivePercentageAnchor == .e1RM && set.allowsWeightSuggestion ? set.pctLift : nil
+      })
+    var result: [LiftFamily: Double] = [:]
+    for lift in lifts {
+      let points = (try? await e1rmRepo.fetchHistory(studentId: studentID, family: lift)) ?? []
+      result[lift] = E1RMSeries.trustedSuggestionEligibleRaw(points: points, family: lift)
+        .map(\.e1RMKg).max()
+    }
+    return result
+  }
+
   func exerciseReferenceSnapshot(
     for day: StudentPlanDay,
     studentID: UUID
@@ -2791,13 +2816,14 @@ extension TodayWorkoutViewModel {
 
 // MARK: - All-day sheet (spec 107)
 extension TodayWorkoutViewModel {
-  private func prefillAllDayAnchors() {
+  private func prefillAllDayAnchors(referencing key: UUID? = nil) {
     guard case .loaded(let day, var drafts) = state else { return }
     for index in drafts.indices {
       let row = drafts[index]
+      if let key, row.prescribed.refRowKey != key { continue }
       guard row.prescribed.usesAnchorWeight, !row.completed, !row.failed,
         !row.hasSavedRecord
-          || (row.prescribed.topSetDropKg != nil
+          || (row.prescribed.tracksAutomaticWeight
             && (row.actualWeight == nil || row.actualWeight == row.allDayOriginalWeight)),
         editedDraftFields[draftIdentity(for: row)]?.contains(.weight) != true
       else { continue }
@@ -2806,12 +2832,12 @@ extension TodayWorkoutViewModel {
       drafts[index].actualWeight =
         Self.weightSuggestionOutcome(
           forSetID: row.id, in: inputs,
-          currentE1RMKg: suggestionE1RMByExercise[row.exerciseID],
-          registeredOneRMKg: onboardingProfile?.registeredOneRMKg(for: row.liftFamily)
+          currentE1RMKg: suggestionE1RM(for: row),
+          registeredOneRMKg: onboardingProfile?.registeredOneRMKg(for: row.percentageFamily)
         ).suggestion?.weightKg
       // An effort-only edit saves the draft too. Keep its automatic weight live
       // without taking ownership of any manual or previously logged weight.
-      if row.prescribed.topSetDropKg != nil {
+      if row.prescribed.tracksAutomaticWeight {
         drafts[index].allDayOriginalWeight = drafts[index].actualWeight
       }
     }

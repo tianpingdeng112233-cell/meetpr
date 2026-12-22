@@ -10,6 +10,10 @@ public struct PlanSet: Codable, Hashable, Sendable, Identifiable {
   public let targetValue: Decimal?
   public let loadMode: PlanLoadMode?
   public let topSetDropKg: Decimal?
+  public let refRowKey: UUID?
+  public let refSetNumber: Int?
+  public let refActualKg: Decimal?
+  public let pctLift: LiftFamily?
   public let targetPct: Decimal?
   public let percentageAnchor: PercentageAnchor?
   public let targetRPE: Decimal?
@@ -37,6 +41,10 @@ public struct PlanSet: Codable, Hashable, Sendable, Identifiable {
     targetValue: Decimal?,
     loadMode: PlanLoadMode? = nil,
     topSetDropKg: Decimal? = nil,
+    refRowKey: UUID? = nil,
+    refSetNumber: Int? = nil,
+    refActualKg: Decimal? = nil,
+    pctLift: LiftFamily? = nil,
     targetPct: Decimal? = nil,
     percentageAnchor: PercentageAnchor? = nil,
     targetRPE: Decimal? = nil,
@@ -60,6 +68,10 @@ public struct PlanSet: Codable, Hashable, Sendable, Identifiable {
     self.targetValue = targetValue
     self.loadMode = loadMode
     self.topSetDropKg = topSetDropKg
+    self.refRowKey = refRowKey
+    self.refSetNumber = refSetNumber
+    self.refActualKg = refActualKg
+    self.pctLift = pctLift
     self.targetPct = targetPct
     self.percentageAnchor = percentageAnchor
     self.targetRPE = targetRPE
@@ -87,6 +99,11 @@ public struct PlanSet: Codable, Hashable, Sendable, Identifiable {
     targetValue = try container.decodeDecimalIfPresent(forKey: .targetValue)
     loadMode = try container.decodeIfPresent(PlanLoadMode.self, forKey: .loadMode)
     topSetDropKg = try container.decodeDecimalIfPresent(forKey: .topSetDropKg)
+    refRowKey = try container.decodeIfPresent(UUID.self, forKey: .refRowKey)
+    refSetNumber = try container.decodeIfPresent(Int.self, forKey: .refSetNumber)
+    refActualKg = try container.decodeDecimalIfPresent(forKey: .refActualKg)
+    pctLift = try container.decodeIfPresent(String.self, forKey: .pctLift)
+      .flatMap(LiftFamily.init(rawValue:))
     targetPct = try container.decodeDecimalIfPresent(forKey: .targetPct)
     percentageAnchor = PercentageAnchor(
       wireValue: try container.decodeIfPresent(String.self, forKey: .percentageAnchor)
@@ -116,6 +133,10 @@ public struct PlanSet: Codable, Hashable, Sendable, Identifiable {
     try container.encodeDecimalStringIfPresent(targetValue, forKey: .targetValue)
     try container.encodeIfPresent(loadMode, forKey: .loadMode)
     try container.encodeDecimalStringIfPresent(topSetDropKg, forKey: .topSetDropKg)
+    try container.encodeIfPresent(refRowKey, forKey: .refRowKey)
+    try container.encodeIfPresent(refSetNumber, forKey: .refSetNumber)
+    try container.encodeDecimalStringIfPresent(refActualKg, forKey: .refActualKg)
+    try container.encodeIfPresent(pctLift, forKey: .pctLift)
     try container.encodeDecimalStringIfPresent(targetPct, forKey: .targetPct)
     try container.encodeIfPresent(percentageAnchor, forKey: .percentageAnchor)
     try container.encodeDecimalStringIfPresent(targetRPE, forKey: .targetRPE)
@@ -141,6 +162,7 @@ public struct PlanSet: Codable, Hashable, Sendable, Identifiable {
     case targetValue
     case loadMode
     case topSetDropKg
+    case refRowKey, refSetNumber, refActualKg, pctLift
     case targetPct
     case percentageAnchor = "pctAnchor"
     // `convertFromSnakeCase` normalizes `target_rpe` to `targetRpe`.
