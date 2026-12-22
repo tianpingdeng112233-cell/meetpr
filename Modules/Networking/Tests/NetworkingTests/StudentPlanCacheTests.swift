@@ -201,13 +201,17 @@ private func strippingNewIntensityKeys(_ object: Any) -> Any {
   let day = StudentPlanDay(
     id: UUID(), date: monday, coachDate: monday, shiftedToDate: tuesday, exercises: [])
   let plan = StudentPlanView(
-    cycleID: UUID(), weekDateOptions: [.init(weekNumber: 1, dates: [monday, tuesday])],
+    cycleID: UUID(), dateWindow: TrainingDateWindow(from: monday, to: nil),
     weekIndex: 1, startDate: monday, days: [day])
   try await cache.saveSnapshot(plan: plan, studentID: student)
   #expect(await cache.loadPlan(id: plan.cycleID, studentID: student) == plan)
   let legacy = StudentPlanView(
     cycleID: UUID(), weekIndex: 1, startDate: monday,
     days: [StudentPlanDay(id: UUID(), date: monday, exercises: [])])
-  try await cache.save(plan: legacy, studentID: student)
+  var json = try #require(
+    JSONSerialization.jsonObject(with: MeetPRCodec.encoder.encode(legacy)) as? [String: Any])
+  json["week_date_options"] = [["week_number": 1, "dates": ["2026-12-21"]]]
+  let file = directory.appending(path: "student-\(student)-plan-v3.json")
+  try JSONSerialization.data(withJSONObject: json).write(to: file)
   #expect(await cache.loadPlan(studentID: student) == legacy)
 }

@@ -2,68 +2,110 @@ import CoreModels
 import DesignSystem
 import SwiftUI
 
+struct WeekDateDragging: PreferenceKey {
+  static let defaultValue = false
+  static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 struct TrainingWeekStrip: View {
-  let days: [StudentPlanDay]
-  @Binding var selectedDayID: UUID?
+  let page: TrainingSequencePage
+  @Binding var position: TrainingWeekPosition
   var today: Date = WorkoutDatePolicy.gymDayToday()
 
+  @State private var drag = WeekDateDrag()
   var editing: WeekDateEditing?
+  var onTurn: () -> Void = {}
   var previousPlan: (() -> Void)?
   var nextPlan: (() -> Void)?
 
   var body: some View {
-    let page = TrainingSequenceLayout.page(days: days, selectedDayID: selectedDayID)
-    if let week = page.visibleWeek {
+    if page.monday != nil {
       HStack(spacing: MeetPRSpacing.zero) {
         TrainingWeekArrow(
-          systemImage: "chevron.left", label: .trainingWeekPrevious,
-          selection: page.previousWeekSelection, onSelect: select, boundaryAction: previousPlan)
+          forward: false, drag: drag,
+          enabled: page.adjacentMonday(forward: false) != nil || previousPlan != nil,
+          turn: turnPage)
         TrainingWeekCalendarRow(
-          cells: week.calendarCells, today: today, editing: editing,
-          vacated: week.vacatedCoachDates, onSelect: select,
-          onSwipe: { forward in turnPage(page, forward: forward) }
-        )
+          cells: page.calendarCells, drag: drag, today: today, editing: editing,
+          vacated: page.vacatedCoachDates, onSelect: { position.selectedDayID = $0 },
+          onSwipe: turnPage)
         TrainingWeekArrow(
-          systemImage: "chevron.right", label: .trainingWeekNext,
-          selection: page.nextWeekSelection, onSelect: select, boundaryAction: nextPlan)
+          forward: true, drag: drag,
+          enabled: page.adjacentMonday(forward: true) != nil || nextPlan != nil,
+          turn: turnPage)
       }
+      .preference(key: WeekDateDragging.self, value: drag.source != nil)
+      .coordinateSpace(name: WeekDateDrag.space)
+      .onGeometryChange(for: CGSize.self) {
+        $0.size
+      } action: {
+        drag.size = $0
+      }
+      .overlay(alignment: .topLeading) {
+        if let source = drag.source {
+          WeekDateDisc(number: PlanCalendarDayIdentity.utcCalendar.component(.day, from: source))
+            .frame(width: 46, height: 46)
+            .shadow(color: Color.MeetPR.gold900.opacity(0.4), radius: 10, y: 8)
+            .position(drag.point)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+      }
+      .padding(.horizontal, -MeetPRSpacing.pageHorizontal)
       .padding(.vertical, MeetPRSpacing.space2)
     }
   }
 
-  private func turnPage(_ page: TrainingSequencePage, forward: Bool) {
-    let destination = forward ? page.nextWeekSelection : page.previousWeekSelection
-    if let destination { select(destination) } else { (forward ? nextPlan : previousPlan)?() }
-  }
-
-  private func select(_ dayID: UUID) {
-    selectedDayID = dayID
+  private func turnPage(forward: Bool) {
+    guard drag.source == nil else { return }
+    guard let monday = page.adjacentMonday(forward: forward) else {
+      (forward ? nextPlan : previousPlan)?()
+      return
+    }
+    onTurn()
+    position = TrainingWeekPosition(
+      selectedDayID: page.selection(on: monday) ?? position.selectedDayID, monday: monday)
   }
 }
 
 private struct TrainingWeekArrow: View {
-  let systemImage: String
-  let label: StudentStrings.Key
-  let selection: UUID?
-  let onSelect: (UUID) -> Void
-  var boundaryAction: (() -> Void)?
+  let forward: Bool
+  let drag: WeekDateDrag
+  let enabled: Bool
+  let turn: (Bool) -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
+    let direction = forward ? 1 : -1
+    let hot = drag.canTurn(direction)
+    let charging = drag.charging == direction
+    let active = drag.source == nil ? enabled : hot
     Button {
-      if let selection { onSelect(selection) } else { boundaryAction?() }
+      turn(forward)
     } label: {
-      Image(systemName: systemImage)
+      Image(systemName: forward ? "chevron.right" : "chevron.left")
         .font(.MeetPR.system(size: MeetPRFontMetrics.size17, weight: .bold))
         .foregroundStyle(
-          selection == nil && boundaryAction == nil
-            ? Color.MeetPR.textDim : Color.MeetPR.textPrimary
+          hot ? Color.MeetPR.gold900 : (active ? Color.MeetPR.textPrimary : Color.MeetPR.textDim)
         )
-        .frame(width: MeetPRSpacing.point28, height: MeetPRSpacing.point64)
+        .background {
+          if hot {
+            Circle()
+              .fill(charging ? Color.MeetPR.gold300 : Color.MeetPR.gold200)
+              .overlay { Circle().stroke(Color.MeetPR.gold500, lineWidth: charging ? 2 : 1) }
+              .frame(width: 34, height: 34)
+              .scaleEffect(charging && !reduceMotion ? 1.14 : 1)
+              .animation(charging ? .linear(duration: 0.45) : nil, value: charging)
+          }
+        }
+        .offset(y: 10)
+        .frame(width: MeetPRSpacing.point40, height: MeetPRSpacing.point64)
         .contentShape(.rect)
     }
     .buttonStyle(PressScaleButtonStyle())
-    .disabled(selection == nil && boundaryAction == nil)
-    .accessibilityLabel(StudentStrings.localized(label))
+    .disabled(!active)
+    .accessibilityLabel(
+      StudentStrings.localized(forward ? .trainingWeekNext : .trainingWeekPrevious))
   }
 }
 

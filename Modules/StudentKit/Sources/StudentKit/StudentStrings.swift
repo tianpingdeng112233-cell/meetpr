@@ -42,6 +42,10 @@ enum StudentStrings {
     static let weekDatesSaved = Key("student.weekDates.saved")
     static let weekDatesConflict = Key("student.weekDates.conflict")
     static let weekDatesFailure = Key("student.weekDates.failure")
+    static let weekDatesPrevious = Key("student.weekDates.previous")
+    static let weekDatesNext = Key("student.weekDates.next")
+    static let weekDatesNextPlan = Key("student.weekDates.nextPlan")
+    static let weekDatesPlanMessage = Key("student.weekDates.planMessage")
     static let weekDatesMessage = Key("student.weekDates.message")
     static let weekDatesMove = Key("student.weekDates.move")
     static let weekDatesOriginal = Key("student.weekDates.original")
@@ -1429,7 +1433,6 @@ enum StudentStrings {
     static let trainingWeekCompleted = Key("student.trainingWeekCompleted")
     static let trainingWeekPrevious = Key("student.trainingWeekPrevious")
     static let trainingWeekNext = Key("student.trainingWeekNext")
-    static let trainingWeekBackToToday = Key("student.trainingWeekBackToToday")
     static let trainingWeekRest = Key("student.trainingWeekRest")
     static let trainingWeekRestAccessibility = Key("student.trainingWeekRestAccessibility")
     static let trainingWeekCurrentDay = Key("student.trainingWeekCurrentDay")
@@ -1622,6 +1625,11 @@ enum StudentStrings {
 
   /// Fixture names represent bilingual server fields, independent of the app's chosen language.
   static func fixtureName(_ key: Key, locale: Locale) -> String {
+    localizedInLanguage(key, locale: locale)
+  }
+
+  /// Explicit date labels and their surrounding copy must use the same language.
+  static func localizedInLanguage(_ key: Key, locale: Locale) -> String {
     let language = InterfaceLanguage(locale: locale).rawValue
     guard let path = Bundle.module.path(forResource: language, ofType: "lproj"),
       let bundle = Bundle(path: path)

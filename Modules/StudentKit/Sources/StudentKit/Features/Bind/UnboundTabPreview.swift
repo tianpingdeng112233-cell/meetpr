@@ -32,15 +32,12 @@ struct UnboundTabPreview: View {
             Text("W\(day.weekNumber)").font(.largeTitle.bold())
             ExampleBadge()
           }
-          if let week = TrainingSequenceLayout.page(days: plan.days, selectedDayID: day.id)
-            .visibleWeek
-          {
-            TrainingWeekCalendarRow(
-              cells: week.calendarCells, today: .now, isExample: true,
-              onSelect: { _ in }, onSwipe: { _ in }
-            )
-            .opacity(0.5)
-          }
+          let page = TrainingSequenceLayout.page(days: plan.days, selectedDayID: day.id)
+          TrainingWeekCalendarRow(
+            cells: page.calendarCells, today: .now, isExample: true,
+            vacated: page.vacatedCoachDates, onSelect: { _ in }, onSwipe: { _ in }
+          )
+          .opacity(0.5)
           Text(
             StudentStrings.replacing(
               .allDaySummary,

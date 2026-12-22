@@ -4,6 +4,7 @@ import Foundation
 import Networking
 import RepositoryContracts
 import Testing
+import ViewInspector
 
 @testable import StudentKit
 
@@ -1049,7 +1050,7 @@ private func coachShiftedPlan(_ seeded: StudentPlanView, byDays offset: Int) -> 
         completedAt: index == 0 ? monday : nil, exercises: [])
     }
     plan = StudentPlanView(
-      cycleID: UUID(), weekDateOptions: [.init(weekNumber: 1, dates: week)],
+      cycleID: UUID(), dateWindow: .init(from: monday, to: nil),
       weekIndex: 1, startDate: monday, days: days)
   }
 
@@ -1059,6 +1060,43 @@ private func coachShiftedPlan(_ seeded: StudentPlanView, byDays offset: Int) -> 
     model.weekDates = session
     model.applyPlanProjection(plan)
     return model
+  }
+
+  @Test func crossingArrowFollowsActualDateOfHeldDayAfterReordering() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    let next = try Date("2026-12-28T00:00:00Z", strategy: .iso8601)
+    let moved = try #require(model.moveTrainingDay(plan.days[1].id, to: next))
+    #expect(moved.selectedDayID == plan.days[1].id)
+    #expect(model.displayedPlan?.days[1].date == dates[4])
+    #expect(model.displayedPlan?.days[2].date == next)
+    #expect(moved.monday == dates[0])
+  }
+
+  @Test func crossWeekMoveSelectsHeldDayAndUndoRestoresFirstPosition() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    let original = TrainingWeekPosition(selectedDayID: plan.days[1].id, monday: dates[0])
+    let monday = try Date("2026-12-28T00:00:00Z", strategy: .iso8601)
+    let moved = try #require(
+      model.moveTrainingDay(plan.days[2].id, to: monday, position: original))
+    #expect(moved.selectedDayID == plan.days[2].id)
+    #expect(moved.monday == monday)
+    #expect(model.displayedPlan?.days[2].date == monday)
+    #expect(
+      WeekDateText.summary(from: dates[6], to: monday, locale: .init(identifier: "zh-Hans"))
+        == "周日 → 下周一")
+    #expect(
+      WeekDateText.summary(from: monday, to: dates[6], locale: .init(identifier: "zh-Hans"))
+        == "周一 → 上周日")
+    let second = model.moveTrainingDay(plan.days[2].id, to: dates[5], position: moved)
+    #expect(second?.monday == dates[0])
+    #expect(session.undo() == original)
+    #expect(model.displayedPlan == plan)
   }
 
   @Test func undoAndMoveBackDiscardLocalChanges() async throws {
@@ -1176,6 +1214,106 @@ extension TodayWorkoutWeekDateTests {
   }
 }
 
+extension TodayWorkoutWeekDateTests {
+  @Test func nextPlanWarningKeepsEarlierUndoButtonActionable() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    model.moveTrainingDay(plan.days[1].id, to: dates[3])
+    session.blockedByNextPlan()
+    let toast = WeekDateToast(session: session, dockTop: nil, ringVisible: false)
+    _ = try toast.inspect().find(text: StudentStrings.localized(.weekDatesNextPlan))
+    try toast.inspect().find(ViewType.Button.self).tap()
+    #expect(!session.canUndo)
+    #expect(model.displayedPlan == plan)
+  }
+
+  @Test func messageUsesPlanOrdinalsAndStudentLanguage() throws {
+    let second = StudentPlanDay(id: UUID(), weekNumber: 3, date: dates[2], exercises: [])
+    let first = StudentPlanDay(
+      id: UUID(), weekNumber: 2, dayOfWeek: 7, date: dates[1], exercises: [])
+    let friday = StudentPlanDay(
+      id: UUID(), weekNumber: 2, dayOfWeek: 4, date: dates[0], exercises: [])
+    let saturday = StudentPlanDay(
+      id: UUID(), weekNumber: 2, dayOfWeek: 5, date: dates[0], exercises: [])
+    let page = TrainingSequenceLayout.page(
+      days: [second, first, friday, saturday], selectedDayID: nil)
+    let changes = [
+      WeekDateChange(dayID: first.id, from: dates[1], target: dates[2]),
+      WeekDateChange(dayID: second.id, from: dates[2], target: dates[3]),
+    ]
+    let message = WeekDateText.message(
+      days: page.days, changes: changes, locale: Locale(identifier: "zh-Hans"))
+    #expect(message == "我调整了训练日期\nW2D3 周二 12/22 → 周三 12/23\nW3D1 周三 12/23 → 周四 12/24")
+    let one = WeekDateText.message(
+      days: page.days, changes: [changes[0]], locale: Locale(identifier: "zh-Hans"))
+    #expect(one == "我调整了 W2 的训练日期\nD3 周二 12/22 → 周三 12/23")
+  }
+
+  @Test func legacyBatchKeepsClientIDAndOnlySubmitsUnsavedDates() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let coach = ActiveCoachContext(coachID: UUID(), coachDisplayName: "Chen")
+    let id = UUID()
+    let old: [String: Any] = [
+      "id": id.uuidString, "planID": plan.cycleID.uuidString, "week": 1, "saved": false,
+      "coachID": coach.coachID.uuidString, "text": "W1 D2",
+      "changes": [
+        [
+          "dayID": plan.days[1].id.uuidString, "number": 2,
+          "from": dates[2].timeIntervalSinceReferenceDate,
+          "target": dates[3].timeIntervalSinceReferenceDate,
+        ]
+      ],
+    ]
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let file = directory.appending(path: "week-dates-\(student).json")
+    try JSONSerialization.data(withJSONObject: [old]).write(to: file)
+    var sent: [String] = []
+    for _ in 0..<2 {
+      let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+      session.coach = coach
+      session.send = { text, client in sent.append(text + client) }
+      #expect(!session.canUndo)
+      await session.flush()
+    }
+    #expect(try await plans.fetchCurrentPlan(studentID: student)?.days[1].date == dates[3])
+    #expect(sent == ["W1 D2ios-" + id.uuidString.lowercased()])
+  }
+
+  @Test func twoMovesAcrossPlanWeeksSendOneMessageAndUpdateEntirePlan() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let last = StudentPlanDay(id: UUID(), weekNumber: 2, date: dates[4], exercises: [])
+    let mixed = StudentPlanView(
+      cycleID: plan.cycleID, dateWindow: plan.dateWindow, weekIndex: 1, startDate: dates[0],
+      days: [plan.days[0], plan.days[1], last])
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: mixed]))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    model.applyPlanProjection(mixed)
+    session.coach = ActiveCoachContext(coachID: UUID(), coachDisplayName: "Chen")
+    var sent: [String] = []
+    session.send = { text, _ in sent.append(text) }
+    model.moveTrainingDay(plan.days[1].id, to: dates[3])
+    let position = TrainingWeekPosition(selectedDayID: plan.days[1].id, monday: dates[0])
+    let next = try Date("2026-12-28T00:00:00Z", strategy: .iso8601)
+    let moved = model.moveTrainingDay(last.id, to: next, position: position, allowSelection: false)
+    #expect(moved?.monday == next)
+    #expect(moved?.selectedDayID == plan.days[1].id)
+    #expect(session.canUndo)
+    #expect(sent.isEmpty)
+    session.turnedCalendarPage()
+    #expect(!session.canUndo)
+    await session.flush()
+    try #require(sent.count == 1)
+    #expect(sent[0].contains("\nW1D2 "))
+    #expect(sent[0].contains("\nW2D1 "))
+    #expect(model.displayedPlan?.days.map(\.date) == [dates[0], dates[3], next])
+    #expect(try await plans.fetchCurrentPlan(studentID: student) == model.displayedPlan)
+  }
+}
+
 private actor WeekDateRequests {
   var refreshes = 0
   var writes: [Data] = []
@@ -1199,10 +1337,9 @@ extension TodayWorkoutWeekDateTests {
     let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
     let model = workout(session)
     model.moveTrainingDay(plan.days[1].id, to: dates[3])
-    session.visibleWeekChanged(to: 1)
     #expect(session.canUndo)
     if leavesWeek {
-      session.visibleWeekChanged(to: 2)
+      session.turnedCalendarPage()
     } else {
       session.enteredBackground()
     }
@@ -1225,9 +1362,9 @@ extension TodayWorkoutWeekDateTests {
         return APIResponse(
           data: Data(
             """
-            {"week_number":1,"days":[{"day_id":"\(dayID)","date":"2026-12-24",
+            {"days":[{"day_id":"\(dayID)","date":"2026-12-24",
             "coach_date":"2026-12-23"}],
-            "week_date_options":[{"week_number":1,"dates":["2026-12-25"]}]}
+            "date_window":{"from":"2026-12-25","to":null}}
             """.utf8), statusCode: 200)
       }
       guard request.url?.path.lowercased().hasSuffix(planID.uuidString.lowercased()) == true else {
@@ -1244,7 +1381,7 @@ extension TodayWorkoutWeekDateTests {
           "updated_at":"2026-12-20T12:00:00Z",
           "days":[{"id":"\(dayID)","plan_id":"\(planID)","day_of_week":3,
           "week_number":1,"sort_order":1,"exercises":[]}],
-          "week_date_options":[{"week_number":1,"dates":["2026-12-23"]}]}
+          "date_window":{"from":"2026-12-23","to":null}}
           """.utf8), statusCode: 200)
     }
     let cache = StudentPlanCache(directory: directory)
@@ -1260,10 +1397,10 @@ extension TodayWorkoutWeekDateTests {
     release.continuation.finish()
     let response = try await pending
     #expect(response?.days.first?.date == dates[3])
-    #expect(response?.weekDateOptions?.first?.dates == [dates[4]])
+    #expect(response?.dateWindow?.from == dates[4])
     #expect(await cache.loadPlan(id: planID, studentID: student)?.days.first?.date == dates[3])
     let newer = try await plans.fetchPlan(id: planID, studentID: student)
-    #expect(newer?.weekDateOptions?.first?.dates == [dates[2]])
+    #expect(newer?.dateWindow?.from == dates[2])
     #expect(newer?.days.first?.date == dates[2])
   }
 }
@@ -1315,7 +1452,7 @@ extension TodayWorkoutWeekDateTests {
     // conflictOrNetworkFailureRestoresOriginalWithoutChat checks its exact wording.
     #expect(session.failure)
     #expect(model.displayedPlan?.cycleID == (hasReplacement ? replacement.cycleID : nil))
-    #expect(model.displayedPlan?.weekDateOptions == nil)
+    #expect(model.displayedPlan?.dateWindow == nil)
   }
 }
 
@@ -1359,11 +1496,11 @@ extension TodayWorkoutWeekDateTests {
     #expect(model.currentDay?.id == day)
     model.moveTrainingDay(day, to: dates[5])
     var disabled = plan
-    disabled.weekDateOptions = nil
+    disabled.dateWindow = nil
     await store.savePublishedProjection(disabled, forStudent: student)
     await session.flush()
     #expect(model.currentDay?.id == day)
-    #expect(model.displayedPlan?.weekDateOptions == nil)
+    #expect(model.displayedPlan?.dateWindow == nil)
     #expect(session.notice == StudentStrings.localized(.weekDatesConflict))
   }
 }

@@ -45,7 +45,7 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
       guard tree.plan.traineeID == studentID else { return nil }
       let exercises = try await exerciseCatalog(accessToken: token)
       var plan = StudentPlanProjection.project(tree: tree, catalog: exercises, weekIndex: 1)
-      plan.weekDateOptions = detail.weekDateOptions
+      plan.dateWindow = detail.dateWindow
       plan.actualCompletionDateEnabled = detail.actualCompletionDateEnabled
       plan.handoff = await cache.loadPlan(studentID: studentID)?.handoff
       return try await cacheProjection(plan, studentID: studentID, since: revision, current: false)
@@ -192,7 +192,7 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
       catalog: exercises,
       weekIndex: 1
     )
-    projection.weekDateOptions = detail.weekDateOptions
+    projection.dateWindow = detail.dateWindow
     projection.actualCompletionDateEnabled = detail.actualCompletionDateEnabled
     projection.handoff = response.handoff
     return try await cacheProjection(
@@ -255,7 +255,7 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
     }
     let updated = StudentPlanView(
       cycleID: plan.cycleID,
-      weekDateOptions: plan.weekDateOptions,
+      dateWindow: plan.dateWindow,
       handoff: plan.handoff,
       actualCompletionDateEnabled: plan.actualCompletionDateEnabled,
       weekIndex: plan.weekIndex,
@@ -300,9 +300,9 @@ extension BackendStudentPlanRepository: WeekDateRepository {
     return token
   }
 
-  func saveWeek(_ batch: WeekDateBatch, studentID: UUID) async throws -> WeekDateResponse {
-    let result = try await api.updateWeekDates(
-      planID: batch.planID, week: batch.week,
+  func saveTrainingDates(_ batch: WeekDateBatch, studentID: UUID) async throws -> WeekDateResponse {
+    let result = try await api.updateTrainingDates(
+      planID: batch.planID,
       days: batch.changes.map { .init(dayID: $0.dayID, from: $0.from, to: $0.target) },
       accessToken: weekDateToken(for: studentID))
     dateWrites.record(result, for: batch.planID)

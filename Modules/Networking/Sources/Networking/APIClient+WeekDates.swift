@@ -31,23 +31,21 @@ public struct WeekDateResult: Decodable, Sendable {
 }
 
 public struct WeekDateResponse: Decodable, Sendable {
-  public let weekNumber: Int
   public let days: [WeekDateResult]
-  public let weekDateOptions: [WeekDateOptions]
+  public let dateWindow: TrainingDateWindow?
 
-  public init(weekNumber: Int, days: [WeekDateResult], weekDateOptions: [WeekDateOptions]) {
-    self.weekNumber = weekNumber
+  public init(days: [WeekDateResult], dateWindow: TrainingDateWindow?) {
     self.days = days
-    self.weekDateOptions = weekDateOptions
+    self.dateWindow = dateWindow
   }
 }
 
 extension APIClient {
-  public func updateWeekDates(
-    planID: UUID, week: Int, days: [WeekDateWrite], accessToken: String
+  public func updateTrainingDates(
+    planID: UUID, days: [WeekDateWrite], accessToken: String
   ) async throws -> WeekDateResponse {
     try await put(
-      path: "/plans/\(planID)/weeks/\(week)/dates", body: ["days": days], accessToken: accessToken)
+      path: "/plans/\(planID)/training-dates", body: ["days": days], accessToken: accessToken)
   }
 }
 

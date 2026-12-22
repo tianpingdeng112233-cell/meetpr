@@ -30,19 +30,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Press a date and drag it to another day this week.\nYour coach will get a message."
+            "value": "Press a date and drag it to another day.\nDrag to an arrow to change weeks.\nYour coach will get a message."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按住日期，拖到这周的另一天\n教练会收到消息"
+            "value": "按住日期，拖到另一天\n拖到箭头上可以翻周\n教练会收到消息"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "按住日期，拖到這週的另一天\n教練會收到訊息"
+            "value": "按住日期，拖到另一天\n拖到箭頭上可以翻週\n教練會收到訊息"
           }
         }
       }
@@ -204,6 +204,98 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有儲存，請檢查網路"
+          }
+        }
+      }
+    },
+    "student.weekDates.previous": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "last {0}"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上{0}"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上{0}"
+          }
+        }
+      }
+    },
+    "student.weekDates.next": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "next {0}"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下{0}"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下{0}"
+          }
+        }
+      }
+    },
+    "student.weekDates.nextPlan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moving any later would overlap your next plan."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再往后就到下一份计划了"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再往後就到下一份計畫了"
+          }
+        }
+      }
+    },
+    "student.weekDates.planMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I adjusted my training dates"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我调整了训练日期"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我調整了訓練日期"
           }
         }
       }
@@ -26631,29 +26723,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "下一週"
-          }
-        }
-      }
-    },
-    "student.trainingWeekBackToToday": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Back to today"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回到当前训练日"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回到當前訓練日"
           }
         }
       }

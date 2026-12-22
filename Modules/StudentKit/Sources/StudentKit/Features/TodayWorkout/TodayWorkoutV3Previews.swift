@@ -14,7 +14,7 @@
     }
 
     let state: PreviewState
-    @State private var selectedDayID: UUID?
+    @State private var position = TrainingWeekPosition()
     @State private var collapsed: [UUID: Bool] = [:]
 
     init(state: PreviewState) {
@@ -34,9 +34,10 @@
         isPreparingAskCoach: false,
         collapsedExercises: $collapsed,
         sequenceContent: TrainingWeekStrip(
-          days: StudentDemoSeed.makePlanView().days, selectedDayID: $selectedDayID
+          page: TrainingSequenceLayout.page(
+            days: StudentDemoSeed.makePlanView().days, selectedDayID: position.selectedDayID,
+            monday: position.monday), position: $position
         ),
-        showsBackToToday: state == .readOnly,
         onBackToToday: {},
         onRefresh: {},
         onHistory: {},
