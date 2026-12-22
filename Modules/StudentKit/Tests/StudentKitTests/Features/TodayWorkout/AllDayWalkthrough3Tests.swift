@@ -121,7 +121,7 @@ import ViewInspector
 @MainActor
 @Test func referenceSetCrossWeekCopyAndPounds() async throws {
   let student = StudentDemoSeed.studentID
-  let date = StudentAddedTestPlan.unsettledDemo().days[0].date
+  let date = try Date("2026-12-21T00:00:00Z", strategy: .iso8601)
   let exercise = Exercise(
     id: UUID(), name: "A", exerciseType: .accessory, isCompetitionLift: false,
     muscleGroups: [], equipment: [], createdByCoachID: UUID(), createdAt: date)
