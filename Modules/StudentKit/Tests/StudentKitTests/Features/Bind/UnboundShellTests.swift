@@ -7,6 +7,27 @@ import ViewInspector
 @testable import StudentKit
 
 @MainActor
+@Test func unboundInvitationUsesSeparateCardAndProfileActions() throws {
+  let invitation = StudentBindingInvitation(pending: nil, open: {})
+  #expect(invitation.profileTitle == studentCopy("去绑定", traditional: "去繫結", english: "Connect"))
+  let waiting = StudentBindingInvitation(
+    pending: BindFixtures.request(status: .pending), open: {})
+  #expect(
+    waiting.profileTitle
+      == studentCopy(
+        "David · 等待确认", traditional: "David · 等待確認", english: "David · Pending confirmation"))
+  for prompt: StudentStrings.Key in [
+    .shellTrainingInvite, .shellCoachInvite, .shellCurveInvite, .shellHistoryInvite,
+    .shellIntensityInvite,
+  ] {
+    let card = BindingInvitationCard(invitation: invitation, prompt: prompt)
+    let button = try card.inspect().find(GoldCTA.self)
+    let expected = studentCopy("绑定教练", traditional: "繫結教練", english: "Connect with a coach")
+    #expect(try button.find(ViewType.Text.self).string() == expected)
+  }
+}
+
+@MainActor
 @Test(arguments: [false, true])
 func selectedCompletedWeekDayUsesExampleAppearance(isExample: Bool) throws {
   let day = try #require(StudentDemoSeed.previewPlan().days.first)

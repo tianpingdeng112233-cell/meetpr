@@ -190,6 +190,44 @@ func beforeConsentNoCoreNoTrackNoFeedbackNoNetwork(previouslyAccepted: Bool) asy
   #expect(await recorder.count() == requests.count)
 }
 
+@Test func withdrawalCancelsUploadAndDropsPendingUsageData() async throws {
+  let directory = try makeTemporaryDirectory()
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let queue = EventQueueStore(directory: directory)
+  let core = AnalyticsCore(queue: queue, installCrashCapture: { _, _ in nil })
+  let analytics = Analytics(directory: directory, makeCore: { core })
+  let started = LockedCounter()
+  let cancelled = LockedCounter()
+  await queue.enqueue(makeEvent())
+  analytics.configure(
+    baseURL: try #require(URL(string: "https://example.invalid")),
+    transport: { request, _ in
+      if request.httpMethod == "POST" {
+        try await withTaskCancellationHandler {
+          started.increment()
+          try await Task.sleep(for: .seconds(5))
+        } onCancel: {
+          cancelled.increment()
+        }
+      }
+      return (Data(), try makeHTTPResponse(status: 204))
+    }, accessTokenProvider: { nil }, privacyNoticeConfirmed: true)
+  defer { analytics.stopCollection() }
+  for _ in 0..<100 where started.value == 0 {
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  try #require(started.value == 1)
+  try #require(await EventQueueStore(directory: directory).count() == 1)
+  analytics.stopCollection(discardPending: true)
+  #expect(!analytics.canCollect)
+  #expect(cancelled.value == 1)
+  #expect(await EventQueueStore(directory: directory).count() == 0)
+  // An enqueue already dispatched to the queue actor must not recreate deleted files.
+  await queue.enqueue(makeEvent())
+  #expect(!FileManager.default.fileExists(atPath: directory.path))
+  #expect(started.value == 1)
+}
+
 private enum TestError: Error {
   case transport
 }

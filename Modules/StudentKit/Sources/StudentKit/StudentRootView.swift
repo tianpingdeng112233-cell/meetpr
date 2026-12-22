@@ -32,6 +32,7 @@ public struct StudentRootView: View {
   private let onboarding: any OnboardingRepository
   private let importedHistoryBackfill: ImportedHistoryBackfill
   private let onLogout: (@MainActor () async -> Void)?
+  private let onWithdrawConsent: (@MainActor () async -> Void)?
   private let account: (any AccountRepository)?
   private let restTimerSettings: any StudentRestTimerSettingsStoring
   private let restTimerActivityController: any RestTimerActivityControlling
@@ -99,6 +100,7 @@ public struct StudentRootView: View {
     evaluationSummaries: (any EvaluationSummaryRepository)? = nil,
     summaryReadStore: (any EvaluationSummaryReadStoring)? = nil,
     onLogout: (@MainActor () async -> Void)? = nil,
+    onWithdrawConsent: (@MainActor () async -> Void)? = nil,
     account: (any AccountRepository)? = nil,
     importedHistoryReviews: (any ImportedHistoryReviewStoring)? = nil,
     restTimerSettings: any StudentRestTimerSettingsStoring =
@@ -137,6 +139,7 @@ public struct StudentRootView: View {
     } else {
       self.onLogout = nil
     }
+    self.onWithdrawConsent = onWithdrawConsent
     self.account = account
     self.restTimerSettings = restTimerSettings
     self.restTimerActivityController = restTimerActivityController
@@ -331,6 +334,7 @@ extension StudentRootView {
         profileModel: profileModel,
         readiness: readiness,
         onLogout: onLogout,
+        onWithdrawConsent: onWithdrawConsent,
         account: account,
         logs: logs,
         restTimerSettings: restTimerSettings,
@@ -338,6 +342,7 @@ extension StudentRootView {
         onOpenPlanNotification: openPlanNotification
       )
       .environment(\.submitStudentAppFeedback, submitAppFeedback)
+      .environment(setSyncSession)
       .environment(meetResults)
       .environment(profileNavigation)
       .studentTabLayer(shell.layer(for: .profile), store: tabHostStore)
