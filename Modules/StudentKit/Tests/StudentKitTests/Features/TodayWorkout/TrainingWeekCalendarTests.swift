@@ -7,24 +7,36 @@ import Testing
 @Suite struct TrainingWeekCalendarTests {
   @MainActor @Test func dragSurvivesSundayDisappearingAfterArrowDwell() async throws {
     let dates = try calendarDays(["2026-12-21", "2026-12-27", "2026-12-28"]).map(\.date)
+    let previousMonday = try Date("2026-12-14T00:00:00Z", strategy: .iso8601)
     let drag = WeekDateDrag()
-    let edge = CGPoint(x: 365, y: 42)
-    drag.lift(source: dates[1], targets: [dates[2]])
-    drag.track(edge, strip: CGSize(width: 375, height: 64))
+    let strip = CGSize(width: 375, height: 64)
+    let leftEdge = CGPoint(x: 15, y: 42)
+    drag.lift(source: dates[1], targets: [previousMonday, dates[2]])
+    drag.track(CGPoint(x: 365, y: 42), strip: strip)
     #expect(drag.monday == dates[0])
-    try await Task.sleep(for: .milliseconds(550))
+    try await waitUntilOnMain(timeoutMilliseconds: 10_000) { drag.monday == dates[2] }
     #expect(drag.monday == dates[2])
     #expect(drag.source == dates[1])
     #expect(drag.canTurn(-1))
     #expect(!drag.canTurn(1))
     #expect(drag.over == nil)
-    drag.track(CGPoint(x: 59, y: 42), strip: CGSize(width: 375, height: 64))
+    drag.track(CGPoint(x: 59, y: 42), strip: strip)
     #expect(drag.over == dates[2])
-    drag.track(CGPoint(x: 15, y: 42), strip: CGSize(width: 375, height: 64))
-    try await Task.sleep(for: .milliseconds(550))
+    drag.track(leftEdge, strip: strip)
+    try await waitUntilOnMain(timeoutMilliseconds: 10_000) { drag.monday == dates[0] }
     #expect(drag.monday == dates[0])
     #expect(drag.source == dates[1])
     #expect(drag.over == nil)
+
+    // Another week is available. Staying on the same arrow must not arm a second turn.
+    #expect(drag.canTurn(-1))
+    let feedback = drag.feedback
+    drag.track(leftEdge, strip: strip)
+    #expect(drag.charging == nil)
+    try await Task.sleep(for: .milliseconds(600))
+    #expect(drag.monday == dates[0])
+    #expect(drag.feedback == feedback)
+    #expect(drag.charging == nil)
     drag.clear()
     #expect(drag.monday == nil)
   }
