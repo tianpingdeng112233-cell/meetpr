@@ -24,10 +24,13 @@ func analyticsPrivacyBodyScrollsWithoutTruncationAndKeepsActionsOutside(track: M
   let title = try inspected.find(text: AppShellStrings.analyticsPrivacyTitle)
   #expect(!title.pathToRoot.contains("scrollView"))
   let policy = try #require(
-    URL(string: track == .china ? "https://meetpr.cn/privacy/" : "https://meetpr.app/privacy"))
+    URL(
+      string: track == .china ? "https://meetpr.cn/privacy/?from=app" : "https://meetpr.app/privacy"
+    ))
   #expect(try inspected.find(link: policy).url() == policy)
   let terms = try #require(
-    URL(string: track == .china ? "https://meetpr.cn/terms/" : "https://meetpr.app/terms/"))
+    URL(string: track == .china ? "https://meetpr.cn/terms/?from=app" : "https://meetpr.app/terms/")
+  )
   let termsLabel = try inspected.find(link: terms).labelView().text().string()
   #expect(termsLabel == AppShellStrings.serviceTerms)
   try inspected.find(button: AppShellStrings.analyticsDecline).tap()

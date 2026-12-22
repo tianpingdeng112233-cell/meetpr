@@ -10,7 +10,9 @@ import ViewInspector
 
 @MainActor
 @Test func suspensionNoticeDirectsUsersToTheSupportForm() throws {
-  let inspected = try SuspensionNotice(isPresented: .constant(true), openURL: { _ in }).inspect()
+  let inspected = try SuspensionNotice(
+    isPresented: .constant(true), buildTrack: .china, openURL: { _ in }
+  ).inspect()
   let text = try inspected.find(text: AppShellStrings.suspensionContact).string()
   let message = try LocalizationCatalogTestSupport.simplifiedChineseSource(
     text, key: "appShell.suspensionContact")
@@ -19,14 +21,18 @@ import ViewInspector
 }
 
 @MainActor
-@Test func suspensionContactLinkDismissesNoticeAndOpensSupport() throws {
+@Test(arguments: [MeetPRBuildTrack.china, .global], ["zh-Hans", "zh-Hant", "en"])
+func suspensionContactLinkDismissesNoticeAndOpensSupport(track: MeetPRBuildTrack, language: String)
+  throws
+{
   var presented = true
   var openedURLs: [URL] = []
-  let localized = try LocalizationCatalogTestSupport.simplifiedChineseSource(
-    AppShellStrings.suspensionContact, key: "appShell.suspensionContact")
+  let localized = try LocalizationCatalogTestSupport.source(
+    AppShellStrings.suspensionContact, key: "appShell.suspensionContact", language: language)
+  #expect(!localized.contains("from=app"))
   let notice = SuspensionNotice(
     isPresented: Binding(get: { presented }, set: { presented = $0 }),
-    openURL: { openedURLs.append($0) }, message: localized)
+    buildTrack: track, openURL: { openedURLs.append($0) }, message: localized)
   let body = try notice.inspect().find(text: localized)
   let message = try body.attributedString()
   let linkAttribute = AttributeScopes.FoundationAttributes.LinkAttribute.self
@@ -35,7 +41,7 @@ import ViewInspector
   let link = try #require(links.first)
   #expect(String(message[link.range].characters) == "meetpr.cn/support/")
   let destination = try #require(link[linkAttribute])
-  #expect(destination.absoluteString == "https://meetpr.cn/support/")
+  #expect(destination.absoluteString == expectedSupportURL(for: track))
   try body.environment(\.openURL)(destination)
   #expect(!presented)
   #expect(openedURLs == [destination])
@@ -69,12 +75,14 @@ import ViewInspector
   #expect(session.state == .anonymous)
   #expect(session.showsSuspensionNotice)
   #expect(await store.refreshToken() == nil)
-  try checkSuspensionAction(session: session, leaveMessage: true)
+  try checkSuspensionAction(session: session, track: .china, leaveMessage: true)
 }
 
 @MainActor
-@Test(arguments: [true, false])
-func suspendedEmailLoginPresentsSuspensionNotice(leaveMessage: Bool) async throws {
+@Test(arguments: [MeetPRBuildTrack.china, .global], [true, false])
+func suspendedEmailLoginPresentsSuspensionNotice(track: MeetPRBuildTrack, leaveMessage: Bool)
+  async throws
+{
   let suspended = try AuthTestSupport.errorData(code: "ACCOUNT_SUSPENDED")
   let api = APIClient { _ in APIResponse(data: suspended, statusCode: 403) }
   let session = Session(auth: NetworkingAuthRepository(api: api), tokenStore: InMemoryTokenStore())
@@ -83,20 +91,30 @@ func suspendedEmailLoginPresentsSuspensionNotice(leaveMessage: Bool) async throw
   }
   #expect(session.state == .anonymous)
   #expect(session.showsSuspensionNotice)
-  try checkSuspensionAction(session: session, leaveMessage: leaveMessage)
+  try checkSuspensionAction(session: session, track: track, leaveMessage: leaveMessage)
+}
+
+private func expectedSupportURL(for track: MeetPRBuildTrack) -> String {
+  switch track {
+  case .china: "https://meetpr.cn/support/?from=app"
+  case .global: "https://meetpr.cn/support/"
+  }
 }
 
 @MainActor
-private func checkSuspensionAction(session: Session, leaveMessage: Bool) throws {
+private func checkSuspensionAction(
+  session: Session, track: MeetPRBuildTrack, leaveMessage: Bool
+) throws {
   var openedURLs: [URL] = []
   let notice = SuspensionNotice(
-    isPresented: Bindable(session).showsSuspensionNotice,
+    isPresented: Bindable(session).showsSuspensionNotice, buildTrack: track,
     openURL: { openedURLs.append($0) })
   let inspected = try notice.inspect()
   let label = leaveMessage ? AppShellStrings.leaveMessage : AppShellStrings.acknowledge
   try inspected.find(button: label).tap()
   #expect(!session.showsSuspensionNotice)
-  #expect(openedURLs.map(\.absoluteString) == (leaveMessage ? ["https://meetpr.cn/support/"] : []))
+  let expectedURLs = leaveMessage ? [expectedSupportURL(for: track)] : []
+  #expect(openedURLs.map(\.absoluteString) == expectedURLs)
 }
 
 @MainActor
