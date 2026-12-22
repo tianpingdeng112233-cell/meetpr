@@ -60,6 +60,13 @@ struct AllDayExerciseBlock: View {
           ForEach(group.rows) { draft in
             AllDaySetRow(
               draft: draft, viewModel: viewModel, editable: editable, onVideo: { onVideo(draft) })
+            if draft.prescribed.topSetDropKg != nil, let cue = draft.prescribed.visibleCoachNote {
+              Text(cue)
+                .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
+                .foregroundStyle(Color.MeetPR.coachNoteText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, MeetPRSpacing.space2)
+            }
             if draft.id != group.rows.last?.id { Divider().overlay(Color.MeetPR.borderSubtle) }
           }
         }
@@ -239,13 +246,13 @@ private struct AllDaySummaryValues: View {
                 : segment.repsChanged ? Color.MeetPR.goldText : Color.MeetPR.textPrimary
             )
             .accessibilityIdentifier("allDay.summary.reps.\(index)")
-          Text(segment.load.replacing(" / ", with: "/"))
+          AllDaySummaryText(value: segment.load.replacing(" / ", with: "/"))
             .foregroundStyle(
               segment.weightChanged ? Color.MeetPR.goldText : Color.MeetPR.textPrimary
             )
             .accessibilityIdentifier("allDay.summary.load.\(index)")
-          Text(
-            (segment.effort == "—" ? "RPE —" : segment.effort).replacing(" / ", with: "/")
+          AllDaySummaryText(
+            value: (segment.effort == "—" ? "RPE —" : segment.effort).replacing(" / ", with: "/")
               .replacing("RPE ", with: "RPE\u{00a0}")
               .replacing("RIR ", with: "RIR\u{00a0}")
           )
@@ -256,6 +263,25 @@ private struct AllDaySummaryValues: View {
         .monospacedDigit()
         .multilineTextAlignment(.leading)
       }
+    }
+  }
+}
+
+private struct AllDaySummaryText: View {
+  let value: String
+
+  var body: some View {
+    if value.contains("\n") {
+      let lines = value.components(separatedBy: "\n")
+      VStack(alignment: .leading, spacing: MeetPRSpacing.point2) {
+        ForEach(lines.indices, id: \.self) { index in
+          Text(lines[index])
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+        }
+      }
+    } else {
+      Text(value)
     }
   }
 }

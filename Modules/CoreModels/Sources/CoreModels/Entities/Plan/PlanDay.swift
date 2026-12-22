@@ -6,6 +6,7 @@ public struct PlanDay: Codable, Hashable, Sendable, Identifiable {
   public let dayOfWeek: Int
   public let weekNumber: Int
   public let sortOrder: Int
+  public let coachDate: Date?
   public let shiftedToDate: Date?
   public let completedAt: Date?
   public let actualCompletionDate: String?
@@ -17,6 +18,7 @@ public struct PlanDay: Codable, Hashable, Sendable, Identifiable {
     dayOfWeek: Int,
     weekNumber: Int,
     sortOrder: Int,
+    coachDate: Date? = nil,
     shiftedToDate: Date? = nil,
     completedAt: Date? = nil,
     actualCompletionDate: String? = nil,
@@ -27,6 +29,7 @@ public struct PlanDay: Codable, Hashable, Sendable, Identifiable {
     self.dayOfWeek = dayOfWeek
     self.weekNumber = weekNumber
     self.sortOrder = sortOrder
+    self.coachDate = coachDate
     self.shiftedToDate = shiftedToDate
     self.completedAt = completedAt
     self.actualCompletionDate = actualCompletionDate
@@ -39,7 +42,7 @@ public struct PlanDay: Codable, Hashable, Sendable, Identifiable {
     case dayOfWeek
     case weekNumber
     case sortOrder
-    case shiftedToDate
+    case coachDate, shiftedToDate
     case completedAt
     case actualCompletionDate, completionSource
   }

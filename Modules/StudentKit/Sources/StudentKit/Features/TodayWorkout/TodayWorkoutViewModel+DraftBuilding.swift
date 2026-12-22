@@ -5,6 +5,11 @@ import Foundation
 // Split from TodayWorkoutViewModel.swift to keep that file inside the lint
 // file_length budget (see specs/055 NOTES.md).
 extension TodayWorkoutViewModel {
+  func suggestionE1RM(for row: SetRowDraft) -> Double? {
+    if let lift = row.prescribed.pctLift { return suggestionE1RMByLift[lift] }
+    return suggestionE1RMByExercise[row.exerciseID]
+  }
+
   func weightSuggestion(forSetID setID: UUID) -> SetWeightSuggestion? {
     weightSuggestionOutcome(forSetID: setID).suggestion
   }
@@ -17,9 +22,9 @@ extension TodayWorkoutViewModel {
     return Self.weightSuggestionOutcome(
       forSetID: setID,
       in: drafts,
-      currentE1RMKg: suggestionE1RMByExercise[draft.exerciseID],
+      currentE1RMKg: suggestionE1RM(for: draft),
       lastLoggedWeightKg: lastWeightByExercise[draft.exerciseID],
-      registeredOneRMKg: registeredOneRMKg(for: draft.liftFamily)
+      registeredOneRMKg: registeredOneRMKg(for: draft.percentageFamily)
     )
   }
   nonisolated static func weightSuggestion(
@@ -49,14 +54,25 @@ extension TodayWorkoutViewModel {
       return .unavailableWithoutReason
     }
     let target = drafts[targetIndex]
-    guard !target.isExtra, !target.isStudentAdded, target.prescribed.weightKg == nil,
-      !target.prescribed.hasUnspecifiedLoad
+    guard !target.isExtra, !target.isStudentAdded, target.prescribed.allowsWeightSuggestion
     else {
       return .unavailableWithoutReason
     }
+    // Sparse references have no multiplier. Never substitute history or fill a recorded result.
+    if target.prescribed.hasExplicitAnchor,
+      !target.prescribed.usesAnchorWeight || target.completed || target.failed
+    {
+      return .unavailableWithoutReason
+    }
+    if target.prescribed.topSetDropKg != nil {
+      guard !target.completed, !target.failed else { return .unavailableWithoutReason }
+      return anchorSuggestionOutcome(
+        percentage: 100, target: target, drafts: drafts, currentE1RMKg: nil,
+        registeredOneRMKg: nil)
+    }
     switch target.prescribed.intensity {
     case .percentage(let percentage):
-      return percentageSuggestionOutcome(
+      return anchorSuggestionOutcome(
         percentage: percentage,
         target: target,
         drafts: drafts,
@@ -196,43 +212,27 @@ extension TodayWorkoutViewModel {
     return SetWeightSuggestion(weightKg: roundedWeight, basis: .e1RM(currentE1RMKg))
   }
 
-  private nonisolated static func percentageSuggestionOutcome(
+  private nonisolated static func anchorSuggestionOutcome(
     percentage: Decimal,
     target: SetRowDraft,
     drafts: [SetRowDraft],
     currentE1RMKg: Double?,
     registeredOneRMKg: Decimal?
   ) -> SetWeightSuggestionOutcome {
-    let sameDaySets = drafts.map {
-      PctAnchorResolver.LoggedSet(
-        exerciseID: $0.exerciseID,
-        planExerciseSortOrder: $0.planExerciseSortOrder,
-        actualWeightKg: $0.actualWeight,
-        actualReps: $0.actualReps,
-        completed: $0.completed,
-        failed: $0.failed
-      )
-    }
     let resolution = PctAnchorResolver.resolve(
-      PctAnchorResolver.Input(
-        percentage: percentage,
-        anchor: target.prescribed.effectivePercentageAnchor,
-        exerciseFamily: target.liftFamily,
-        registeredOneRMKg: registeredOneRMKg,
-        currentE1RMKg: currentE1RMKg,
-        exerciseID: target.exerciseID,
-        planExerciseSortOrder: target.planExerciseSortOrder,
-        sameDaySets: sameDaySets
-      )
-    )
+      PctAnchorResolver.input(
+        for: target, in: drafts, percentage: percentage,
+        currentE1RMKg: currentE1RMKg, registeredOneRMKg: registeredOneRMKg))
     guard let resolvedKg = resolution.resolvedKg else {
       return SetWeightSuggestionOutcome(
         suggestion: nil,
         unavailableReason: unavailableReason(for: resolution.source)
       )
     }
+    let basis: SetWeightSuggestion.Basis =
+      target.prescribed.topSetDropKg == nil ? .percentage(resolution.source) : .topSetDrop
     return suggestionOutcome(
-      SetWeightSuggestion(weightKg: resolvedKg, basis: .percentage(resolution.source)),
+      SetWeightSuggestion(weightKg: resolvedKg, basis: basis),
       for: target
     )
   }
@@ -330,16 +330,14 @@ extension TodayWorkoutViewModel {
       $0.planExerciseID == exercise.id && $0.setIndex == set.setIndex
     }
     let suggestedWeight: Decimal?
-    if case .rpe = set.intensity {
+    if set.topSetDropKg == nil, set.allowsWeightSuggestion, case .rpe = set.intensity {
       suggestedWeight = suggestions.first { $0.planSetID == set.id }?.weightKg
     } else {
       suggestedWeight = nil
     }
-    let prescribedRIR: Int?
-    if case .rir(let value) = set.intensity { prescribedRIR = value } else { prescribedRIR = nil }
     return SetRowDraft(
       id: set.id,
-      planExerciseID: exercise.id,
+      planExerciseID: exercise.id, rowKey: exercise.rowKey,
       exerciseID: exercise.exercise.id,
       exerciseName: exercise.exercise.name,
       exerciseNameEn: exercise.exercise.nameEn,
@@ -355,8 +353,8 @@ extension TodayWorkoutViewModel {
       prescribed: set,
       actualWeight: existingLog == nil ? (set.weightKg ?? suggestedWeight) : existingLog?.weightKg,
       actualReps: existingLog?.reps ?? set.reps ?? set.repsMax,
-      actualRPE: existingLog == nil ? set.rpe : existingLog?.rpe,
-      actualRIR: existingLog == nil ? prescribedRIR : existingLog?.actualRIR,
+      actualRPE: existingLog == nil ? set.initialRPE : existingLog?.rpe,
+      actualRIR: existingLog == nil ? set.initialRIR : existingLog?.actualRIR,
       completed: existingLog?.completed ?? false,
       failed: existingLog?.failed ?? false,
       filledBy: existingLog?.filledBy,
@@ -376,5 +374,15 @@ extension TodayWorkoutViewModel {
     case .deadlift:
       return onboardingProfile?.deadlift1RMKg
     }
+  }
+}
+
+extension PrescribedSet {
+  // Newly visible targets must not become the student's recorded effort.
+  private var seedsEffort: Bool { weightRange == nil && !isCanonicalBodyweight }
+  var initialRPE: Decimal? { seedsEffort ? rpe : nil }
+  var initialRIR: Int? {
+    guard seedsEffort, case .rir(let value) = intensity else { return nil }
+    return value
   }
 }

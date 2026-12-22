@@ -1,3 +1,4 @@
+import Analytics
 import Foundation
 
 func shouldShowPrivacyNotice(
@@ -43,6 +44,7 @@ struct PrivacyConsent: Sendable {
   }
 
   private var stored: String? { defaults?.string(forKey: Self.versionKey) }
+  var hasStoredDecision: Bool { stored != nil }
   var accepted: Bool { Self.accepts(stored, live: true, version: version) }
 
   func shouldPrompt(authenticated: Bool, demo: Bool) -> Bool {
@@ -56,5 +58,21 @@ struct PrivacyConsent: Sendable {
 
   func decline() {
     defaults?.set("declined:" + version, forKey: Self.versionKey)
+  }
+
+  func withdraw() {
+    defaults?.removeObject(forKey: Self.versionKey)
+    defaults?.removeObject(forKey: "meetpr.analytics.privacy_notice_confirmed")
+  }
+}
+
+extension Session {
+  func withdrawPrivacyConsent(analytics: Analytics = .shared) async {
+    // A confirmed withdrawal stands even if session expiry reached logout first.
+    // Keep this synchronous until logout has left the authenticated state.
+    privacyConsent.withdraw()
+    analytics.stopCollection(discardPending: true)
+    guard case .authenticated = state else { return }
+    await logout()
   }
 }

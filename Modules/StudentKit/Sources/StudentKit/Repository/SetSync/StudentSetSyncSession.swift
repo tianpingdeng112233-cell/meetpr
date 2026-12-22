@@ -4,12 +4,21 @@ import Observation
 import RepositoryContracts
 
 @Observable @MainActor final class StudentSetSyncSession {
+  private enum PendingAction {
+    case logout(@MainActor () async -> Void)
+    case unbind(@MainActor () async -> Void)
+  }
+
   let queue: SetSyncQueue
-  private(set) var showsLogout = false
+  private var pendingAction: PendingAction?
+  var showsLogout: Bool { pendingAction != nil }
+  var isUnbinding: Bool {
+    if case .unbind = pendingAction { return true }
+    return false
+  }
   private(set) var isUploadingForLogout = false
   private let plans: any StudentPlanRepository
   var onLogout: @MainActor () async -> Void
-  private(set) var unbindAfterSync: (@MainActor () async -> Void)?
   private var logoutObserver: UUID?
   private var recovery: Task<Void, Never>?
   private var active = false
@@ -124,25 +133,24 @@ import RepositoryContracts
     queue.stop()
   }
 
-  func requestLogout() async {
-    if queue.pendingCount == 0 {
-      await logOutNow()
-    } else {
-      showsLogout = true
-    }
+  func requestLogout(perform logout: (@MainActor () async -> Void)? = nil) async {
+    await request(.logout(logout ?? onLogout))
   }
 
   func requestUnbind(_ unbind: @escaping @MainActor () async -> Void) async {
+    await request(.unbind(unbind))
+  }
+
+  private func request(_ action: PendingAction) async {
     if queue.pendingCount == 0 {
-      await unbind()
+      await perform(action)
     } else {
-      unbindAfterSync = unbind
-      showsLogout = true
+      pendingAction = action
     }
   }
 
   func uploadThenLogout() {
-    guard !isUploadingForLogout else { return }
+    guard showsLogout, !isUploadingForLogout else { return }
     isUploadingForLogout = true
     let finishIfSynced: @MainActor () -> Void = { [weak self] in
       guard let self, self.isUploadingForLogout, self.queue.pendingCount == 0 else { return }
@@ -155,25 +163,32 @@ import RepositoryContracts
   }
 
   private func finishAfterSync() async {
-    guard isUploadingForLogout, queue.pendingCount == 0 else { return }
-    if let unbind = unbindAfterSync {
+    guard isUploadingForLogout, queue.pendingCount == 0, let pendingAction else { return }
+    await perform(pendingAction)
+  }
+
+  func logOutNow() {
+    // Capture the confirmed action before host teardown can clear it.
+    guard case .logout(let logout) = pendingAction else { return }
+    stop()
+    Task { await logout() }
+  }
+
+  private func perform(_ action: PendingAction) async {
+    switch action {
+    case .logout(let logout):
+      stop()
+      await logout()
+    case .unbind(let unbind):
       cancelLogout()
       await unbind()
-    } else {
-      await logOutNow()
     }
   }
 
   func cancelLogout() {
-    unbindAfterSync = nil
+    pendingAction = nil
     isUploadingForLogout = false
-    showsLogout = false
     if let logoutObserver { queue.removeObserver(logoutObserver) }
     logoutObserver = nil
-  }
-
-  func logOutNow() async {
-    stop()
-    await onLogout()
   }
 }

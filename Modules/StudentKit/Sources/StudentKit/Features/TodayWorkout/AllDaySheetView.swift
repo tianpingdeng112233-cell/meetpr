@@ -28,7 +28,7 @@ struct AllDaySheetView: View {
         isToday: presentation.day.id == viewModel?.defaultDayID
           || (viewModel?.defaultDayID == nil
             && Calendar.current.isDate(presentation.day.date, inSameDayAs: today)),
-        day: presentation.day, exercises: groups.count,
+        day: presentation.day, planDays: viewModel?.planDays ?? [], exercises: groups.count,
         sets: groups.flatMap(\.rows).filter { !$0.isWarmup }.count, editable: editable)
       ForEach(groups) { group in
         HStack(alignment: .top, spacing: MeetPRSpacing.space3) {
@@ -103,6 +103,7 @@ struct AllDaySheetView: View {
 private struct AllDaySummary: View {
   let isToday: Bool
   let day: StudentPlanDay
+  let planDays: [StudentPlanDay]
   let exercises: Int
   let sets: Int
   let editable: Bool
@@ -114,11 +115,17 @@ private struct AllDaySummary: View {
           .allDaySummary,
           values: [
             isToday
-              ? StudentStrings.localized(.allDayToday) : "W\(day.weekNumber)D\(day.dayOfWeek)",
+              ? StudentStrings.localized(.allDayToday)
+              : TrainingSequenceText.code(for: day, in: planDays),
             String(exercises),
           ])
       )
       .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .semibold))
+      if !isToday, day.coachDate != nil {
+        Text(WeekDateText.label(day.date))
+          .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
+          .foregroundStyle(Color.MeetPR.textSecondary)
+      }
       Spacer(minLength: MeetPRSpacing.space2)
       if !editable {
         Text(StudentStrings.replacing(.allDaySetCount, values: [String(sets)]))

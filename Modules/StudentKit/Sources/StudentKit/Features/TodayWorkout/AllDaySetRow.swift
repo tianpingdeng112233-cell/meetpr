@@ -42,6 +42,8 @@ struct AllDaySetRow: View {
     .minimumScaleFactor(0.75)
     .accessibilityIdentifier("todayWorkout.set.\(draft.id.uuidString).number")
 
+    let unit = viewModel?.onboardingProfile?.unitPreference ?? .kg
+    let hint = viewModel?.referenceHint(for: draft, unit: unit)
     HStack(spacing: MeetPRSpacing.zero) {
       if draft.isWarmup || removable {
         number.foregroundStyle(Color.MeetPR.goldText)
@@ -74,17 +76,38 @@ struct AllDaySetRow: View {
         .accessibilityIdentifier("allDay.result.\(draft.id)")
       }
       if editing {
-        AllDayInlineEditor(draft: draft, viewModel: viewModel, keypad: keypad)
-        if case .percentage(let value) = draft.prescribed.intensity {
-          AllDayPercentage(value: value)
+        VStack(alignment: .leading, spacing: MeetPRSpacing.point2) {
+          AllDayInlineEditor(draft: draft, viewModel: viewModel, keypad: keypad)
+          if let hint = hint ?? draft.topSetHint {
+            AllDayTarget(value: hint)
+          } else if let target = draft.rangeLabel(unit: unit) {
+            let effort = draft.prescribed.intensity.flatMap { intensity -> String? in
+              if case .weightRange = intensity { return nil }
+              return StudentFormatting.percentageAnchorText(draft.prescribed)
+                ?? StudentFormatting.intensityText(intensity)
+            }
+            AllDayTarget(
+              value: target + UnitDisplay.weightUnitSuffix(unit) + (effort.map { " · " + $0 } ?? "")
+            )
+          } else if let anchor = StudentFormatting.percentageAnchorText(draft.prescribed) {
+            AllDayTarget(value: anchor)
+          }
         }
       } else {
-        AllDaySetValues(
-          draft: draft, shortReps: shortReps,
-          previousEffort: viewModel?.previousAllDayEffort(for: draft),
-          unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
-          editable: editable, onEdit: openEditor
-        )
+        VStack(alignment: .leading, spacing: MeetPRSpacing.zero) {
+          AllDaySetValues(
+            draft: draft, shortReps: shortReps,
+            previousEffort: viewModel?.previousAllDayEffort(for: draft),
+            unit: unit, editable: editable, onEdit: openEditor
+          )
+          if let hint {
+            Text(hint)
+              .font(.MeetPR.body(size: MeetPRFontMetrics.size11))
+              .foregroundStyle(Color.MeetPR.goldText)
+              .fixedSize(horizontal: false, vertical: true)
+              .padding(.bottom, MeetPRSpacing.space2)
+          }
+        }
       }
       if draft.isWarmup {
         Color.clear.frame(width: MeetPRSpacing.point48, height: MeetPRSpacing.point48)
@@ -175,23 +198,10 @@ private struct AllDaySetValues: View {
       Button {
         onEdit(.weight)
       } label: {
-        HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.space1) {
-          Text(draft.actualWeight.map { UnitDisplay.weightText(kg: $0, unit: unit) } ?? "—")
-            .foregroundStyle(
-              weightChanged || (draft.isHistoryWeightPrefill == true && !draft.hasSavedRecord)
-                ? Color.MeetPR.goldText : Color.MeetPR.textPrimary)
-          if draft.actualWeight != nil {
-            Text(UnitDisplay.weightUnitSuffix(unit))
-              .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
-              .foregroundStyle(Color.MeetPR.textSecondary)
-          }
-          if weightChanged, let original = draft.allDayComparisonWeight {
-            AllDayOriginalValue(value: UnitDisplay.weightText(kg: original, unit: unit))
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: MeetPRSpacing.point48)
-        .contentShape(.rect)
+        AllDayWeightValue(draft: draft, unit: unit)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .frame(height: MeetPRSpacing.point48)
+          .contentShape(.rect)
       }
       .accessibilityIdentifier("allDay.row.\(draft.id)")
       Button {
@@ -221,11 +231,23 @@ private struct AllDaySetValues: View {
           Text(effortText)
             .font(.MeetPR.body(size: MeetPRFontMetrics.size13))
             .foregroundStyle(
-              effortChanged ? Color.MeetPR.goldText : Color.MeetPR.textSecondary)
-          if effortChanged, let originalEffort {
-            AllDayOriginalValue(value: originalEffort)
-          } else if case .percentage(let value) = draft.prescribed.intensity {
-            AllDayPercentage(value: value)
+              draft.differsFromTargetEffort && !showsTargetAsEffort
+                ? Color.MeetPR.goldText : Color.MeetPR.textSecondary)
+          if !showsTargetAsEffort {
+            if draft.differsFromTargetEffort, let originalEffort {
+              AllDayOriginalValue(value: originalEffort)
+            } else if case .rpeRange = draft.prescribed.intensity,
+              draft.prescribed.weightRange != nil, let originalEffort
+            {
+              AllDayTarget(value: originalEffort)
+            } else if case .percentage(let value) = draft.prescribed.intensity,
+              draft.pendingAnchorText(unit: unit) == nil
+            {
+              let plain = StudentFormatting.decimal(value) + "%"
+              AllDayTarget(
+                value: draft.prescribed.allowsWeightSuggestion
+                  ? plain : StudentFormatting.percentageAnchorText(draft.prescribed) ?? plain)
+            }
           }
         }
         .frame(width: MeetPRSpacing.point64, height: MeetPRSpacing.point48, alignment: .leading)
@@ -245,26 +267,12 @@ private struct AllDaySetValues: View {
     draft.allDayEffortMode(previous: previousEffort) == .rir ? .rir : .rpe
   }
 
-  private var weightChanged: Bool {
-    draft.allDayComparisonWeight != nil && draft.actualWeight != draft.allDayComparisonWeight
-  }
   private var repsChanged: Bool {
     draft.prescribed.reps != nil && draft.actualReps != draft.prescribed.reps
   }
   private var repsText: String {
     let actual = draft.actualReps.map(String.init) ?? "—"
     return shortReps ? actual + "/" + String(draft.prescribed.reps ?? 0) : actual
-  }
-  private var effortChanged: Bool {
-    switch draft.prescribed.intensity {
-    case .rir(let target):
-      return draft.actualRIR != target || draft.actualRPE != nil
-    case .rpeRange(let low, let high):
-      guard let actual = draft.actualRPE, draft.actualRIR == nil else { return true }
-      return actual < low || actual > high
-    default:
-      return draft.actualRPE != draft.prescribed.rpe || draft.actualRIR != nil
-    }
   }
   private var originalEffort: String? {
     switch draft.prescribed.intensity {
@@ -275,9 +283,20 @@ private struct AllDaySetValues: View {
     default: return nil
     }
   }
+  private var showsTargetAsEffort: Bool {
+    guard !draft.hasRecordedResult, draft.actualRIR == nil, draft.actualRPE == nil,
+      originalEffort != nil
+    else {
+      return false
+    }
+    if case .rpeRange = draft.prescribed.intensity { return true }
+    return draft.prescribed.weightRange != nil || draft.prescribed.isCanonicalBodyweight
+  }
+
   private var effortText: String {
     if let rir = draft.actualRIR { return "RIR \(rir)" }
     if let rpe = draft.actualRPE { return "RPE \(StudentFormatting.decimal(rpe))" }
+    if showsTargetAsEffort, let originalEffort { return originalEffort }
     return draft.emptyEffortMode(previous: previousEffort).label + " —"
   }
 }
@@ -378,22 +397,4 @@ private struct AllDayInlineEditor: View {
     viewModel.rememberAllDayEffort(field == .rir ? .rir : .rpe, for: draft)
   }
 
-}
-
-private struct AllDayPercentage: View {
-  let value: Decimal
-  var body: some View {
-    Text(StudentFormatting.decimal(value) + "%")
-      .font(.MeetPR.body(size: MeetPRFontMetrics.size11))
-      .foregroundStyle(Color.MeetPR.textSecondary)
-  }
-}
-
-private struct AllDayOriginalValue: View {
-  let value: String
-  var body: some View {
-    Text(StudentStrings.replacing(.allDayOriginal, values: [value]))
-      .font(.MeetPR.body(size: MeetPRFontMetrics.size10))
-      .foregroundStyle(Color.MeetPR.textSecondary)
-  }
 }

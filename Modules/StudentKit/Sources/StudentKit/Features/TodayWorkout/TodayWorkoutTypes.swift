@@ -15,6 +15,7 @@ enum QuickLogOutcome: Equatable, Sendable {
 public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiable {
   public let id: UUID
   public let planExerciseID: UUID
+  public let rowKey: UUID?
   /// Catalog exercise identity (variation-level) — spec 028 keys e1RM
   /// history and PR detection per exercise+variation, not per plan slot.
   public let exerciseID: UUID
@@ -28,8 +29,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
   public let isMainLift: Bool
   /// Competition-family resolution from the canonical spec 050 resolver.
   public let liftFamily: LiftFamily?
-  /// Backend `plan_exercises.sort_order`; top-set anchors only inspect rows
-  /// with a strictly lower value.
+  /// Used for top-set fallback to earlier exercises.
   public let planExerciseSortOrder: Int
   public var prescribed: PrescribedSet
   /// Optional local-only metadata; old cached drafts decode without these keys.
@@ -72,6 +72,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
   public init(
     id: UUID,
     planExerciseID: UUID,
+    rowKey: UUID? = nil,
     exerciseID: UUID,
     exerciseName: String,
     exerciseNameEn: String? = nil,
@@ -94,6 +95,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
   ) {
     self.id = id
     self.planExerciseID = planExerciseID
+    self.rowKey = rowKey
     self.exerciseID = exerciseID
     self.exerciseName = exerciseName
     self.exerciseNameEn = exerciseNameEn
@@ -179,6 +181,7 @@ public struct ExerciseReference: Equatable, Sendable {
 
 struct SetWeightSuggestion: Equatable, Sendable {
   enum Basis: Equatable, Sendable {
+    case topSetDrop
     case previousSet
     case e1RM(Double)
     /// Most recent logged weight for this exercise from an earlier session

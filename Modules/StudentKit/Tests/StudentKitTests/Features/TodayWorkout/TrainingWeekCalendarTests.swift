@@ -92,6 +92,38 @@ import Testing
         == 1)
   }
 
+  @Test func athleteMoveAnchorsOnEarliestCoachDateEvenOutOfOrder() throws {
+    let dates = try calendarDays(["2026-12-21", "2026-12-23", "2026-12-25"]).map(\.date)
+    let first = StudentPlanDay(
+      id: UUID(), dayOfWeek: 1, date: dates[0], coachDate: dates[0], shiftedToDate: dates[2],
+      exercises: [])
+    let second = StudentPlanDay(
+      id: UUID(), dayOfWeek: 2, date: dates[1], completedAt: dates[1], exercises: [])
+    let page = TrainingSequenceLayout.page(days: [first, second], selectedDayID: first.id)
+    let week = try #require(page.visibleWeek)
+    #expect(week.calendarCells.first?.date == dates[0])
+    #expect(week.vacatedCoachDates == [dates[0]])
+    #expect(
+      week.calendarCells.map { $0.trainingDay?.dayNumber } == [nil, nil, 2, nil, 1, nil, nil])
+  }
+
+  @Test func crossingAnotherDayReassignsOnlyUnfinishedDaysInSequence() throws {
+    let days = try calendarDays(["2026-12-21", "2026-12-23", "2026-12-25"])
+    let done = days[0].replacingCompletion(completedAt: days[0].date, source: "auto")
+    let week = try #require(
+      TrainingSequenceLayout.page(
+        days: [done, days[1], days[2]], selectedDayID: days[1].id
+      ).visibleWeek)
+    let saturday = try Date("2026-12-26T00:00:00Z", strategy: .iso8601)
+    let options = [WeekDateOptions(weekNumber: 1, dates: days.map(\.date) + [saturday])]
+    #expect(week.dropDates(options: options) == [saturday])
+    #expect(week.dropDates(options: nil).isEmpty)
+    #expect(week.moving(done.id, to: saturday, options: options).isEmpty)
+    #expect(week.moving(days[1].id, to: done.date, options: options).isEmpty)
+    let moved = week.moving(days[1].id, to: saturday, options: options)
+    #expect(moved == [days[1].id: days[2].date, days[2].id: saturday])
+  }
+
   private func calendarDays(_ dates: [String]) throws -> [StudentPlanDay] {
     try dates.enumerated().map { index, date in
       StudentPlanDay(

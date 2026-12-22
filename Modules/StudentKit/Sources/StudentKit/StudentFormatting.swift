@@ -80,10 +80,16 @@ enum StudentFormatting {
     _ set: PrescribedSet,
     percentageOutcome: SetWeightSuggestionOutcome? = nil
   ) -> String {
+    if let drop = set.topSetDropKg, set.usesAnchorWeight {
+      if set.refRowKey != nil {
+        return "−\(decimal(drop)) kg × \(loadTypeReps(set))" + inlineTarget(set)
+      }
+      return "\(topSetDrop([drop])) kg × \(loadTypeReps(set))" + inlineTarget(set)
+    }
     if set.hasUnspecifiedLoad {
       let label = StudentStrings.localized(
         set.isBodyweight ? .loadTypeBodyweight : .loadTypeFreeWeight)
-      let target = set.intensity.map { " · " + intensityText($0) } ?? ""
+      let target = loadTypeIntensity(set).map { " · " + $0 } ?? ""
       return "\(label) × \(loadTypeReps(set))\(target)"
     }
     // Legacy rows (load_mode == null) keep the pre-072 string byte-for-byte;
@@ -104,28 +110,30 @@ enum StudentFormatting {
     } else {
       reps = set.reps.map(String.init) ?? "-"
     }
-    if case .weightRange(let low, let high) = set.intensity {
-      return "\(weightDecimal(low))–\(weightDecimal(high))kg × \(reps)"
+    if let range = set.weightRange {
+      let weight = intensityText(.weightRange(range.lowerBound, range.upperBound))
+      return "\(weight) × \(reps)" + inlineTarget(set)
     }
 
-    if case .percentage(let value) = set.intensity,
+    if set.allowsWeightSuggestion, case .percentage(let value) = set.intensity,
       let percentageOutcome
     {
       return "\(percentagePrescription(value, set: set, outcome: percentageOutcome)) × \(reps)"
     }
 
     if let weightKg = set.weightKg {
-      var result = "\(weightDecimal(weightKg))kg × \(reps)"
-      if let intensity = set.intensity {
-        result += " @\(inlineIntensity(intensity))"
-      }
-      return result
+      return "\(weightDecimal(weightKg))kg × \(reps)" + inlineTarget(set)
     }
 
     if let intensity = set.intensity {
       return "\(intensityText(intensity)) × \(reps)"
     }
     return "× \(reps)"
+  }
+
+  static func loadTypeIntensity(_ set: PrescribedSet) -> String? {
+    if set.isCanonicalBodyweight, let anchor = percentageAnchorText(set) { return anchor }
+    return set.intensity.map(intensityText)
   }
 
   static func loadTypeReps(_ set: PrescribedSet) -> String {
@@ -146,34 +154,6 @@ enum StudentFormatting {
       "RPE \(decimal(low))–\(decimal(high))"
     case .weightRange(let low, let high):
       "\(weightDecimal(low))–\(weightDecimal(high))kg"
-    }
-  }
-
-  static func percentageAnchorText(
-    _ set: PrescribedSet,
-    source: PctAnchorResolutionSource? = nil
-  ) -> String? {
-    guard case .percentage(let value) = set.intensity else { return nil }
-    let percentage = decimal(value)
-    if let source {
-      switch source {
-      case .registeredOneRM, .fallbackToRegisteredOneRM:
-        return StudentStrings.replacing(.todayWorkoutTypes014, values: [percentage])
-      case .e1RM:
-        return StudentStrings.replacing(.todayWorkoutTypes015, values: [percentage])
-      case .topSet:
-        return StudentStrings.replacing(.todayWorkoutTypes016, values: [percentage])
-      case .unresolved:
-        break
-      }
-    }
-    switch set.effectivePercentageAnchor {
-    case .registeredOneRM:
-      return StudentStrings.replacing(.todayWorkoutTypes014, values: [percentage])
-    case .e1RM:
-      return StudentStrings.replacing(.todayWorkoutTypes015, values: [percentage])
-    case .topSet:
-      return StudentStrings.replacing(.todayWorkoutTypes016, values: [percentage])
     }
   }
 
@@ -208,6 +188,10 @@ enum StudentFormatting {
       )
     }
 
+    if set.refRowKey != nil {
+      return PercentagePrescriptionPresentation(
+        weightPrimary: raw, weightUnit: nil, weightSecondary: nil, isMuted: true)
+    }
     if outcome.unavailableReason == .topSetNotCompleted {
       return PercentagePrescriptionPresentation(
         weightPrimary: "\(raw) × \(StudentStrings.localized(.todayWorkoutTypes029))",
@@ -240,6 +224,7 @@ enum StudentFormatting {
         values: [weightDecimal(suggestion.weightKg), anchorText]
       )
     }
+    if set.refRowKey != nil { return raw }
     switch outcome.unavailableReason {
     case .topSetNotCompleted:
       guard let anchorText = percentageAnchorText(set) else { return raw }
@@ -251,6 +236,12 @@ enum StudentFormatting {
     default:
       return raw
     }
+  }
+
+  private static func inlineTarget(_ set: PrescribedSet) -> String {
+    guard let intensity = set.intensity else { return "" }
+    if case .weightRange = intensity { return "" }
+    return " @" + (percentageAnchorText(set) ?? inlineIntensity(intensity))
   }
 
   private static func inlineIntensity(_ intensity: PrescribedIntensity) -> String {
@@ -313,5 +304,54 @@ extension StudentFormatting {
         }
     }.count
     return (completed, total)
+  }
+}
+
+extension StudentFormatting {
+  static func percentageAnchorText(
+    _ set: PrescribedSet,
+    source: PctAnchorResolutionSource? = nil
+  ) -> String? {
+    guard case .percentage(let value) = set.intensity else { return nil }
+    let percentage = decimal(value)
+    if set.refRowKey != nil { return percentage + "%" }
+    if let lift = set.pctLift {
+      let metric = set.effectivePercentageAnchor == .e1RM ? "e1RM" : "1RM"
+      return "\(percentage)% · \(lift.studentDisplayName) \(metric)"
+    }
+    return anchorText(percentage, source: source, prescribed: set.effectivePercentageAnchor)
+  }
+
+  private static func anchorText(
+    _ percentage: String, source: PctAnchorResolutionSource?, prescribed: PercentageAnchor
+  ) -> String {
+    if let source {
+      switch source {
+      case .registeredOneRM, .fallbackToRegisteredOneRM:
+        return StudentStrings.replacing(.todayWorkoutTypes014, values: [percentage])
+      case .e1RM:
+        return StudentStrings.replacing(.todayWorkoutTypes015, values: [percentage])
+      case .topSet:
+        return StudentStrings.replacing(.todayWorkoutTypes016, values: [percentage])
+      case .unresolved:
+        break
+      }
+    }
+    switch prescribed {
+    case .registeredOneRM:
+      return StudentStrings.replacing(.todayWorkoutTypes014, values: [percentage])
+    case .e1RM:
+      return StudentStrings.replacing(.todayWorkoutTypes015, values: [percentage])
+    case .topSet:
+      return StudentStrings.replacing(.todayWorkoutTypes016, values: [percentage])
+    }
+  }
+
+  static func topSetDrop(_ drops: [Decimal], unit: UnitPreference = .kg, locale: Locale = .current)
+    -> String
+  {
+    let values = drops.map { "−" + UnitDisplay.weightText(kg: $0, unit: unit) }.joined(
+      separator: "/")
+    return StudentStrings.replacing(.topSetDrop, values: [values], locale: locale)
   }
 }

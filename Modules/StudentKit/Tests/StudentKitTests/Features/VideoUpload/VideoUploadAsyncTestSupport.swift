@@ -62,30 +62,39 @@ actor RecoveringVideoExporter: VideoExporting {
   }
 }
 
+private let uploadWaitMilliseconds = 30_000
+
+// Count time spent in each probe and waiting for the main actor, not just poll intervals.
+private func sleepUntilNextPoll(deadline: ContinuousClock.Instant) async throws {
+  try await Task.sleep(until: min(deadline, .now + .milliseconds(10)), clock: .continuous)
+}
+
 func waitForStatus(
   _ repository: any VideoAttachmentRepository,
   id: UUID,
   oneOf statuses: Set<VideoAttachment.Status>,
-  timeoutMilliseconds: Int = 5_000
+  timeoutMilliseconds: Int = uploadWaitMilliseconds
 ) async throws -> VideoAttachment {
-  for _ in 0..<(timeoutMilliseconds / 10) {
+  let deadline = ContinuousClock.now + .milliseconds(timeoutMilliseconds)
+  while ContinuousClock.now < deadline {
     if let record = try await repository.fetch(id: id), statuses.contains(record.status) {
       return record
     }
-    try await Task.sleep(for: .milliseconds(10))
+    try await sleepUntilNextPoll(deadline: deadline)
   }
   throw TimeoutError()
 }
 
 func waitUntil(
-  timeoutMilliseconds: Int = 5_000,
+  timeoutMilliseconds: Int = uploadWaitMilliseconds,
   _ condition: () async throws -> Bool
 ) async throws {
-  for _ in 0..<(timeoutMilliseconds / 10) {
+  let deadline = ContinuousClock.now + .milliseconds(timeoutMilliseconds)
+  while ContinuousClock.now < deadline {
     if try await condition() {
       return
     }
-    try await Task.sleep(for: .milliseconds(10))
+    try await sleepUntilNextPoll(deadline: deadline)
   }
   throw TimeoutError()
 }
@@ -94,14 +103,15 @@ func waitUntil(
 /// shipping the non-Sendable view model across isolation domains.
 @MainActor
 func waitUntilOnMain(
-  timeoutMilliseconds: Int = 5_000,
+  timeoutMilliseconds: Int = uploadWaitMilliseconds,
   _ condition: @MainActor () async throws -> Bool
 ) async throws {
-  for _ in 0..<(timeoutMilliseconds / 10) {
+  let deadline = ContinuousClock.now + .milliseconds(timeoutMilliseconds)
+  while ContinuousClock.now < deadline {
     if try await condition() {
       return
     }
-    try await Task.sleep(for: .milliseconds(10))
+    try await sleepUntilNextPoll(deadline: deadline)
   }
   throw TimeoutError()
 }

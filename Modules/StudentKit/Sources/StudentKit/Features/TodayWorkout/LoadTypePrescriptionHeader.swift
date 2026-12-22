@@ -29,8 +29,8 @@ struct LoadTypePrescriptionHeader: View {
 
   private var summary: String {
     let reps = StudentFormatting.loadTypeReps(set)
-    let target = set.intensity.map {
-      StudentStrings.replacing(.loadTypeTarget, values: [StudentFormatting.intensityText($0)])
+    let target = StudentFormatting.loadTypeIntensity(set).map {
+      StudentStrings.replacing(.loadTypeTarget, values: [$0])
     }
     return ["\(count) × \(reps)", target].compactMap { $0 }.joined(separator: " · ")
   }

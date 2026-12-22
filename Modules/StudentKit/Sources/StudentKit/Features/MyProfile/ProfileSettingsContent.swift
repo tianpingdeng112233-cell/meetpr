@@ -11,6 +11,7 @@ struct MyProfileFallbackRows: View {
   let restTimerSettings: any StudentRestTimerSettingsStoring
   let trainingReminderServices: TrainingReminderServices
   let onLogout: (@MainActor () async -> Void)?
+  var onWithdrawConsent: (@MainActor () async -> Void)?
   var recommendedWeekdays: Set<TrainingReminderWeekday>?
 
   var body: some View {
@@ -31,7 +32,7 @@ struct MyProfileFallbackRows: View {
       AccountSecuritySection(
         studentID: studentID, account: account, logs: logs, plans: plans, onLogout: onLogout)
     }
-    ComplianceSettingsGroup()
+    ComplianceSettingsGroup(canLogOut: onLogout != nil, onWithdrawConsent: onWithdrawConsent)
     if let onLogout { ProfileSignOutButton(onLogout: onLogout) }
   }
 }

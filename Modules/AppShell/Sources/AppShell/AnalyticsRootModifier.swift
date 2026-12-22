@@ -70,14 +70,28 @@ struct AnalyticsRootModifier: ViewModifier {
     guard !didConfigure else { return }
     didConfigure = true
     guard case .live = mode else { return }
-    let coldOpen = AnalyticsColdOpen(consented: session.privacyConsent.accepted)
+    Self.observeIdentity(session: session, analytics: .shared) { request, body in
+      try await URLSession.shared.upload(for: request, from: body)
+    }
+  }
+
+  @MainActor static func observeIdentity(
+    session: Session, analytics: Analytics, transport: @escaping EventTransport
+  ) {
+    // Withdrawal may have been interrupted between clearing consent and erasing the queue.
+    // Never reopen the old owner on fresh consent, even if file removal failed.
+    let consentedAtLaunch = session.privacyConsent.accepted
+    if !session.privacyConsent.hasStoredDecision {
+      analytics.stopCollection(discardPending: true)
+    }
+    let coldOpen = AnalyticsColdOpen(consented: consentedAtLaunch)
     session.analyticsIdentityChanged = { [weak session] in
       guard let session else { return }
-      Self.configureAnalytics(session)
-      if coldOpen.claim(
-        ready: Analytics.shared.canCollect, restoredLogin: session.restoredLogin)
-      {
-        Analytics.shared.track(.appOpen, props: ["cold": .bool(true)])
+      Self.configureAnalytics(
+        session, analytics: analytics, transport: transport,
+        resume: consentedAtLaunch && session.restoredLogin)
+      if coldOpen.claim(ready: analytics.canCollect, restoredLogin: session.restoredLogin) {
+        analytics.track(.appOpen, props: ["cold": .bool(true)])
       }
     }
     if session.hasBootstrapped || session.state != .anonymous {
@@ -98,8 +112,9 @@ struct AnalyticsRootModifier: ViewModifier {
     session.analyticsIdentityChanged?()
   }
 
-  @MainActor private static func configureAnalytics(_ session: Session) {
-    let analytics = Analytics.shared
+  @MainActor private static func configureAnalytics(
+    _ session: Session, analytics: Analytics, transport: @escaping EventTransport, resume: Bool
+  ) {
     analytics.stopCollection()
     FrictionFeedbackController.shared.beginSession()
     let consent = session.privacyConsent
@@ -113,10 +128,10 @@ struct AnalyticsRootModifier: ViewModifier {
     let generation = session.currentSessionGeneration()
     let owner = AnalyticsLogin.owner(
       user: account, environment: BuildConfig.backendBaseURL, policy: consent.version,
-      resume: session.restoredLogin, defaults: defaults)
+      resume: resume, defaults: defaults)
     analytics.configure(
       baseURL: BuildConfig.backendBaseURL,
-      transport: { request, body in try await URLSession.shared.upload(for: request, from: body) },
+      transport: transport,
       accessTokenProvider: { [weak session] in
         await session?.analyticsAccessToken(generation: generation, userID: account)
       }, privacyNoticeConfirmed: true, owner: owner, account: account,

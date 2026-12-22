@@ -12,6 +12,7 @@ import Foundation
 public enum PlanToStudentProjection {
   private struct Prescription {
     let weightKg: Decimal?
+    var weightRange: ClosedRange<Decimal>?
     let intensity: PrescribedIntensity?
     let percentageAnchor: PercentageAnchor?
   }
@@ -89,8 +90,7 @@ public enum PlanToStudentProjection {
     )
   }
 
-  /// Routes the single `intensityMode` value to the matching field (weight XOR
-  /// rpe), and carries reps as either a single value or an upper-bound range.
+  /// Resolve the weight and effort independently, retaining legacy note provenance.
   /// Returns nil for a corrupt planning row (`setNumber < 1`). Clamping instead would fold
   /// plan sets [0, 1] into execution index [0, 0], and the execution layer keys logs by
   /// (planExerciseID, setIndex) — two cards would silently share one log and the later set
@@ -98,14 +98,17 @@ public enum PlanToStudentProjection {
   private static func prescribedSet(_ planSet: PlanSet) -> PrescribedSet? {
     guard planSet.setNumber >= 1 else { return nil }
     let prescription = prescription(for: planSet)
+    let mode = effectiveLoadMode(for: planSet)
     let isRange = planSet.targetRepsMax != nil
     return PrescribedSet(
       id: planSet.id,
       setIndex: planSet.setNumber - 1,
       weightKg: prescription.weightKg,
+      weightRange: prescription.weightRange,
+      usesLegacyBodyweightMarker: planSet.loadMode == nil && mode == .bodyweight,
       intensity: prescription.intensity,
       percentageAnchor: prescription.percentageAnchor,
-      loadMode: effectiveLoadMode(for: planSet),
+      loadMode: mode,
       reps: isRange ? nil : planSet.targetReps,
       repsMax: planSet.targetRepsMax,
       restSeconds: restSeconds(for: planSet),
@@ -132,7 +135,8 @@ public enum PlanToStudentProjection {
       )
     }
 
-    let intensity: PrescribedIntensity?
+    var intensity: PrescribedIntensity?
+    var weightRange: ClosedRange<Decimal>?
     switch loadMode {
     case .percentage:
       intensity = planSet.targetPct.map(PrescribedIntensity.percentage)
@@ -144,28 +148,37 @@ public enum PlanToStudentProjection {
       intensity = range(planSet.rpeLow, planSet.rpeHigh).map {
         PrescribedIntensity.rpeRange($0.0, $0.1)
       }
-    case .weightRange:
-      intensity = range(planSet.weightLow, planSet.weightHigh).map {
-        PrescribedIntensity.weightRange($0.0, $0.1)
+    case .weightRange, .freeWeight, .bodyweight:
+      intensity = independentIntensity(for: planSet)
+      if loadMode == .weightRange, let low = planSet.weightLow, let high = planSet.weightHigh,
+        low < high
+      {
+        if intensity == nil {
+          intensity = .weightRange(low, high)
+        } else {
+          weightRange = low...high
+        }
       }
-    case .freeWeight, .bodyweight:
+    case .fixedWeight:
       intensity =
         planSet.targetRPE.map(PrescribedIntensity.rpe)
         ?? planSet.rirTarget.map(PrescribedIntensity.rir)
-        ?? planSet.targetPct.map(PrescribedIntensity.percentage)
-        ?? range(planSet.rpeLow, planSet.rpeHigh).map {
-          PrescribedIntensity.rpeRange($0.0, $0.1)
-        }
-    case .fixedWeight:
-      intensity = nil
     }
     let percentageAnchor =
       planSet.targetPct != nil ? planSet.percentageAnchor ?? .registeredOneRM : nil
     return Prescription(
-      weightKg: loadMode == .freeWeight || loadMode == .bodyweight ? nil : planSet.targetWeight,
+      weightKg: loadMode == .freeWeight || loadMode == .weightRange ? nil : planSet.targetWeight,
+      weightRange: weightRange,
       intensity: intensity,
       percentageAnchor: percentageAnchor
     )
+  }
+
+  private static func independentIntensity(for set: PlanSet) -> PrescribedIntensity? {
+    set.targetRPE.map(PrescribedIntensity.rpe)
+      ?? set.rirTarget.map(PrescribedIntensity.rir)
+      ?? set.targetPct.map(PrescribedIntensity.percentage)
+      ?? range(set.rpeLow, set.rpeHigh).map { .rpeRange($0.0, $0.1) }
   }
 
   private static func range(
@@ -187,7 +200,9 @@ public enum PlanToStudentProjection {
       rpe = planSet.rpeLow
     case .freeWeight, .bodyweight:
       rpe = planSet.targetRPE
-    case .percentage, .rir, .weightRange, .fixedWeight:
+    case .weightRange:
+      rpe = planSet.targetRPE ?? planSet.rpeLow
+    case .percentage, .rir, .fixedWeight:
       rpe = nil
     }
     return RestDefaults.seconds(forRPE: rpe)

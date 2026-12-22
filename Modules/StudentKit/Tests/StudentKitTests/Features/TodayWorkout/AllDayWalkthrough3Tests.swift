@@ -96,3 +96,72 @@ import ViewInspector
   }
   #expect(AllDayExerciseSummary.build(rows: [draft]).segments.first?.load == "120")
 }
+
+@MainActor
+@Test func allDayTopSetDropShowsPrescriptionAndCalculationBelowWeight() throws {
+  let set = PrescribedSet(
+    id: UUID(), setIndex: 1, intensity: .rpe(7), topSetDropKg: 10, loadMode: .freeWeight, reps: 5)
+  var draft = AllDaySummaryTests.rows([set])[0]
+  let pending = AllDaySetRow(draft: draft, viewModel: nil, editable: true, onVideo: {})
+  _ = try pending.inspect().find(text: "RPE 7")
+  _ = try pending.inspect().find(
+    text: studentCopy("顶组 −10", traditional: "頂組 −10", english: "Top set −10"))
+  _ = try pending.inspect().find(
+    text: studentCopy("先完成顶组", traditional: "先完成頂組", english: "Finish the top set first"))
+  _ = try AllDayWeightValue(draft: draft, unit: .lb).inspect().find(
+    text: studentCopy("顶组 −22", traditional: "頂組 −22", english: "Top set −22"))
+  draft.actualWeight = 190
+  let ready = AllDaySetRow(draft: draft, viewModel: nil, editable: true, onVideo: {})
+  _ = try ready.inspect().find(text: "190")
+  _ = try ready.inspect().find(
+    text: studentCopy("按顶组 200 kg 换算", traditional: "按頂組 200 kg 換算", english: "From top set 200 kg")
+  )
+}
+
+@MainActor
+@Test func referenceSetCrossWeekCopyAndPounds() async throws {
+  let student = StudentDemoSeed.studentID
+  let date = try Date("2026-12-21T00:00:00Z", strategy: .iso8601)
+  let exercise = Exercise(
+    id: UUID(), name: "A", exerciseType: .accessory, isCompetitionLift: false,
+    muscleGroups: [], equipment: [], createdByCoachID: UUID(), createdAt: date)
+  let key = UUID()
+  let prior = StudentPlanExercise(
+    id: UUID(), rowKey: key, exercise: exercise, sequenceIndex: 0,
+    prescribedSets: [PrescribedSet(id: UUID(), setIndex: 0, reps: 2)])
+  let slot = StudentPlanExercise(
+    id: UUID(), rowKey: UUID(), exercise: exercise, sequenceIndex: 0,
+    prescribedSets: [
+      PrescribedSet(
+        id: UUID(), setIndex: 0, topSetDropKg: 10, refRowKey: key, refSetNumber: 1,
+        loadMode: .freeWeight, reps: 5),
+      PrescribedSet(
+        id: UUID(), setIndex: 1, intensity: .percentage(92), refRowKey: key,
+        refSetNumber: 1, refActualKg: 190, percentageAnchor: .topSet, loadMode: .percentage,
+        reps: 5),
+      PrescribedSet(
+        id: UUID(), setIndex: 2, intensity: .percentage(92), refRowKey: UUID(),
+        refSetNumber: 1, percentageAnchor: .topSet, loadMode: .percentage, reps: 5),
+    ])
+  let week = StudentPlanDay(id: UUID(), date: date, exercises: [prior])
+  let day = StudentPlanDay(id: UUID(), weekNumber: 2, date: date, exercises: [slot])
+  let plan = StudentPlanView(cycleID: UUID(), weekIndex: 2, startDate: date, days: [week, day])
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+    logs: InMemoryStudentTrainingLogRepository())
+  await model.load(dayID: day.id, studentID: student)
+  let rows = try #require(model.currentDrafts)
+  #expect(rows.map(\.actualWeight) == [nil, 172.5, nil])
+  #expect(AllDayExerciseSummary.build(rows: rows).segments.map(\.load) == ["−10", "172.5", "92%"])
+  #expect(AllDayExerciseSummary.build(rows: rows, unit: .lb).segments.first?.load == "−22")
+  _ = try AllDayWeightValue(draft: rows[0], unit: .lb).inspect().find(text: "−22 lb")
+  _ = try AllDayWeightValue(draft: rows[2], unit: .kg).inspect().find(text: "92%")
+  let pending = AllDaySetRow(draft: rows[0], viewModel: model, editable: true, onVideo: {})
+  _ = try pending.inspect().find(
+    text: studentCopy("先完成 W1 周一 A", traditional: "先完成 W1 週一 A", english: "Finish W1 Mon A first"))
+  let ready = AllDaySetRow(draft: rows[1], viewModel: model, editable: true, onVideo: {})
+  _ = try ready.inspect().find(
+    text: studentCopy(
+      "按 W1 周一 A 190 kg 换算", traditional: "按 W1 週一 A 190 kg 換算",
+      english: "From W1 Mon A at 190 kg"))
+}

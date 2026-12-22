@@ -78,7 +78,7 @@ struct SetEntrySheet: View {
         && suggestionOutcome.percentageSource != nil
     )
     _showsRPEPlaceholder = State(
-      initialValue: seed.prescribed.rpe == nil && seed.videoBadgeRPE == nil)
+      initialValue: seed.prescribed.initialRPE == nil && seed.videoBadgeRPE == nil)
     let weight: Decimal?
     if seed.isExtra || seed.prescribed.hasUnspecifiedLoad {
       weight = seed.actualWeight ?? (seed.prescribed.isBodyweight ? 0 : nil)
@@ -107,7 +107,7 @@ struct SetEntrySheet: View {
       initialValue: seed.isAccessory
         ? effortRow.input.rpe
         : seed.isExtra || seed.prescribed.loadMode == .bodyweight
-          || seed.prescribed.loadMode == .freeWeight
+          || seed.prescribed.loadMode == .freeWeight || seed.prescribed.weightRange != nil
           ? seed.actualRPE.map(SetEntryValue.text) ?? ""
           : SetEntryValue.text(SetEntryValue.snapRPE(rpe)))
   }
@@ -145,7 +145,14 @@ struct SetEntrySheet: View {
                 )
               }
 
-              if let annotation = suggestionOutcomeSnapshot.suggestion?.percentageAnnotation {
+              if draft.prescribed.hasExplicitAnchor {
+                if let hint = viewModel.referenceHint(
+                  for: draft, unit: viewModel.onboardingProfile?.unitPreference ?? .kg)
+                {
+                  AllDayTarget(value: hint)
+                }
+              } else if let annotation = suggestionOutcomeSnapshot.suggestion?.percentageAnnotation
+              {
                 Text(annotation)
                   .font(Font.MeetPR.caption)
                   .foregroundStyle(Color.MeetPR.textSecondary)
@@ -664,6 +671,7 @@ extension SetEntrySheet {
       rpe: effortMode == .rir
         ? nil
         : draft.isAccessory || draft.isExtra || draft.prescribed.hasUnspecifiedLoad
+          || draft.prescribed.weightRange != nil
           ? SetEntryValue.enteredRPE(from: rpeText) : rpeValue,
       rir: effortMode == .rir ? Int(rpeText) : nil, isPlaceholder: showsRPEPlaceholder)
 

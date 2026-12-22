@@ -27,6 +27,7 @@ public struct TodayWorkoutView: View {
   private let notifications: StudentNotificationsCoordinator?
   private let onOpenPlanNotification: () -> Void
   private let onPlanChanged: (StudentPlanView) -> Void
+  @Environment(WeekDateSession.self) private var weekDates: WeekDateSession?
   @Environment(MeetResultStore.self) private var meetResults: MeetResultStore?
   @State private var showsTargetEditor = false
   @Environment(BodyWeightEntryModel.self) private var weightEntry: BodyWeightEntryModel?
@@ -185,6 +186,25 @@ public struct TodayWorkoutView: View {
 
   public var body: some View {
     workoutContent
+      .overlay {
+        if let weekDates, isVisible, weekDates.canUndo || weekDates.notice != nil {
+          WeekDateToast(
+            session: weekDates, dockTop: completionDockTop,
+            ringVisible: isEditable && viewModel.currentRestExercise != nil)
+        }
+      }
+      .onChange(of: weekDates?.selectionRevision) { _, _ in
+        selectedDayID = viewModel.currentDay?.id
+      }
+      .onChange(of: sequencePage.visibleWeek?.id) { old, new in
+        if let new, old != new { weekDates?.visibleWeekChanged(to: new) }
+      }
+      .onChange(of: showingHistory) { _, showing in
+        if showing { weekDates?.commit() }
+      }
+      .task(id: canShowWeekDateIntro) {
+        await weekDates?.considerIntro(eligible: canShowWeekDateIntro)
+      }
       .sheet(isPresented: $showsTargetEditor, onDismiss: workoutModalDidDismiss) {
         if let meetResults { TargetMeetEditorSheet(store: meetResults) }
       }
@@ -201,7 +221,7 @@ public struct TodayWorkoutView: View {
           session: viewModel.restRing,
           available: isVisible && isEditable && viewModel.currentRestExercise != nil,
           hidden: keypad?.current != nil || editing != nil,
-          hasOtherPresentation: restRingPresentationBlocked,
+          hasOtherPresentation: restRingPresentationBlocked || weekDates?.showIntro == true,
           seconds: viewModel.currentRestSeconds,
           exercise: viewModel.currentRestExercise?.displayExerciseName ?? "",
           headerBottom: restRingHeaderBottom, dockTop: completionDockTop)
@@ -284,7 +304,7 @@ public struct TodayWorkoutView: View {
       collapsedExercises: $collapsedExercises,
       sequenceContent: TrainingWeekStrip(
         days: viewModel.displayedPlan?.days ?? [], selectedDayID: $selectedDayID,
-        today: gymDayToday,
+        today: gymDayToday, editing: weekEditing,
         previousPlan: viewModel.adjacentPlan(forward: false) == nil
           ? nil : { turnPlan(forward: false) },
         nextPlan: viewModel.adjacentPlan(forward: true) == nil ? nil : { turnPlan(forward: true) }),
@@ -528,6 +548,8 @@ public struct TodayWorkoutView: View {
         gymDayToday = today
       }
       .task {
+        viewModel.weekDates = weekDates
+        weekDates?.workout = viewModel
         viewModel.restRing.context = { [weak viewModel = viewModel] in
           (viewModel?.currentDay?.id, viewModel?.currentRestExercise)
         }
@@ -569,6 +591,7 @@ public struct TodayWorkoutView: View {
       }
       .onChange(of: isVisible) { _, visible in
         if !visible {
+          weekDates?.commit()
 
           viewModel.setSyncCompletion?.reset()
         } else {
@@ -649,6 +672,7 @@ public struct TodayWorkoutView: View {
         }
       }
       .onDisappear {
+        weekDates?.commit()
         viewModel.setSyncCompletion?.reset()
         quickLogToastTask?.cancel()
       }
@@ -744,7 +768,7 @@ public struct TodayWorkoutView: View {
     case .loaded(let day, let drafts), .recording(let day, let drafts, _):
       .workout(
         TodayWorkoutPresentation(
-          day: day,
+          day: viewModel.displayedPlan?.days.first { $0.id == day.id } ?? day,
           drafts: drafts,
           references: viewModel.exerciseReferences,
           videoStates: videoStates(for: drafts),
@@ -807,8 +831,29 @@ public struct TodayWorkoutView: View {
     return FlexibleTrainingDay.canUndo(currentDay.id, days: viewModel.planDays, now: Date())
   }
 
+  private var weekEditing: WeekDateEditing? {
+    guard let weekDates, !viewModel.isPreviewingPlan, !viewModel.browsingPastPlan,
+      let plan = viewModel.displayedPlan, let week = sequencePage.visibleWeek,
+      plan.weekDateOptions?.contains(where: { $0.weekNumber == week.id }) == true,
+      !weekDates.isSaving(planID: plan.cycleID, week: week.id)
+    else { return nil }
+    return WeekDateEditing(
+      targets: week.dropDates(options: plan.weekDateOptions),
+      move: viewModel.moveTrainingDay, setPressing: weekDates.setPressing)
+  }
+
+  private var canShowWeekDateIntro: Bool {
+    guard isVisible, scenePhase == .active, weekEditing?.targets.isEmpty == false,
+      !restRingPresentationBlocked, viewModel.restRing.presentation == nil,
+      !started, !viewModel.allDayWriting, safeHandoffBoundary, !albumSaveFailed
+    else { return false }
+    if case .loaded = viewModel.state { return true }
+    return false
+  }
+
   private var sequencePage: TrainingSequencePage {
-    TrainingSequenceLayout.page(days: viewModel.planDays, selectedDayID: selectedDayID)
+    TrainingSequenceLayout.page(
+      days: viewModel.displayedPlan?.days ?? viewModel.planDays, selectedDayID: selectedDayID)
   }
 
   private func returnToCurrentDay() {
@@ -1254,6 +1299,7 @@ public struct TodayWorkoutView: View {
   }
 
   private func turnPlan(forward: Bool) {
+    weekDates?.commit()
     guard safeHandoffBoundary else { return }
     Task {
       await viewModel.browseAdjacentPlan(forward: forward, isSafe: { safeHandoffBoundary })

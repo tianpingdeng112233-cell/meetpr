@@ -101,17 +101,7 @@ import Testing
     let sleeper = ManualChatSleeper()
     let eventSource = TestStreamSource<RealtimeEvent>()
     let stateSource = TestStreamSource<RealtimeConnectionState>()
-    let coordinator = ChatSendCoordinator(
-      repository: repository,
-      currentUserID: currentUserID
-    )
-    let viewModel = ConversationViewModel(
-      conversationID: conversationID,
-      currentUserID: currentUserID,
-      repository: repository,
-      sendCoordinator: coordinator,
-      sleep: { duration in try await sleeper.sleep(for: duration) }
-    )
+    let viewModel = makeConversation(repository: repository, sleeper: sleeper)
     viewModel.attachRealtime(events: eventSource.stream, state: stateSource.stream)
     stateSource.yield(.connected)
     #expect(await chatEventually { viewModel.isRealtimeConnected })
@@ -180,8 +170,185 @@ import Testing
     #expect(await chatEventually { inbox.realtimeSubscriberCount == inboxOnly })
     inbox.clear()
   }
+}
 
-  private func makeConversation(repository: TestChatRepository) -> ConversationViewModel {
+// Recovery must work without another push or a second visit to the tab.
+extension ChatRealtimeTests {
+  @Test func connectedConversationRecoversFailedHistoryWithoutAnotherEvent() async throws {
+    let repository = TestChatRepository()
+    let sleeper = ManualChatSleeper()
+    let eventSource = TestStreamSource<RealtimeEvent>()
+    let stateSource = TestStreamSource<RealtimeConnectionState>()
+    let viewModel = makeConversation(repository: repository, sleeper: sleeper)
+    viewModel.attachRealtime(events: eventSource.stream, state: stateSource.stream)
+    stateSource.yield(.connected)
+    try #require(await chatEventually { viewModel.isRealtimeConnected })
+    await repository.enqueuePageFailure()
+    await viewModel.load()
+    let message = chatTestMessage(
+      conversationID: conversationID, seq: 7, senderID: otherUserID, clientID: "history")
+    await repository.enqueuePage(
+      ChatMessagePage(messages: [message], otherLastRead: nil, hasMore: true))
+
+    let polling = Task { await viewModel.pollUntilCancelled() }
+    defer { polling.cancel() }
+    try #require(await chatEventually { await sleeper.waiterCount() == 1 })
+    await sleeper.resumeNext()
+    #expect(await chatEventually { viewModel.messages == [message] && viewModel.error == nil })
+    #expect(viewModel.hasMoreHistory)
+    #expect(viewModel.didFinishInitialLoad)
+    #expect(await repository.queries.map(\.mode) == [.latest, .latest])
+    #expect(await sleeper.sleepCount == 1)
+  }
+
+  @Test func confirmedSendBeforeFirstSuccessfulFetchStillLoadsHistory() async throws {
+    let repository = TestChatRepository()
+    let viewModel = makeConversation(repository: repository)
+    await repository.enqueuePageFailure()
+    await viewModel.load()
+    let older = chatTestMessage(
+      conversationID: conversationID, seq: 6, senderID: otherUserID, clientID: "history")
+    let sent = chatTestMessage(
+      conversationID: conversationID, seq: 7, senderID: currentUserID, clientID: "sent")
+    await repository.enqueueTextSend(.message(sent))
+    viewModel.sendText("test")
+    try #require(await chatEventually { viewModel.messages == [sent] })
+    await repository.enqueuePage(
+      ChatMessagePage(messages: [older, sent], otherLastRead: nil, hasMore: true))
+
+    await viewModel.pollOnce()
+
+    #expect(await repository.queries.map(\.mode) == [.latest, .latest])
+    #expect(viewModel.messages == [older, sent])
+    #expect(viewModel.hasMoreHistory)
+  }
+
+  @Test(arguments: [true, false])
+  func missedMessageRecoversWithoutASecondPush(briefDisconnect: Bool) async throws {
+    let repository = TestChatRepository()
+    let sleeper = ManualChatSleeper()
+    let eventSource = TestStreamSource<RealtimeEvent>()
+    let stateSource = TestStreamSource<RealtimeConnectionState>()
+    let viewModel = makeConversation(repository: repository, sleeper: sleeper)
+    viewModel.attachRealtime(events: eventSource.stream, state: stateSource.stream)
+    stateSource.yield(.connected)
+    try #require(await chatEventually { viewModel.isRealtimeConnected })
+    let first = chatTestMessage(
+      conversationID: conversationID, seq: 1, senderID: otherUserID, clientID: "first")
+    await repository.enqueuePage(
+      ChatMessagePage(messages: [first], otherLastRead: nil, hasMore: false))
+    await viewModel.load()
+    let polling = Task { await viewModel.pollUntilCancelled() }
+    defer { polling.cancel() }
+    try #require(await chatEventually { viewModel.isPolling })
+
+    if briefDisconnect {
+      stateSource.yield(.disconnected)
+    } else {
+      await repository.enqueuePageFailure()
+      eventSource.yield(.chatMessage(conversationID: conversationID, seq: 2, senderID: otherUserID))
+    }
+    try #require(await chatEventually { await sleeper.waiterCount() == 1 })
+    #expect(viewModel.messages == [first])
+    let missed = chatTestMessage(
+      conversationID: conversationID, seq: 2, senderID: otherUserID, clientID: "missed")
+    let sent = chatTestMessage(
+      conversationID: conversationID, seq: 3, senderID: currentUserID, clientID: "mine")
+    await repository.enqueueTextSend(.message(sent))
+    viewModel.sendText("test")
+    try #require(await chatEventually { viewModel.messages == [first, sent] })
+    await repository.enqueuePage(
+      ChatMessagePage(messages: [missed, sent], otherLastRead: nil, hasMore: false))
+    if briefDisconnect {
+      stateSource.yield(.connected)
+    } else {
+      await sleeper.resumeNext()
+    }
+
+    #expect(
+      await chatEventually {
+        viewModel.messages == [first, missed, sent] && viewModel.error == nil
+      })
+    let queries = await repository.queries.map(\.mode)
+    #expect(
+      queries
+        == (briefDisconnect
+          ? [.latest, .after(seq: 1)] : [.latest, .after(seq: 1), .after(seq: 1)]))
+  }
+
+  @Test(arguments: [true, false])
+  func reconnectDuringEntryCatchesUpAfterSnapshot(loading: Bool) async throws {
+    let repository = TestChatRepository()
+    let sleeper = ManualChatSleeper()
+    let events = TestStreamSource<RealtimeEvent>()
+    let state = TestStreamSource<RealtimeConnectionState>()
+    let viewModel = makeConversation(repository: repository, sleeper: sleeper)
+    viewModel.attachRealtime(events: events.stream, state: state.stream)
+    state.yield(.connected)
+    try #require(await chatEventually { viewModel.isRealtimeConnected })
+    await repository.suspendNextFetch()
+    let load = Task { await viewModel.load() }
+    try #require(await chatEventually { await repository.hasPendingFetch() })
+    let first = chatTestMessage(
+      conversationID: conversationID, seq: 1, senderID: otherUserID, clientID: "first")
+    let missed = chatTestMessage(
+      conversationID: conversationID, seq: 2, senderID: otherUserID, clientID: "missed")
+    await repository.enqueuePage(
+      ChatMessagePage(messages: [missed], otherLastRead: nil, hasMore: false))
+    let snapshot = ChatMessagePage(messages: [first], otherLastRead: nil, hasMore: false)
+    if !loading {
+      await repository.resolvePendingFetch(with: snapshot)
+      await load.value
+    }
+    state.yield(.disconnected)
+    #expect(await chatEventually { !viewModel.isRealtimeConnected })
+    state.yield(.connected)
+    #expect(await chatEventually { viewModel.isRealtimeConnected })
+    if loading {
+      await repository.resolvePendingFetch(with: snapshot)
+      await load.value
+    }
+
+    let polling = Task { await viewModel.pollUntilCancelled() }
+    defer { polling.cancel() }
+    #expect(await chatEventually { viewModel.messages == [first, missed] })
+    #expect(await repository.queries.map(\.mode) == [.latest, .after(seq: 1)])
+  }
+
+  @Test func cancelledPollCannotClearANewerRetryOnReconnect() async throws {
+    let repository = TestChatRepository()
+    let sleeper = ManualChatSleeper()
+    let events = TestStreamSource<RealtimeEvent>()
+    let state = TestStreamSource<RealtimeConnectionState>()
+    let viewModel = makeConversation(repository: repository, sleeper: sleeper)
+    viewModel.attachRealtime(events: events.stream, state: state.stream)
+    await viewModel.load()
+    await repository.suspendNextFetch()
+    let polling = Task { await viewModel.pollUntilCancelled() }
+    defer { polling.cancel() }
+    try #require(await chatEventually { await sleeper.waiterCount() == 1 })
+    await sleeper.resumeNext()
+    try #require(await chatEventually { await repository.hasPendingFetch() })
+
+    // The old transport ignores cancellation and answers after the reconnect failed.
+    await repository.enqueuePageFailure()
+    state.yield(.connected)
+    #expect(await chatEventually { viewModel.error != nil })
+    await repository.resolvePendingFetch(
+      with: ChatMessagePage(messages: [], otherLastRead: nil, hasMore: false))
+    try #require(await chatEventually { await sleeper.waiterCount() == 1 })
+    let missed = chatTestMessage(
+      conversationID: conversationID, seq: 1, senderID: otherUserID, clientID: "missed")
+    await repository.enqueuePage(
+      ChatMessagePage(messages: [missed], otherLastRead: nil, hasMore: false))
+    await sleeper.resumeNext()
+
+    #expect(await chatEventually { viewModel.messages == [missed] })
+  }
+
+  private func makeConversation(
+    repository: TestChatRepository, sleeper: ManualChatSleeper = ManualChatSleeper()
+  ) -> ConversationViewModel {
     ConversationViewModel(
       conversationID: conversationID,
       currentUserID: currentUserID,
@@ -189,7 +356,8 @@ import Testing
       sendCoordinator: ChatSendCoordinator(
         repository: repository,
         currentUserID: currentUserID
-      )
+      ),
+      sleep: { duration in try await sleeper.sleep(for: duration) }
     )
   }
 }

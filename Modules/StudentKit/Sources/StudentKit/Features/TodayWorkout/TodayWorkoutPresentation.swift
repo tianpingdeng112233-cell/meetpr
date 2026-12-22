@@ -349,24 +349,20 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
   ) -> (id: UUID, rpe: Decimal)? {
     guard
       let firstBackoffIndex = exerciseDrafts.firstIndex(where: {
-        if case .percentage = $0.prescribed.intensity {
-          return $0.prescribed.effectivePercentageAnchor == .topSet
+        if $0.prescribed.allowsWeightSuggestion, case .percentage = $0.prescribed.intensity {
+          return $0.prescribed.refRowKey == nil
+            && $0.prescribed.effectivePercentageAnchor == .topSet
         }
         return false
       })
     else { return nil }
     let backoff = exerciseDrafts[firstBackoffIndex]
 
-    // The web editor keys load_mode per row, so the top set the coach meant is
-    // the nearest preceding row of the same exercise (mirrors PctAnchorResolver).
-    // Earlier sets inside the same card remain a fallback for hand-built plans.
-    let precedingRows = allDrafts.filter {
-      $0.exerciseID == backoff.exerciseID
-        && $0.planExerciseSortOrder < backoff.planExerciseSortOrder
-    }
-    let sameCardEarlierSets = Array(exerciseDrafts[..<firstBackoffIndex])
-    return (sameCardEarlierSets + precedingRows).reversed().compactMap { draft in
-      draft.prescribed.rpe.map { (draft.id, $0) }
+    let input = PctAnchorResolver.input(for: backoff, in: allDrafts)
+    let ids = Set(PctAnchorResolver.topSetCandidates(input).compactMap(\.draftID))
+    return allDrafts.reversed().compactMap { draft -> (UUID, Decimal)? in
+      guard ids.contains(draft.id) else { return nil }
+      return draft.prescribed.rpe.map { (draft.id, $0) }
     }.first
   }
 
@@ -379,6 +375,28 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
       (draft.completed || draft.failed ? draft.actualRPE : draft.prescribed.rpe)
       .map(StudentFormatting.decimal) ?? "—"
 
+    let set = draft.prescribed
+    if set.refRowKey != nil, set.usesAnchorWeight {
+      let weight = draft.actualWeight.map(StudentFormatting.decimal)
+      return ExerciseSetRecord.PrescriptionDisplay(
+        weightPrimary: weight ?? draft.pendingAnchorText(unit: .kg) ?? "—",
+        weightUnit: weight == nil ? nil : "kg", weightSecondary: nil,
+        rpeText: rpeText, emphasis: .primary)
+    }
+    if let drop = set.topSetDropKg, set.usesAnchorWeight {
+      return ExerciseSetRecord.PrescriptionDisplay(
+        weightPrimary: StudentFormatting.topSetDrop([drop]),
+        weightSecondary: draft.topSetHint, rpeText: rpeText, emphasis: .primary)
+    }
+    if let range = set.weightRange, let intensity = set.intensity {
+      if case .weightRange = intensity { return nil }
+      let weight = StudentFormatting.intensityText(.weightRange(range.lowerBound, range.upperBound))
+      let effort =
+        StudentFormatting.percentageAnchorText(set)
+        ?? StudentFormatting.intensityText(intensity)
+      return ExerciseSetRecord.PrescriptionDisplay(
+        weightPrimary: weight, weightSecondary: effort, rpeText: rpeText, emphasis: .primary)
+    }
     if let topSetTarget, topSetTarget.id == draft.id {
       return ExerciseSetRecord.PrescriptionDisplay(
         weightPrimary: StudentStrings.localized(.todayWorkoutTypes024),
@@ -414,7 +432,9 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
   ) -> String? {
     guard
       drafts.contains(where: {
-        if case .percentage = $0.prescribed.intensity { return true }
+        if case .percentage = $0.prescribed.intensity {
+          return $0.prescribed.allowsWeightSuggestion
+        }
         return false
       })
     else { return nil }
@@ -428,6 +448,7 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
       )
     }
 
+    if drafts.contains(where: { $0.prescribed.hasExplicitAnchor }) { return nil }
     if drafts.allSatisfy({ $0.liftFamily == nil }) {
       return StudentStrings.localized(.todayWorkoutTypes023)
     }

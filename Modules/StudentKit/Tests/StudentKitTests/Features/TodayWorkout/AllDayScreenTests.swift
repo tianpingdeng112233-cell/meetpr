@@ -7,6 +7,27 @@ import ViewInspector
 @testable import StudentKit
 
 @MainActor
+@Test func allDayScreenShowsSecondTrainingDayForWednesday() throws {
+  let monday = try Date("2026-12-21T00:00:00Z", strategy: .iso8601)
+  let days = [1, 3, 5].map { weekday in
+    StudentPlanDay(
+      id: UUID(), weekNumber: 1, dayOfWeek: weekday,
+      date: monday.addingTimeInterval(Double(weekday - 1) * 86_400), exercises: [])
+  }
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore()),
+    logs: InMemoryStudentTrainingLogRepository())
+  model.applyPlanProjection(
+    StudentPlanView(cycleID: UUID(), weekIndex: 1, startDate: monday, days: days))
+  let sheet = AllDaySheetView(
+    presentation: TodayWorkoutPresentation(
+      day: days[1], drafts: [], references: [:], started: false),
+    viewModel: model, editable: true, today: monday, onVideo: { _ in }, onNote: { _ in })
+  let title = try sheet.inspect().find(ViewType.Text.self).string()
+  #expect(title == StudentStrings.replacing(.allDaySummary, values: ["W1D2", "0"]))
+}
+
+@MainActor
 @Test func allDayScreenStartsWithCollapsedExercisesAndNoRetiredEntries() throws {
   let day = StudentAddedTestPlan.unsettledDemo().days[0]
   let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
