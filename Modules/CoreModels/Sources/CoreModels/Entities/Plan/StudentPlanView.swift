@@ -274,6 +274,7 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     return independentWeightRange
   }
   public let intensity: PrescribedIntensity?
+  public let topSetDropKg: Decimal?
   /// Percentage reference. Missing cached values retain the backend contract's
   /// default registered-1RM meaning.
   public let percentageAnchor: PercentageAnchor?
@@ -293,6 +294,7 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     weightRange: ClosedRange<Decimal>? = nil,
     usesLegacyBodyweightMarker: Bool = false,
     intensity: PrescribedIntensity? = nil,
+    topSetDropKg: Decimal? = nil,
     percentageAnchor: PercentageAnchor? = nil,
     loadMode: PlanLoadMode? = nil,
     reps: Int? = nil,
@@ -313,6 +315,7 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     } else {
       self.percentageAnchor = percentageAnchor
     }
+    self.topSetDropKg = topSetDropKg
     self.loadMode = loadMode
     self.reps = reps
     self.repsMax = repsMax
@@ -343,6 +346,7 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     } else {
       percentageAnchor = decodedPercentageAnchor
     }
+    topSetDropKg = try container.decodeDecimalIfPresent(forKey: .topSetDropKg)
     loadMode = try container.decodeIfPresent(PlanLoadMode.self, forKey: .loadMode)
     usesLegacyBodyweightMarker =
       try container.decodeIfPresent(Bool.self, forKey: .usesLegacyBodyweightMarker)
@@ -362,6 +366,7 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     try container.encodeIfPresent(independentWeightRange, forKey: .weightRange)
     try container.encodeIfPresent(intensity, forKey: .intensity)
     try container.encodeIfPresent(percentageAnchor, forKey: .percentageAnchor)
+    try container.encodeDecimalStringIfPresent(topSetDropKg, forKey: .topSetDropKg)
     try container.encodeIfPresent(loadMode, forKey: .loadMode)
     if loadMode == .bodyweight {
       try container.encode(usesLegacyBodyweightMarker, forKey: .usesLegacyBodyweightMarker)
@@ -377,10 +382,8 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     case setType
     case weightKg
     case intensity
-    case weightRange
-    case usesLegacyBodyweightMarker
-    case percentageAnchor
-    case loadMode
+    case weightRange, usesLegacyBodyweightMarker
+    case topSetDropKg, percentageAnchor, loadMode
     case reps
     case repsMax
     case rpe

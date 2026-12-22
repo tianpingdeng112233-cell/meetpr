@@ -310,3 +310,22 @@ extension WorkoutCompletionPresentationTests {
     ).planComparisonText
   }
 }
+
+extension WorkoutCompletionPresentationTests {
+  @Test func comparesOnlyCompletedMainSetsWithMatchingRPETargets() {
+    let fixture = makeFixture()
+    var rows = Array(fixture.drafts.prefix(2))
+    rows.append(rows[1])
+    for (index, target) in ([9, 5, nil] as [Decimal?]).enumerated() {
+      rows[index].prescribed = PrescribedSet(
+        id: UUID(), setIndex: index, reps: 5, rpe: target)
+      complete(&rows[index], weight: 100, reps: 5, rpe: target ?? 10)
+    }
+    let result = WorkoutCompletionPresentation(
+      day: fixture.day, drafts: rows, references: [:], weekCode: "W1D4", coachName: nil)
+    #expect(
+      result.planComparisonText
+        == studentCopy(
+          "符合计划", traditional: "符合課表", english: "On plan"))
+  }
+}

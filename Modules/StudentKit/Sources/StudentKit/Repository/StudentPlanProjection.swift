@@ -99,6 +99,7 @@ enum StudentPlanProjection {
       weightRange: prescription.weightRange,
       usesLegacyBodyweightMarker: planSet.loadMode == nil && mode == .bodyweight,
       intensity: prescription.intensity,
+      topSetDropKg: planSet.topSetDropKg,
       percentageAnchor: prescription.percentageAnchor,
       loadMode: mode,
       reps: planSet.targetReps,

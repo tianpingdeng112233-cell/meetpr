@@ -174,3 +174,43 @@ private func independentTargets() throws -> StudentPlanDay {
   #expect(segment.effortChanged)
   #expect(segment.loadChanged)
 }
+
+@MainActor
+@Test func topSetDropPreservesEffortAndOnlyHidesTheFinalCompatibilityLine() throws {
+  let fixture = intensityProjectionFixture()
+  let notes = [
+    "慢下放\n顶组 -10 kg", "顶组 -7.5 kg", "顶组 -10 kg\n保留", "顶组 -10.0 kg",
+    "  原文 ·\n顶组 -7.5 kg", "顶组 -10 kg",
+  ]
+  let drops: [Decimal?] = [10, 7.5, 10, 10, 7.5, nil]
+  let sets = notes.enumerated().map { index, note in
+    PlanSet(
+      id: UUID(), planExerciseID: fixture.tree.exercises[0].id, setNumber: index + 1,
+      targetReps: 5, intensityMode: .rpe, targetValue: 10, loadMode: .freeWeight,
+      topSetDropKg: drops[index],
+      targetRPE: index == 0 ? 7 : nil, rirTarget: index == 1 ? 2 : nil,
+      setType: .working, coachNote: note, createdAt: .distantPast)
+  }
+  let day = try #require(
+    StudentPlanProjection.project(
+      tree: TrainingPlanTree(
+        plan: fixture.tree.plan, days: fixture.tree.days,
+        exercises: fixture.tree.exercises, sets: sets),
+      catalog: [fixture.catalogExercise], weekIndex: 1
+    ).days.first)
+  let prescribed = try #require(day.exercises.first?.prescribedSets)
+  let restored = try JSONDecoder().decode(
+    [PrescribedSet].self, from: JSONEncoder().encode(prescribed))
+  #expect(restored.map(\.coachNote) == notes)
+  #expect(
+    restored.map(\.visibleCoachNote) == [
+      "慢下放", nil, notes[2], notes[3], "  原文 ·", notes[5],
+    ])
+  #expect(restored.map(\.hasUnspecifiedLoad) == [false, false, false, false, false, true])
+  #expect(restored[0].intensity == .rpe(7))
+  #expect(restored[1].intensity == .rir(2))
+  let rows = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
+  let presentation = TodayWorkoutPresentation(
+    day: day, drafts: rows, references: [:], started: true)
+  #expect(presentation.accessoryExercise(isEditable: true) == nil)
+}

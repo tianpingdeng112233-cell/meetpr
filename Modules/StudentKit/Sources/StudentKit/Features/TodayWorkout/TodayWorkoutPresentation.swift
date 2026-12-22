@@ -357,16 +357,11 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
     else { return nil }
     let backoff = exerciseDrafts[firstBackoffIndex]
 
-    // The web editor keys load_mode per row, so the top set the coach meant is
-    // the nearest preceding row of the same exercise (mirrors PctAnchorResolver).
-    // Earlier sets inside the same card remain a fallback for hand-built plans.
-    let precedingRows = allDrafts.filter {
-      $0.exerciseID == backoff.exerciseID
-        && $0.planExerciseSortOrder < backoff.planExerciseSortOrder
-    }
-    let sameCardEarlierSets = Array(exerciseDrafts[..<firstBackoffIndex])
-    return (sameCardEarlierSets + precedingRows).reversed().compactMap { draft in
-      draft.prescribed.rpe.map { (draft.id, $0) }
+    let input = PctAnchorResolver.input(for: backoff, in: allDrafts)
+    let ids = Set(PctAnchorResolver.topSetCandidates(input).compactMap(\.draftID))
+    return allDrafts.reversed().compactMap { draft -> (UUID, Decimal)? in
+      guard ids.contains(draft.id) else { return nil }
+      return draft.prescribed.rpe.map { (draft.id, $0) }
     }.first
   }
 
@@ -380,6 +375,11 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
       .map(StudentFormatting.decimal) ?? "—"
 
     let set = draft.prescribed
+    if let drop = set.topSetDropKg {
+      return ExerciseSetRecord.PrescriptionDisplay(
+        weightPrimary: StudentFormatting.topSetDrop([drop]),
+        weightSecondary: draft.topSetHint, rpeText: rpeText, emphasis: .primary)
+    }
     if let range = set.weightRange, let intensity = set.intensity {
       if case .weightRange = intensity { return nil }
       let weight = StudentFormatting.intensityText(.weightRange(range.lowerBound, range.upperBound))

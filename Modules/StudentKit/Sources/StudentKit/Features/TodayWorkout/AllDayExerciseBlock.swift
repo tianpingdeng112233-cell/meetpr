@@ -60,6 +60,13 @@ struct AllDayExerciseBlock: View {
           ForEach(group.rows) { draft in
             AllDaySetRow(
               draft: draft, viewModel: viewModel, editable: editable, onVideo: { onVideo(draft) })
+            if draft.prescribed.topSetDropKg != nil, let cue = draft.prescribed.visibleCoachNote {
+              Text(cue)
+                .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
+                .foregroundStyle(Color.MeetPR.coachNoteText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, MeetPRSpacing.space2)
+            }
             if draft.id != group.rows.last?.id { Divider().overlay(Color.MeetPR.borderSubtle) }
           }
         }

@@ -99,6 +99,7 @@ extension PlanSetDTO {
       intensityMode: intensityMode,
       targetValue: targetValue,
       loadMode: loadMode,
+      topSetDropKg: topSetDropKg,
       targetPct: targetPct,
       percentageAnchor: percentageAnchor,
       targetRPE: targetRPE,

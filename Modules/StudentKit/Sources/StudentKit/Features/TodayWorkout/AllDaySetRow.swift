@@ -77,7 +77,9 @@ struct AllDaySetRow: View {
         VStack(alignment: .leading, spacing: MeetPRSpacing.point2) {
           AllDayInlineEditor(draft: draft, viewModel: viewModel, keypad: keypad)
           let unit = viewModel?.onboardingProfile?.unitPreference ?? .kg
-          if let target = draft.rangeLabel(unit: unit) {
+          if let hint = draft.topSetHint {
+            AllDayTarget(value: hint)
+          } else if let target = draft.rangeLabel(unit: unit) {
             let effort = draft.prescribed.intensity.flatMap { intensity -> String? in
               if case .weightRange = intensity { return nil }
               return StudentFormatting.percentageAnchorText(draft.prescribed)

@@ -235,6 +235,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
   public let intensityMode: IntensityMode?
   public let targetValue: Decimal?
   public let loadMode: PlanLoadMode?
+  public let topSetDropKg: Decimal?
   public let targetPct: Decimal?
   public let percentageAnchor: PercentageAnchor?
   public let targetRPE: Decimal?
@@ -259,6 +260,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     intensityMode: IntensityMode?,
     targetValue: Decimal?,
     loadMode: PlanLoadMode? = nil,
+    topSetDropKg: Decimal? = nil,
     targetPct: Decimal? = nil,
     percentageAnchor: PercentageAnchor? = nil,
     targetRPE: Decimal? = nil,
@@ -281,6 +283,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     self.intensityMode = intensityMode
     self.targetValue = targetValue
     self.loadMode = loadMode
+    self.topSetDropKg = topSetDropKg
     self.targetPct = targetPct
     self.percentageAnchor = percentageAnchor
     self.targetRPE = targetRPE
@@ -306,6 +309,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     intensityMode = try container.decodeIfPresent(IntensityMode.self, forKey: .intensityMode)
     targetValue = try container.decodeDecimalIfPresent(forKey: .targetValue)
     loadMode = try container.decodeIfPresent(PlanLoadMode.self, forKey: .loadMode)
+    topSetDropKg = try container.decodeDecimalIfPresent(forKey: .topSetDropKg)
     targetPct = try container.decodeDecimalIfPresent(forKey: .targetPct)
     percentageAnchor = PercentageAnchor(
       wireValue: try container.decodeIfPresent(String.self, forKey: .percentageAnchor)
@@ -333,6 +337,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     try container.encodeIfPresent(intensityMode, forKey: .intensityMode)
     try container.encodeDecimalStringIfPresent(targetValue, forKey: .targetValue)
     try container.encodeIfPresent(loadMode, forKey: .loadMode)
+    try container.encodeDecimalStringIfPresent(topSetDropKg, forKey: .topSetDropKg)
     try container.encodeDecimalStringIfPresent(targetPct, forKey: .targetPct)
     try container.encodeIfPresent(percentageAnchor?.rawValue, forKey: .percentageAnchor)
     try container.encodeDecimalStringIfPresent(targetRPE, forKey: .targetRPE)
@@ -357,6 +362,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     case intensityMode
     case targetValue
     case loadMode
+    case topSetDropKg
     case targetPct
     case percentageAnchor = "pctAnchor"
     // `convertFromSnakeCase` normalizes `target_rpe` to `targetRpe`.

@@ -230,6 +230,9 @@ enum StudentStrings {
     static let allDayCollapsed = Key("student.allDay.collapsed")
     static let allDayUnrecorded = Key("student.allDay.unrecorded")
     static let allDayFreeWeight = Key("student.allDay.freeWeight")
+    static let topSetDrop = Key("student.allDay.topSetDrop")
+    static let topSetPending = Key("student.allDay.topSetPending")
+    static let topSetFrom = Key("student.allDay.topSetFrom")
     static let allDayTopSet = Key("student.allDay.topSet")
     static let allDaySummary = Key(
       "student.allDaySummary", one: "student.allDaySummary.one", countIndex: 1)

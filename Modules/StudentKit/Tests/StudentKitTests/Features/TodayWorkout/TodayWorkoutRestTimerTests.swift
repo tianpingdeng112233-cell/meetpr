@@ -146,3 +146,23 @@ private func testRestTimerSettingsStore() throws -> (
   defaults.removePersistentDomain(forName: suiteName)
   return (UserDefaultsRestTimerSettingsStore(defaults: defaults), defaults)
 }
+
+@MainActor
+@Test func currentRestUsesTheJustCheckedSetEvenOutOfOrder() async throws {
+  let exercise = try #require(
+    StudentDemoSeed.makePlanView(today: frozenNow).days.first?
+      .exercises.first?.exercise)
+  let sets = [240, 90, 120].enumerated().map { index, seconds in
+    PrescribedSet(
+      id: UUID(), setIndex: index, weightKg: 100, reps: 5, restSeconds: seconds)
+  }
+  let slot = StudentPlanExercise(
+    id: UUID(), exercise: exercise, sequenceIndex: 0, prescribedSets: sets)
+  let day = StudentPlanDay(id: UUID(), date: frozenNow, exercises: [slot])
+  let plan = StudentPlanView(cycleID: UUID(), weekIndex: 1, startDate: frozenNow, days: [day])
+  let model = try await makeViewModel(plan: plan)
+  await model.cycleSetResult(id: sets[2].id)
+  #expect(model.currentRestSeconds == 120)
+  await model.cycleSetResult(id: sets[1].id)
+  #expect(model.currentRestSeconds == 90)
+}

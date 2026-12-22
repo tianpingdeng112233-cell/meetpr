@@ -12,7 +12,9 @@ extension PrescribedSet {
       coachNote: coachNote)
   }
 
-  public var hasUnspecifiedLoad: Bool { loadMode == .freeWeight || isBodyweight }
+  public var hasUnspecifiedLoad: Bool {
+    (loadMode == .freeWeight && topSetDropKg == nil) || isBodyweight
+  }
 
   /// Explicit loads take precedence over resolved percentages and history.
   public var allowsWeightSuggestion: Bool {
@@ -26,6 +28,16 @@ extension PrescribedSet {
   /// Remove only the first standalone compatibility marker in an old projection.
   public var visibleCoachNote: String? {
     guard let coachNote else { return nil }
+    if topSetDropKg != nil {
+      let separator = coachNote.lastIndex(where: \.isNewline)
+      let start = separator.map { coachNote.index(after: $0) } ?? coachNote.startIndex
+      guard coachNote[start...].wholeMatch(of: #/顶组 -\d+(\.5)? kg/#) != nil else {
+        return coachNote
+      }
+      guard let separator else { return nil }
+      let original = coachNote[..<separator]
+      return original.allSatisfy(\.isWhitespace) ? nil : String(original)
+    }
     if isCanonicalBodyweight { return coachNote }
     if isBodyweight, let marker = legacyBodyweightMarker(in: coachNote) {
       let original = coachNote.replacingCharacters(in: marker, with: "")
