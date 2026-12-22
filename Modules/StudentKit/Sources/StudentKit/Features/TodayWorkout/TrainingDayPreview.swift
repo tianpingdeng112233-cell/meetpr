@@ -10,9 +10,13 @@ struct TrainingDayPreview: View {
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space3) {
       if !TrainingSequenceLayout.isBehind(presentation.day, today: today) {
-        Text(TrainingSequenceText.recommendation(presentation.day.date))
-          .font(.MeetPR.mono(size: MeetPRFontMetrics.size12))
-          .foregroundStyle(Color.MeetPR.goldText)
+        Text(
+          presentation.day.coachDate == nil
+            ? TrainingSequenceText.recommendation(presentation.day.date)
+            : WeekDateText.label(presentation.day.date)
+        )
+        .font(.MeetPR.mono(size: MeetPRFontMetrics.size12))
+        .foregroundStyle(Color.MeetPR.goldText)
       }
       Text(TrainingSequenceText.dayName(presentation.day))
         .font(.MeetPR.display(size: MeetPRFontMetrics.size22))

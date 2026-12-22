@@ -20,7 +20,7 @@ func typedEndpointsUseWireContractPaths() async throws {
     if request.httpMethod == "GET", let path = request.url?.path,
       path.hasSuffix("/plans") || path.hasPrefix("/plans/")
     {
-      #expect(request.value(forHTTPHeaderField: "X-MeetPR-Targets") == "2")
+      #expect(request.value(forHTTPHeaderField: "X-MeetPR-Targets") == "3")
     }
     return stub.response(for: request)
   }

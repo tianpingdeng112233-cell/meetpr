@@ -29,7 +29,7 @@
       let cycleID = DemoShowcase.id(3)
       self.logs = logs
       self.plan = StudentPlanView(
-        cycleID: cycleID,
+        cycleID: cycleID, weekDateOptions: Self.weekDateOptions(days: &days),
         handoff: .init(
           currentPlanID: cycleID,
           plans: [
@@ -267,6 +267,17 @@
         sortOrder: session, date: DemoShowcase.planDate(date),
         completedAt: completed ? date.addingTimeInterval(19 * 3600) : nil,
         completionSource: completed ? "manual" : nil, exercises: exercises)
+    }
+  }
+
+  extension DemoShowcaseTraining {
+    fileprivate static func weekDateOptions(days: inout [StudentPlanDay]) -> [WeekDateOptions]? {
+      guard ProcessInfo.processInfo.arguments.contains("--spec131-week-dates"),
+        let start = days.first(where: { $0.weekNumber == 7 })?.date
+      else { return nil }
+      days.removeAll { $0.weekNumber == 7 && $0.dayOfWeek == 4 }
+      let dates = (0..<7).map { start.addingTimeInterval(Double($0 * 86_400)) }
+      return [WeekDateOptions(weekNumber: 7, dates: dates)]
     }
   }
 

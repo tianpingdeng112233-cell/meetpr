@@ -214,3 +214,40 @@ private func independentTargets() throws -> StudentPlanDay {
     day: day, drafts: rows, references: [:], started: true)
   #expect(presentation.accessoryExercise(isEditable: true) == nil)
 }
+
+@Test func referenceSetProjectionAndOfflineCache() throws {
+  let fixture = intensityProjectionFixture()
+  let slot = fixture.tree.exercises[0]
+  let key = UUID()
+  let exercise = PlanExercise(
+    id: slot.id, rowKey: key, planDayID: slot.planDayID, exerciseID: slot.exerciseID,
+    isMainLift: false, sortOrder: 0)
+  let sets = [9, 4].map { number in
+    PlanSet(
+      id: UUID(), planExerciseID: slot.id, setNumber: number, targetReps: 5,
+      intensityMode: nil, targetValue: nil, loadMode: .percentage,
+      refRowKey: number == 9 ? key : nil, refSetNumber: number == 9 ? 4 : nil,
+      refActualKg: number == 9 ? 190.5 : nil, pctLift: number == 4 ? .bench : nil,
+      targetPct: 92, percentageAnchor: number == 9 ? .topSet : .registeredOneRM,
+      setType: .working, createdAt: .distantPast)
+  }
+  let view = StudentPlanProjection.project(
+    tree: TrainingPlanTree(
+      plan: fixture.tree.plan, days: fixture.tree.days, exercises: [exercise], sets: sets),
+    catalog: [fixture.catalogExercise], weekIndex: 1)
+  let data = try JSONEncoder().encode(view)
+  let cached = try JSONDecoder().decode(StudentPlanView.self, from: data)
+  #expect(cached == view)
+  let row = try #require(cached.days.first?.exercises.first)
+  #expect(row.rowKey == key)
+  #expect(row.prescribedSets.map(\.setIndex) == [0, 1])
+  #expect(row.prescribedSets.map(\.setNumber) == [4, 9])
+  #expect(row.prescribedSets[0].pctLift == .bench)
+  #expect(row.prescribedSets[1].refRowKey == key)
+  #expect(row.prescribedSets[1].refSetNumber == 4)
+  #expect(row.prescribedSets[1].refActualKg == 190.5)
+  let payload = try #require(String(data: data, encoding: .utf8))
+  let future = payload.replacing("\"bench\"", with: "\"future\"")
+  let tolerant = try JSONDecoder().decode(StudentPlanView.self, from: Data(future.utf8))
+  #expect(tolerant.days.first?.exercises.first?.prescribedSets.first?.pctLift == nil)
+}

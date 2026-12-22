@@ -79,7 +79,8 @@ struct TrainingReminderSettings: Codable, Equatable, Sendable {
     let planWeekdays = Set(
       sequence.orderedDays.filter { $0.weekNumber == weekNumber }.compactMap {
         TrainingReminderWeekday(
-          rawValue: PlanCalendarDayIdentity.utcCalendar.component(.weekday, from: $0.date)
+          rawValue: PlanCalendarDayIdentity.utcCalendar.component(
+            .weekday, from: $0.coachDate ?? $0.date)
         )
       }
     )

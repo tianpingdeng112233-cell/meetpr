@@ -145,7 +145,14 @@ struct SetEntrySheet: View {
                 )
               }
 
-              if let annotation = suggestionOutcomeSnapshot.suggestion?.percentageAnnotation {
+              if draft.prescribed.hasExplicitAnchor {
+                if let hint = viewModel.referenceHint(
+                  for: draft, unit: viewModel.onboardingProfile?.unitPreference ?? .kg)
+                {
+                  AllDayTarget(value: hint)
+                }
+              } else if let annotation = suggestionOutcomeSnapshot.suggestion?.percentageAnnotation
+              {
                 Text(annotation)
                   .font(Font.MeetPR.caption)
                   .foregroundStyle(Color.MeetPR.textSecondary)

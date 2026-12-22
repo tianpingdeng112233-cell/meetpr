@@ -80,7 +80,10 @@ enum StudentFormatting {
     _ set: PrescribedSet,
     percentageOutcome: SetWeightSuggestionOutcome? = nil
   ) -> String {
-    if let drop = set.topSetDropKg {
+    if let drop = set.topSetDropKg, set.usesAnchorWeight {
+      if set.refRowKey != nil {
+        return "−\(decimal(drop)) kg × \(loadTypeReps(set))" + inlineTarget(set)
+      }
       return "\(topSetDrop([drop])) kg × \(loadTypeReps(set))" + inlineTarget(set)
     }
     if set.hasUnspecifiedLoad {
@@ -154,34 +157,6 @@ enum StudentFormatting {
     }
   }
 
-  static func percentageAnchorText(
-    _ set: PrescribedSet,
-    source: PctAnchorResolutionSource? = nil
-  ) -> String? {
-    guard case .percentage(let value) = set.intensity else { return nil }
-    let percentage = decimal(value)
-    if let source {
-      switch source {
-      case .registeredOneRM, .fallbackToRegisteredOneRM:
-        return StudentStrings.replacing(.todayWorkoutTypes014, values: [percentage])
-      case .e1RM:
-        return StudentStrings.replacing(.todayWorkoutTypes015, values: [percentage])
-      case .topSet:
-        return StudentStrings.replacing(.todayWorkoutTypes016, values: [percentage])
-      case .unresolved:
-        break
-      }
-    }
-    switch set.effectivePercentageAnchor {
-    case .registeredOneRM:
-      return StudentStrings.replacing(.todayWorkoutTypes014, values: [percentage])
-    case .e1RM:
-      return StudentStrings.replacing(.todayWorkoutTypes015, values: [percentage])
-    case .topSet:
-      return StudentStrings.replacing(.todayWorkoutTypes016, values: [percentage])
-    }
-  }
-
   static func percentagePresentation(
     set: PrescribedSet,
     actualWeight: Decimal?,
@@ -213,6 +188,10 @@ enum StudentFormatting {
       )
     }
 
+    if set.refRowKey != nil {
+      return PercentagePrescriptionPresentation(
+        weightPrimary: raw, weightUnit: nil, weightSecondary: nil, isMuted: true)
+    }
     if outcome.unavailableReason == .topSetNotCompleted {
       return PercentagePrescriptionPresentation(
         weightPrimary: "\(raw) × \(StudentStrings.localized(.todayWorkoutTypes029))",
@@ -245,6 +224,7 @@ enum StudentFormatting {
         values: [weightDecimal(suggestion.weightKg), anchorText]
       )
     }
+    if set.refRowKey != nil { return raw }
     switch outcome.unavailableReason {
     case .topSetNotCompleted:
       guard let anchorText = percentageAnchorText(set) else { return raw }
@@ -328,6 +308,45 @@ extension StudentFormatting {
 }
 
 extension StudentFormatting {
+  static func percentageAnchorText(
+    _ set: PrescribedSet,
+    source: PctAnchorResolutionSource? = nil
+  ) -> String? {
+    guard case .percentage(let value) = set.intensity else { return nil }
+    let percentage = decimal(value)
+    if set.refRowKey != nil { return percentage + "%" }
+    if let lift = set.pctLift {
+      let metric = set.effectivePercentageAnchor == .e1RM ? "e1RM" : "1RM"
+      return "\(percentage)% · \(lift.studentDisplayName) \(metric)"
+    }
+    return anchorText(percentage, source: source, prescribed: set.effectivePercentageAnchor)
+  }
+
+  private static func anchorText(
+    _ percentage: String, source: PctAnchorResolutionSource?, prescribed: PercentageAnchor
+  ) -> String {
+    if let source {
+      switch source {
+      case .registeredOneRM, .fallbackToRegisteredOneRM:
+        return StudentStrings.replacing(.todayWorkoutTypes014, values: [percentage])
+      case .e1RM:
+        return StudentStrings.replacing(.todayWorkoutTypes015, values: [percentage])
+      case .topSet:
+        return StudentStrings.replacing(.todayWorkoutTypes016, values: [percentage])
+      case .unresolved:
+        break
+      }
+    }
+    switch prescribed {
+    case .registeredOneRM:
+      return StudentStrings.replacing(.todayWorkoutTypes014, values: [percentage])
+    case .e1RM:
+      return StudentStrings.replacing(.todayWorkoutTypes015, values: [percentage])
+    case .topSet:
+      return StudentStrings.replacing(.todayWorkoutTypes016, values: [percentage])
+    }
+  }
+
   static func topSetDrop(_ drops: [Decimal], unit: UnitPreference = .kg, locale: Locale = .current)
     -> String
   {

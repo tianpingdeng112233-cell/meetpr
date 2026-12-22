@@ -85,7 +85,7 @@ private struct SetSyncLogoutDialog: View {
           .font(.headline).bold()
           Text(
             StudentStrings.localized(
-              session.unbindAfterSync == nil ? .setSyncLogoutBody : .unbindSync)
+              session.isUnbinding ? .unbindSync : .setSyncLogoutBody)
           )
           .font(.subheadline)
           .foregroundStyle(Color.MeetPR.textSecondary)
@@ -100,7 +100,7 @@ private struct SetSyncLogoutDialog: View {
               StudentStrings.localized(
                 session.isUploadingForLogout
                   ? .setSyncUploading
-                  : (session.unbindAfterSync == nil ? .setSyncLogoutUpload : .unbindUpload))
+                  : (session.isUnbinding ? .unbindUpload : .setSyncLogoutUpload))
             ).bold()
           }
           .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
@@ -108,11 +108,9 @@ private struct SetSyncLogoutDialog: View {
         .foregroundStyle(Color.MeetPR.goldCTA)
         .disabled(session.isUploadingForLogout)
         Divider()
-        if session.unbindAfterSync == nil {
-          Button(StudentStrings.localized(.setSyncLogoutNow)) {
-            Task { await session.logOutNow() }
-          }
-          .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
+        if !session.isUnbinding {
+          Button(StudentStrings.localized(.setSyncLogoutNow), action: session.logOutNow)
+            .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
           Divider()
         }
         Button(StudentStrings.localized(.addedCancel), action: session.cancelLogout)
