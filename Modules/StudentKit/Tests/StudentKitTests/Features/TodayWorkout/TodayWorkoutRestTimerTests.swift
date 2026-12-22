@@ -163,6 +163,69 @@ private final class RestTimerActivityControllerSpy: RestTimerActivityControlling
   #expect(activity.events == before + [.end])
 }
 
+private func planWithWarmupAndBackoffs() throws -> StudentPlanView {
+  let exercise = try #require(
+    StudentDemoSeed.makePlanView(today: frozenNow).days.first?.exercises.first?.exercise)
+  let sets = [
+    PrescribedSet(
+      id: UUID(), setIndex: 0, setType: .warmup, weightKg: 60, reps: 5, restSeconds: 45),
+    PrescribedSet(id: UUID(), setIndex: 1, weightKg: 100, reps: 3, restSeconds: 240),
+    PrescribedSet(
+      id: UUID(), setIndex: 2, setType: .backoff, topSetDropKg: 10, reps: 5, restSeconds: 90),
+    PrescribedSet(
+      id: UUID(), setIndex: 3, setType: .backoff, topSetDropKg: 10, reps: 5, restSeconds: 90),
+  ]
+  let slot = StudentPlanExercise(
+    id: UUID(), exercise: exercise, sequenceIndex: 0, prescribedSets: sets)
+  let day = StudentPlanDay(id: UUID(), date: frozenNow, exercises: [slot])
+  return StudentPlanView(cycleID: UUID(), weekIndex: 1, startDate: frozenNow, days: [day])
+}
+
+@MainActor
+struct TodayWorkoutRestTimerTests {
+  @Test func checkedPrescribedWarmupCompletesWithoutStartingRest() async throws {
+    let model = try await makeViewModel(plan: planWithWarmupAndBackoffs())
+    let warmup = try #require(model.currentDrafts?.first { $0.prescribed.setType == .warmup })
+
+    await model.cycleSetResult(id: warmup.id)
+
+    let saved = try #require(model.currentDrafts?.first { $0.id == warmup.id })
+    #expect(saved.completed && !saved.failed)
+    #expect(model.inlineCompletionFeedback == 1)
+    #expect(model.restRing.model.phase == .idle)
+  }
+
+  @Test func checkedPrescribedWarmupPreservesRunningRest() async throws {
+    let model = try await makeViewModel(plan: planWithWarmupAndBackoffs())
+    let rows = try #require(model.currentDrafts)
+    let top = try #require(rows.first { $0.prescribed.setType == .working })
+    let warmup = try #require(rows.first { $0.prescribed.setType == .warmup })
+    await model.cycleSetResult(id: top.id)
+    let endsAt = try #require(model.restRing.model.endsAt)
+    #expect(model.restRing.model.triggeringSetID == top.id)
+
+    await model.cycleSetResult(id: warmup.id)
+
+    #expect(model.restRing.model.phase == .running)
+    #expect(model.restRing.model.triggeringSetID == top.id)
+    #expect(model.restRing.model.endsAt == endsAt)
+  }
+
+  @Test func checkedTopSetAndBackoffStartTheirOwnRestDurations() async throws {
+    let model = try await makeViewModel(plan: planWithWarmupAndBackoffs())
+    let rows = try #require(model.currentDrafts)
+    let top = try #require(rows.first { $0.prescribed.setType == .working })
+    let backoff = try #require(rows.first { $0.prescribed.topSetDropKg != nil })
+
+    await model.cycleSetResult(id: top.id)
+    #expect(model.restRing.model.triggeringSetID == top.id)
+    #expect(model.restRing.model.totalSeconds == 240)
+    await model.cycleSetResult(id: backoff.id)
+    #expect(model.restRing.model.triggeringSetID == backoff.id)
+    #expect(model.restRing.model.totalSeconds == 90)
+  }
+}
+
 @MainActor
 @Test func checkedSetExcludesWarmupsAndExtraSets() async throws {
   let model = try await makeViewModel()

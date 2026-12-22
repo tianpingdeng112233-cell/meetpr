@@ -1057,7 +1057,7 @@ public final class TodayWorkoutViewModel {
     } else if !row.failed {
       inlineCompletionFeedback += 1
       if row.needsTrainingResult, currentDay?.id == day.id, currentDay?.completedAt == nil,
-        !allPrescribedSetsRecorded
+        !allPrescribedSetsRecorded, row.prescribed.setType != .warmup
       {
         restRing.start(
           seconds: restSeconds(for: row), exercise: row.displayExerciseName, triggeredBy: row)
