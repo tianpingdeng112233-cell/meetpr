@@ -86,7 +86,9 @@ xcrun simctl launch --terminate-running-process "$udid" "$bundle_id" "${launch_a
 sleep "$launch_seconds"
 
 xcrun simctl io "$udid" screenshot "$out/launch.png" >/dev/null 2>&1 || true
-xcrun simctl spawn "$udid" launchctl list 2>/dev/null | grep -q "UIKitApplication:$bundle_id\[" \
+# 先读完整列表，避免 grep -q 提前退出让上游收到 SIGPIPE，导致 pipefail 误报。
+processes="$(xcrun simctl spawn "$udid" launchctl list 2>/dev/null)" || fail "读不到模拟器进程列表（launchctl list）"
+grep -q "UIKitApplication:$bundle_id\[" <<<"$processes" \
   || fail "启动 $launch_seconds 秒后进程不在了（多半是启动即崩）"
 crash="$(find "$HOME/Library/Logs/DiagnosticReports" -name 'MeetPR-*.ips' -newer "$out/.launch-started" 2>/dev/null | head -1 || true)"
 [[ -z "$crash" ]] || fail "产生了新的崩溃报告：$crash"
