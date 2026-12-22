@@ -74,6 +74,7 @@ actor AnalyticsCore {
       permit: permit
     )
     self.flusher = flusher
+    await queue.bind(to: permit)
     await flusher.start()
     let metadata = await session.current()
     guard permit.active, !Task.isCancelled else { return }

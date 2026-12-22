@@ -4,9 +4,14 @@ public final class Analytics: Sendable {
   public static let shared = Analytics()
 
   private let makeCore: (@Sendable () -> AnalyticsCore)?
+  private let directory: URL
   private let runtime = AnalyticsRuntimeState()
 
-  init(makeCore: (@Sendable () -> AnalyticsCore)? = nil) {
+  init(
+    directory: URL = URL.documentsDirectory.appending(path: "analytics"),
+    makeCore: (@Sendable () -> AnalyticsCore)? = nil
+  ) {
+    self.directory = directory
     self.makeCore = makeCore
   }
 
@@ -37,7 +42,7 @@ public final class Analytics: Sendable {
     // that lazy so a runtime-disabled Demo never creates anon_id or queue files.
     let permit = CollectionPermit(
       owner: owner, account: account, requiresAccount: requiresAccount, consent: stillConsented)
-    let directory = URL.documentsDirectory.appending(path: "analytics/v2/\(owner.uuidString)")
+    let directory = self.directory.appending(path: "v2/\(owner.uuidString)")
     let core =
       makeCore?()
       ?? AnalyticsCore(
@@ -52,7 +57,7 @@ public final class Analytics: Sendable {
       await core.configure(
         AnalyticsConfiguration(
           baseURL: baseURL,
-          transport: transport,
+          transport: permit.guardedTransport(transport),
           accessTokenProvider: accessTokenProvider,
           mode: mode,
           privacyNoticeConfirmed: privacyNoticeConfirmed,
@@ -137,8 +142,12 @@ public final class Analytics: Sendable {
 
   public var canCollect: Bool { runtime.configuredCore != nil }
 
-  public func stopCollection() {
+  public func stopCollection(discardPending: Bool = false) {
     runtime.removeCore()
+    if discardPending {
+      // Consent is device-wide. Include old login and anonymous queues and crash markers.
+      try? FileManager.default.removeItem(at: directory)
+    }
   }
 
   public func didEnterBackground() {
@@ -206,12 +215,14 @@ private final class AnalyticsRuntimeState: @unchecked Sendable {
   }
 
   func removeCore() {
-    lock.withLock {
-      permit?.revoke()
+    let previous = lock.withLock {
+      let previous = permit
       permit = nil
       task?.cancel()
       task = nil
       core = nil
+      return previous
     }
+    previous?.revoke()
   }
 }
