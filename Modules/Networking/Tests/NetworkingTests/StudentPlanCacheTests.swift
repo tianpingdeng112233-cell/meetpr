@@ -190,3 +190,24 @@ private func strippingNewIntensityKeys(_ object: Any) -> Any {
   }
   return object
 }
+
+@Test func studentPlanCacheKeepsWeekDatesAndReadsLegacySnapshots() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let cache = StudentPlanCache(directory: directory)
+  let student = UUID()
+  let monday = try Date("2026-12-21T00:00:00Z", strategy: .iso8601)
+  let tuesday = monday.addingTimeInterval(86_400)
+  let day = StudentPlanDay(
+    id: UUID(), date: monday, coachDate: monday, shiftedToDate: tuesday, exercises: [])
+  let plan = StudentPlanView(
+    cycleID: UUID(), weekDateOptions: [.init(weekNumber: 1, dates: [monday, tuesday])],
+    weekIndex: 1, startDate: monday, days: [day])
+  try await cache.saveSnapshot(plan: plan, studentID: student)
+  #expect(await cache.loadPlan(id: plan.cycleID, studentID: student) == plan)
+  let legacy = StudentPlanView(
+    cycleID: UUID(), weekIndex: 1, startDate: monday,
+    days: [StudentPlanDay(id: UUID(), date: monday, exercises: [])])
+  try await cache.save(plan: legacy, studentID: student)
+  #expect(await cache.loadPlan(studentID: student) == legacy)
+}

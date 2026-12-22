@@ -112,6 +112,7 @@ public struct PlansResponseDTO: Codable, Equatable, Sendable {
 public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
   public let plan: PlanDTO
   public var actualCompletionDateEnabled = false
+  public var weekDateOptions: [WeekDateOptions]?
   public let days: [PlanDayDTO]
 
   public init(plan: PlanDTO, days: [PlanDayDTO]) {
@@ -124,6 +125,8 @@ public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     actualCompletionDateEnabled =
       try container.decodeIfPresent(Bool.self, forKey: .actualCompletionDateEnabled) ?? false
+    weekDateOptions = try container.decodeIfPresent(
+      [WeekDateOptions].self, forKey: .weekDateOptions)
     days = try container.decodeIfPresent([PlanDayDTO].self, forKey: .days) ?? []
   }
 
@@ -131,11 +134,12 @@ public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
     try plan.encode(to: encoder)
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(actualCompletionDateEnabled, forKey: .actualCompletionDateEnabled)
+    try container.encodeIfPresent(weekDateOptions, forKey: .weekDateOptions)
     try container.encode(days, forKey: .days)
   }
 
   private enum CodingKeys: String, CodingKey {
-    case days, actualCompletionDateEnabled
+    case days, actualCompletionDateEnabled, weekDateOptions
   }
 }
 
@@ -145,6 +149,7 @@ public struct PlanDayDTO: Codable, Equatable, Sendable {
   public let dayOfWeek: Int
   public let weekNumber: Int
   public let sortOrder: Int
+  public let coachDate: Date?
   public let shiftedToDate: Date?
   public let completedAt: Date?
   public let actualCompletionDate: String?
@@ -157,6 +162,7 @@ public struct PlanDayDTO: Codable, Equatable, Sendable {
     dayOfWeek: Int,
     weekNumber: Int,
     sortOrder: Int,
+    coachDate: Date? = nil,
     shiftedToDate: Date? = nil,
     completedAt: Date? = nil,
     actualCompletionDate: String? = nil,
@@ -168,6 +174,7 @@ public struct PlanDayDTO: Codable, Equatable, Sendable {
     self.dayOfWeek = dayOfWeek
     self.weekNumber = weekNumber
     self.sortOrder = sortOrder
+    self.coachDate = coachDate
     self.shiftedToDate = shiftedToDate
     self.completedAt = completedAt
     self.actualCompletionDate = actualCompletionDate
@@ -181,7 +188,7 @@ public struct PlanDayDTO: Codable, Equatable, Sendable {
     case dayOfWeek
     case weekNumber
     case sortOrder
-    case shiftedToDate
+    case coachDate, shiftedToDate
     case completedAt
     case actualCompletionDate, completionSource
     case exercises

@@ -78,6 +78,7 @@ enum StudentPlanProjection {
       dayOfWeek: day.dayOfWeek,
       sortOrder: day.sortOrder,
       date: scheduledDate(for: day, firstScheduledDate: firstScheduledDate),
+      coachDate: day.coachDate,
       shiftedToDate: day.shiftedToDate,
       completedAt: day.completedAt,
       actualCompletionDate: day.actualCompletionDate,

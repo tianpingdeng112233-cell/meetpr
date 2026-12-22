@@ -119,6 +119,11 @@ private struct AllDaySummary: View {
           ])
       )
       .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .semibold))
+      if !isToday, day.coachDate != nil {
+        Text(WeekDateText.label(day.date))
+          .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
+          .foregroundStyle(Color.MeetPR.textSecondary)
+      }
       Spacer(minLength: MeetPRSpacing.space2)
       if !editable {
         Text(StudentStrings.replacing(.allDaySetCount, values: [String(sets)]))

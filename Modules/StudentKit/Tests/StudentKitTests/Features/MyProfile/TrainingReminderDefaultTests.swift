@@ -29,6 +29,17 @@ import Testing
     #expect(settings.hour == 20)
   }
 
+  @Test func athleteMoveKeepsCoachShiftedWeekday() throws {
+    let monday = try Date("2026-12-21T00:00:00Z", strategy: .iso8601)
+    let day = StudentPlanDay(
+      id: UUID(), date: monday, coachDate: monday.addingTimeInterval(2 * 86_400),
+      shiftedToDate: monday.addingTimeInterval(3 * 86_400), exercises: [])
+    let plan = StudentPlanView(cycleID: UUID(), weekIndex: 1, startDate: monday, days: [day])
+    #expect(
+      TrainingReminderSettings.initial(recommendedWeekdays: [], plan: plan).weekdays == [.wednesday]
+    )
+  }
+
   @Test func noPlanFallsBackToProfileThenMondayWednesdayFriday() {
     #expect(
       TrainingReminderSettings.initial(recommendedWeekdays: [.sunday], plan: nil).weekdays

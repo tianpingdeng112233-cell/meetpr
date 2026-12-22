@@ -67,6 +67,7 @@ extension PlanDayDTO {
       dayOfWeek: dayOfWeek,
       weekNumber: weekNumber,
       sortOrder: sortOrder,
+      coachDate: coachDate,
       shiftedToDate: shiftedToDate,
       completedAt: completedAt,
       actualCompletionDate: actualCompletionDate,

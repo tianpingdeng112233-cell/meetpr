@@ -30,7 +30,7 @@ public final class ChatSendCoordinator {
   @ObservationIgnored var setRefOperations: [ChatSendOperationKey: SetRefSendOperation] =
     [:]
   var stagedSetRefsByConversationID: [UUID: SetRefSendIntent] = [:]
-  @ObservationIgnored private var settledClientIDs: [UUID: Set<String>] = [:]
+  @ObservationIgnored private(set) var settledClientIDs: [UUID: Set<String>] = [:]
   @ObservationIgnored private var generation: UInt64 = 0
   @ObservationIgnored private var invalidationGeneration: UInt64?
   /// True while `cancelAllAndWaitForCleanup()` is draining; `enqueue` refuses

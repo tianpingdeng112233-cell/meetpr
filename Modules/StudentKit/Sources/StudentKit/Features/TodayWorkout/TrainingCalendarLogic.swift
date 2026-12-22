@@ -23,9 +23,8 @@ struct TrainingSequenceWeek: Equatable, Identifiable, Sendable {
   var id: Int { weekNumber }
   var calendarCells: [TrainingSequenceCalendarCell] {
     let calendar = PlanCalendarDayIdentity.utcCalendar
-    guard let first = days.first, let last = days.last else { return [] }
-    let start = calendar.startOfDay(for: first.day.date)
-    let end = calendar.startOfDay(for: last.day.date)
+    let anchors = days.map { calendar.startOfDay(for: $0.day.coachDate ?? $0.day.date) }
+    guard let start = anchors.min(), let end = anchors.max() else { return [] }
     let count = max(7, (calendar.dateComponents([.day], from: start, to: end).day ?? 0) + 1)
     return (0..<count).compactMap { offset in
       guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
@@ -35,6 +34,31 @@ struct TrainingSequenceWeek: Equatable, Identifiable, Sendable {
       return .rest(date)
     }
   }
+  var vacatedCoachDates: Set<Date> {
+    Set(days.compactMap { $0.day.coachDate }).subtracting(days.map { $0.day.date })
+  }
+
+  func dropDates(options: [WeekDateOptions]?) -> [Date] {
+    guard let allowed = options?.first(where: { $0.weekNumber == weekNumber }),
+      days.contains(where: { $0.state != .completed })
+    else { return [] }
+    return calendarCells.compactMap { cell in
+      guard case .rest(let date) = cell, allowed.dates.contains(date) else { return nil }
+      return date
+    }
+  }
+
+  func moving(_ id: UUID, to date: Date, options: [WeekDateOptions]?) -> [UUID: Date] {
+    let movable = days.filter { $0.state != .completed }
+    guard movable.contains(where: { $0.id == id }), dropDates(options: options).contains(date)
+    else { return [:] }
+    let dates = movable.map { $0.id == id ? date : $0.day.date }.sorted()
+    return Dictionary(
+      uniqueKeysWithValues: zip(movable, dates).compactMap { item, target in
+        item.day.date == target ? nil : (item.id, target)
+      })
+  }
+
   var completedCount: Int { days.filter { $0.state == .completed }.count }
   var state: TrainingSequenceDayState {
     if days.contains(where: { $0.state == .current }) { return .current }

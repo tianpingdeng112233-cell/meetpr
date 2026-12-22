@@ -20,6 +20,7 @@ public struct StudentRootView: View {
   @State private var profileNavigation = ProfileNavigation()
   @State private var meetResults: MeetResultStore
   @State private var weightEntry: BodyWeightEntryModel
+  @State private var weekDates: WeekDateSession
   @State private var workoutKeypad = WorkoutKeypadSession()
   @State private var profileNavigationActive = false
   private let invitation: StudentBindingInvitation?
@@ -120,6 +121,7 @@ public struct StudentRootView: View {
     self.profileCoach = activeCoach
     self.studentID = studentID
     self.plans = plans
+    _weekDates = State(initialValue: WeekDateSession(studentID: studentID, plans: plans))
     self.logs = logs
     self.e1rm = e1rm
     self.readiness = readiness
@@ -224,6 +226,24 @@ public struct StudentRootView: View {
 
   public var body: some View {
     studentTabs
+      .overlay(alignment: .bottom) {
+        if selectedTab != .training, weekDates.notice != nil {
+          WeekDateToast(session: weekDates, dockTop: nil, ringVisible: false)
+            .padding(.bottom, MeetPRSpacing.point64)
+            .allowsHitTesting(false)
+        }
+      }
+      .accessibilityHidden(weekDates.showIntro)
+      .overlay {
+        if weekDates.showIntro {
+          WeekDateIntro(onDismiss: weekDates.acknowledgeIntro)
+        }
+      }
+      .task(id: profileCoach?.coachID) {
+        weekDates.connect(notifications)
+        await weekDates.flush()
+        await weekDates.retryIntro()
+      }
       .modifier(
         InjuryPromptHost(
           model: profileModel, presented: $injuryPromptPresented,
@@ -290,6 +310,7 @@ extension StudentRootView {
           onPlanChanged: propagatePlanProjection,
           onOpenCoach: { if notifications != nil { selectedTab = .coach } }
         )
+        .environment(weekDates)
         .environment(workoutKeypad)
         .environment(meetResults)
         .environment(weightEntry)
@@ -330,7 +351,12 @@ extension StudentRootView {
         onboarding: onboarding,
         profileModel: profileModel,
         readiness: readiness,
-        onLogout: onLogout,
+        onLogout: onLogout.map { action in
+          { @MainActor in
+            await weekDates.flush()
+            await action()
+          }
+        },
         account: account,
         logs: logs,
         restTimerSettings: restTimerSettings,
@@ -400,7 +426,10 @@ extension StudentRootView {
     .onChange(of: exerciseNavigation.reference) { _, reference in
       if reference != nil { selectedTab = .training }
     }
-    .onChange(of: selectedTab) { _, _ in workoutKeypad.cancel() }
+    .onChange(of: selectedTab) { _, tab in
+      workoutKeypad.cancel()
+      if tab != .training { weekDates.commit() }
+    }
     .task {
       await weightEntry.load()
       guard invitation == nil else { return }
@@ -450,6 +479,7 @@ extension StudentRootView {
       handlePushRoute(route)
     }
     .onChange(of: scenePhase) { _, phase in
+      if phase == .background { weekDates.enteredBackground() }
       trainingPlanRefreshTrigger.handleScenePhase(phase)
       guard let notifications else { return }
       if phase == .active {

@@ -1,5 +1,6 @@
 import CoreModels
 import Foundation
+import Networking
 import RepositoryContracts
 
 public actor InMemoryStudentPlanRepository: StudentPlanRepository {
@@ -113,6 +114,7 @@ public actor InMemoryStudentPlanRepository: StudentPlanRepository {
     }
     return StudentPlanView(
       cycleID: plan.cycleID,
+      weekDateOptions: plan.weekDateOptions,
       handoff: plan.handoff,
       actualCompletionDateEnabled: plan.actualCompletionDateEnabled,
       weekIndex: days.first(where: { $0.completedAt == nil })?.weekNumber
@@ -127,4 +129,25 @@ public actor InMemoryStudentPlanRepository: StudentPlanRepository {
       days: days
     )
   }
+}
+
+extension InMemoryStudentPlanRepository: WeekDateRepository {
+  func saveWeek(_ batch: WeekDateBatch, studentID: UUID) async throws -> WeekDateResponse {
+    guard let plan = try await fetchCurrentPlan(studentID: studentID), plan.cycleID == batch.planID,
+      let options = plan.weekDateOptions
+    else { throw APIError.httpStatus(409, Data()) }
+    let updated = plan.updatingDates { day in
+      guard let change = batch.changes.first(where: { $0.dayID == day.id }) else { return day }
+      return day.moving(to: change.target, coach: day.coachDate ?? change.from)
+    }
+    await store.savePublishedProjection(updated, forStudent: studentID)
+    return WeekDateResponse(
+      weekNumber: batch.week,
+      days: updated.days.filter { $0.weekNumber == batch.week }.map {
+        .init(dayID: $0.id, date: $0.date, coachDate: $0.coachDate)
+      }, weekDateOptions: options)
+  }
+
+  func hasSeenWeekDateIntro(studentID: UUID) async throws -> Bool { false }
+  func markWeekDateIntroSeen(studentID: UUID) async throws {}
 }

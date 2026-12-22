@@ -33,6 +33,18 @@ enum StudentStrings {
 
   // swiftlint:disable:next type_body_length
   struct Key {
+    static let weekDatesTitle = Key("student.weekDates.title")
+    static let weekDatesDetail = Key("student.weekDates.detail")
+    static let weekDatesOk = Key("student.weekDates.ok")
+    static let weekDatesUndo = Key("student.weekDates.undo")
+    static let weekDatesCount = Key("student.weekDates.count")
+    static let weekDatesSent = Key("student.weekDates.sent")
+    static let weekDatesSaved = Key("student.weekDates.saved")
+    static let weekDatesConflict = Key("student.weekDates.conflict")
+    static let weekDatesFailure = Key("student.weekDates.failure")
+    static let weekDatesMessage = Key("student.weekDates.message")
+    static let weekDatesMove = Key("student.weekDates.move")
+    static let weekDatesOriginal = Key("student.weekDates.original")
     static let calendarMonth = Key("student.calendar.month")
     static let calendarYear = Key("student.calendar.year")
     static let calendarStats = Key("student.calendar.stats")
