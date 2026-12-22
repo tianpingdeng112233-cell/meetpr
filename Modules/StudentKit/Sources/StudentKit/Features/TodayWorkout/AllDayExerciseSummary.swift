@@ -27,7 +27,7 @@ struct AllDayExerciseSummary: Equatable, Sendable {
   ) -> Self {
     let visible = rows.filter { !$0.isWarmup }
     let segmented =
-      visible.contains { $0.prescribed.topSetDropKg != nil }
+      visible.contains { $0.prescribed.tracksAutomaticWeight }
       || (visible.contains { $0.prescribed.referencesTopSet }
         && visible.contains { !$0.prescribed.referencesTopSet && !$0.isExtra })
     var groups: [[Segment]] = []
@@ -84,7 +84,8 @@ struct AllDayExerciseSummary: Equatable, Sendable {
     return previous.reps == set.reps && previous.repsMax == set.repsMax
       && previous.intensity == set.intensity && previous.loadMode == set.loadMode
       && previous.weightKg == set.weightKg && previous.weightRange == set.weightRange
-      && previous.percentageAnchor == set.percentageAnchor
+      && previous.percentageAnchor == set.percentageAnchor && previous.pctLift == set.pctLift
+      && previous.refRowKey == set.refRowKey && previous.refSetNumber == set.refSetNumber
       && (previous.topSetDropKg == nil) == (set.topSetDropKg == nil)
   }
 
@@ -106,7 +107,12 @@ struct AllDayExerciseSummary: Equatable, Sendable {
       reps += "–\(maximum)"
     }
     if !recorded, row.prescribed.setType == .amrap { reps += "+" }
-    let load = load(row, recorded: recorded && pendingDrop == nil, unit: unit, locale: locale)
+    let pending =
+      row.prescribed.hasExplicitAnchor
+      ? row.pendingAnchorText(unit: unit, summary: true) : nil
+    let load =
+      pending.map { (text: $0, intensityOnly: false) }
+      ?? load(row, recorded: recorded && pendingDrop == nil, unit: unit, locale: locale)
     let rowEffort = recorded ? actualEffort(row) : effort(row.prescribed)
     let text = load.intensityOnly && load.text == rowEffort ? "—" : load.text
     let weightChanged = recorded && row.differsFromTargetWeight
@@ -126,7 +132,8 @@ struct AllDayExerciseSummary: Equatable, Sendable {
       weightChanged: weightChanged,
       effortChanged: effortChanged,
       shortReps: short, hasWeightRange: !recorded && row.prescribed.weightRange != nil,
-      hasEffortRange: !recorded && hasEffortRange, isDrop: row.prescribed.topSetDropKg != nil,
+      hasEffortRange: !recorded && hasEffortRange,
+      isDrop: row.prescribed.topSetDropKg != nil && row.prescribed.refRowKey == nil,
       unresolvedDrop: pendingDrop)
   }
 

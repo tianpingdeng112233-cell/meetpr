@@ -5,6 +5,11 @@ import Foundation
 // Split from TodayWorkoutViewModel.swift to keep that file inside the lint
 // file_length budget (see specs/055 NOTES.md).
 extension TodayWorkoutViewModel {
+  func suggestionE1RM(for row: SetRowDraft) -> Double? {
+    if let lift = row.prescribed.pctLift { return suggestionE1RMByLift[lift] }
+    return suggestionE1RMByExercise[row.exerciseID]
+  }
+
   func weightSuggestion(forSetID setID: UUID) -> SetWeightSuggestion? {
     weightSuggestionOutcome(forSetID: setID).suggestion
   }
@@ -17,9 +22,9 @@ extension TodayWorkoutViewModel {
     return Self.weightSuggestionOutcome(
       forSetID: setID,
       in: drafts,
-      currentE1RMKg: suggestionE1RMByExercise[draft.exerciseID],
+      currentE1RMKg: suggestionE1RM(for: draft),
       lastLoggedWeightKg: lastWeightByExercise[draft.exerciseID],
-      registeredOneRMKg: registeredOneRMKg(for: draft.liftFamily)
+      registeredOneRMKg: registeredOneRMKg(for: draft.percentageFamily)
     )
   }
   nonisolated static func weightSuggestion(
@@ -51,6 +56,12 @@ extension TodayWorkoutViewModel {
     let target = drafts[targetIndex]
     guard !target.isExtra, !target.isStudentAdded, target.prescribed.allowsWeightSuggestion
     else {
+      return .unavailableWithoutReason
+    }
+    // Sparse references have no multiplier. Never substitute history or fill a recorded result.
+    if target.prescribed.hasExplicitAnchor,
+      !target.prescribed.usesAnchorWeight || target.completed || target.failed
+    {
       return .unavailableWithoutReason
     }
     if target.prescribed.topSetDropKg != nil {
@@ -326,7 +337,7 @@ extension TodayWorkoutViewModel {
     }
     return SetRowDraft(
       id: set.id,
-      planExerciseID: exercise.id,
+      planExerciseID: exercise.id, rowKey: exercise.rowKey,
       exerciseID: exercise.exercise.id,
       exerciseName: exercise.exercise.name,
       exerciseNameEn: exercise.exercise.nameEn,

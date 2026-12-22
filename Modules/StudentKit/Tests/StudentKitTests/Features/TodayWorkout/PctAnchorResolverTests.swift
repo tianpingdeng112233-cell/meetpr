@@ -161,3 +161,100 @@ extension PctAnchorResolverTests {
     #expect(result?.weightKg == 85)
   }
 }
+
+extension PctAnchorResolverTests {
+  @MainActor
+  @Test func referenceSetUsesOnlyTheNumberedSetIncludingSystemFills() throws {
+    let key = UUID()
+    let source = Exercise(
+      id: UUID(), name: "划船", exerciseType: .accessory, isCompetitionLift: false,
+      muscleGroups: [], equipment: [], createdAt: .distantPast)
+    let sets = [1, 4, 7, 9].enumerated().map { index, number in
+      PrescribedSet(
+        id: UUID(), setIndex: index, setNumber: number, weightKg: index == 1 ? 101 : 250,
+        reps: 3)
+    }
+    let target = PrescribedSet(
+      id: UUID(), setIndex: 4, topSetDropKg: 7.5, refRowKey: key, refSetNumber: 4,
+      refActualKg: 220, loadMode: .freeWeight, reps: 5)
+    let legacy = PrescribedSet(
+      id: UUID(), setIndex: 5, topSetDropKg: 10, loadMode: .freeWeight, reps: 5)
+    let slot = StudentPlanExercise(
+      id: UUID(), rowKey: key, exercise: source, sequenceIndex: 0,
+      prescribedSets: sets + [target, legacy])
+    let day = StudentPlanDay(id: UUID(), date: .now, exercises: [slot])
+    var rows = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
+    func resolve(_ id: UUID) -> Decimal? {
+      TodayWorkoutViewModel.weightSuggestion(forSetID: id, in: rows, currentE1RMKg: nil)?.weightKg
+    }
+    for index in 0...3 where index != 1 { rows[index].completed = true }
+    #expect(resolve(target.id) == nil)
+    rows[1].completed = true
+    #expect(resolve(target.id) == 93.5)
+    rows[1].failed = true
+    #expect(resolve(target.id) == nil)
+    rows[1].failed = false
+    rows[1].actualReps = 0
+    #expect(resolve(target.id) == nil)
+    rows[1].actualReps = 3
+    rows[1].actualWeight = 7.5
+    #expect(resolve(target.id) == nil)
+    rows[1].actualWeight = 101
+    for index in 0...3 {
+      rows[index].filledBy = "hold"
+      rows[index].assumed = true
+    }
+    #expect(resolve(target.id) == 93.5)
+    #expect(resolve(legacy.id) == nil)
+  }
+}
+
+extension PctAnchorResolverTests {
+  @Test func referenceSetNeverOverridesCoachLoadsOrBorrowsHistory() {
+    let key = UUID()
+    let fixed = PrescribedSet(
+      id: UUID(), setIndex: 0, weightKg: 155, intensity: .percentage(92),
+      refRowKey: key, refSetNumber: 1, refActualKg: 190, percentageAnchor: .topSet,
+      loadMode: .percentage)
+    let range = PrescribedSet(
+      id: UUID(), setIndex: 1, weightRange: 145...160, intensity: .percentage(92),
+      refRowKey: key, refSetNumber: 1, refActualKg: 190, percentageAnchor: .topSet,
+      loadMode: .weightRange)
+    let body = PrescribedSet(
+      id: UUID(), setIndex: 2, intensity: .percentage(92),
+      refRowKey: key, refSetNumber: 1, refActualKg: 190, percentageAnchor: .topSet,
+      loadMode: .bodyweight)
+    let missing = PrescribedSet(
+      id: UUID(), setIndex: 3, intensity: .percentage(92),
+      refRowKey: key, refSetNumber: 1, percentageAnchor: .topSet, loadMode: .percentage)
+    var rows = AllDaySummaryTests.rows([fixed, range, body, missing])
+    rows[0].completed = true
+    rows[0].actualReps = 5
+    for row in rows {
+      #expect(
+        TodayWorkoutViewModel.weightSuggestion(
+          forSetID: row.id, in: rows, currentE1RMKg: 250, lastLoggedWeightKg: 180,
+          registeredOneRMKg: 200) == nil)
+    }
+  }
+}
+
+extension PctAnchorResolverTests {
+  @Test func referenceSetDoesNotInventWeightsForSparseOrCheckedTargets() {
+    let key = UUID()
+    let sparse = PrescribedSet(
+      id: UUID(), setIndex: 0, refRowKey: key, refSetNumber: 1,
+      percentageAnchor: .topSet, loadMode: .percentage, reps: 5)
+    let checked = PrescribedSet(
+      id: UUID(), setIndex: 1, intensity: .percentage(92), refRowKey: key,
+      refSetNumber: 1, refActualKg: 190, percentageAnchor: .topSet, loadMode: .percentage,
+      reps: 5)
+    var rows = AllDaySummaryTests.rows([sparse, checked])
+    rows[1].completed = true
+    for row in rows {
+      #expect(
+        TodayWorkoutViewModel.weightSuggestion(
+          forSetID: row.id, in: rows, currentE1RMKg: nil, lastLoggedWeightKg: 150) == nil)
+    }
+  }
+}
