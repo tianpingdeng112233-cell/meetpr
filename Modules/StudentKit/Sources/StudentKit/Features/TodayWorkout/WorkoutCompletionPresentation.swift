@@ -75,7 +75,7 @@ struct WorkoutCompletionPresentation: Equatable, Sendable {
     let mainExerciseID = day.exercises.first?.id
     let mainSets = completed.filter { $0.planExerciseID == mainExerciseID }
     let mainRPE = Self.average(mainSets.compactMap(Self.resolvedRPE))
-    let plannedRPE = drafts.first { $0.planExerciseID == mainExerciseID }?.prescribed.rpe
+    let comparable = mainSets.filter { $0.prescribed.rpe != nil && $0.actualRPE != nil }
 
     self.weekCode = weekCode
     self.weekDayLabel = Self.weekDayLabel(for: weekCode)
@@ -91,7 +91,9 @@ struct WorkoutCompletionPresentation: Equatable, Sendable {
       : StudentStrings.localized(.workoutCompletionPresentation006)
     self.totalReps = completed.reduce(0) { $0 + Self.resolvedReps($1) }
     self.mainRPEText = mainRPE.map(Self.mainRPEText) ?? "—"
-    self.planComparisonText = Self.planComparison(actual: mainRPE, planned: plannedRPE)
+    self.planComparisonText = Self.planComparison(
+      actual: Self.average(comparable.compactMap(\.actualRPE)),
+      planned: Self.average(comparable.compactMap(\.prescribed.rpe)))
     self.totalVolumeText = Self.volumeText(
       completed.reduce(Decimal.zero) { total, draft in
         total + Self.resolvedWeight(draft) * Decimal(Self.resolvedReps(draft))

@@ -6,6 +6,7 @@ import Networking
 enum StudentPlanProjection {
   private struct Prescription {
     let weightKg: Decimal?
+    var weightRange: ClosedRange<Decimal>?
     let intensity: PrescribedIntensity?
     let percentageAnchor: PercentageAnchor?
   }
@@ -62,12 +63,17 @@ enum StudentPlanProjection {
       .compactMap { planExercise -> StudentPlanExercise? in
         guard let exercise = exerciseByID[planExercise.exerciseID] else { return nil }
         return StudentPlanExercise(
-          id: planExercise.id,
+          id: planExercise.id, rowKey: planExercise.rowKey,
           exercise: exercise,
           sequenceIndex: planExercise.sortOrder,
           prescribedSets: (setsByExercise[planExercise.id] ?? [])
+            .filter { $0.setNumber >= 1 }
             .sorted { $0.setNumber < $1.setNumber }
-            .compactMap { prescribedSet($0, isAccessory: exercise.isAccessory) },
+            .enumerated().map { index, set in
+              // v3 logs use sorted positions, while a reference addresses the wire number.
+              let position = planExercise.rowKey == nil ? set.setNumber - 1 : index
+              return prescribedSet(set, position: position, isAccessory: exercise.isAccessory)
+            },
           notes: planExercise.notes
         )
       }
@@ -77,6 +83,7 @@ enum StudentPlanProjection {
       dayOfWeek: day.dayOfWeek,
       sortOrder: day.sortOrder,
       date: scheduledDate(for: day, firstScheduledDate: firstScheduledDate),
+      coachDate: day.coachDate,
       shiftedToDate: day.shiftedToDate,
       completedAt: day.completedAt,
       actualCompletionDate: day.actualCompletionDate,
@@ -85,18 +92,24 @@ enum StudentPlanProjection {
     )
   }
 
-  /// Drops corrupt one-based set numbers instead of aliasing a legal set's log identity.
-  private static func prescribedSet(_ planSet: PlanSet, isAccessory: Bool) -> PrescribedSet? {
-    guard planSet.setNumber >= 1 else { return nil }
+  private static func prescribedSet(
+    _ planSet: PlanSet, position: Int, isAccessory: Bool
+  ) -> PrescribedSet {
     let prescription = prescription(for: planSet)
+    let mode = effectiveLoadMode(for: planSet)
     return PrescribedSet(
       id: planSet.id,
-      setIndex: planSet.setNumber - 1,
+      setIndex: position, setNumber: planSet.setNumber,
       setType: planSet.setType,
       weightKg: prescription.weightKg,
+      weightRange: prescription.weightRange,
+      usesLegacyBodyweightMarker: planSet.loadMode == nil && mode == .bodyweight,
       intensity: prescription.intensity,
+      topSetDropKg: planSet.topSetDropKg,
+      refRowKey: planSet.refRowKey, refSetNumber: planSet.refSetNumber,
+      refActualKg: planSet.refActualKg, pctLift: planSet.pctLift,
       percentageAnchor: prescription.percentageAnchor,
-      loadMode: effectiveLoadMode(for: planSet),
+      loadMode: mode,
       reps: planSet.targetReps,
       repsMax: planSet.targetRepsMax,
       restSeconds: isAccessory ? planSet.restSeconds : restSeconds(for: planSet),
@@ -123,7 +136,8 @@ enum StudentPlanProjection {
       )
     }
 
-    let intensity: PrescribedIntensity?
+    var intensity: PrescribedIntensity?
+    var weightRange: ClosedRange<Decimal>?
     switch loadMode {
     case .percentage:
       intensity = planSet.targetPct.map(PrescribedIntensity.percentage)
@@ -135,18 +149,17 @@ enum StudentPlanProjection {
       intensity = range(planSet.rpeLow, planSet.rpeHigh).map {
         PrescribedIntensity.rpeRange($0.0, $0.1)
       }
-    case .weightRange:
-      intensity = range(planSet.weightLow, planSet.weightHigh).map {
-        PrescribedIntensity.weightRange($0.0, $0.1)
-      }
-    case .freeWeight, .bodyweight:
-      intensity =
-        planSet.targetRPE.map(PrescribedIntensity.rpe)
-        ?? planSet.rirTarget.map(PrescribedIntensity.rir)
-        ?? planSet.targetPct.map(PrescribedIntensity.percentage)
-        ?? range(planSet.rpeLow, planSet.rpeHigh).map {
-          PrescribedIntensity.rpeRange($0.0, $0.1)
+    case .weightRange, .freeWeight, .bodyweight:
+      intensity = independentIntensity(for: planSet)
+      if loadMode == .weightRange, let low = planSet.weightLow, let high = planSet.weightHigh,
+        low < high
+      {
+        if intensity == nil {
+          intensity = .weightRange(low, high)
+        } else {
+          weightRange = low...high
         }
+      }
     case .fixedWeight:
       intensity =
         planSet.targetRPE.map(PrescribedIntensity.rpe)
@@ -155,10 +168,18 @@ enum StudentPlanProjection {
     let percentageAnchor =
       planSet.targetPct != nil ? planSet.percentageAnchor ?? .registeredOneRM : nil
     return Prescription(
-      weightKg: loadMode == .freeWeight ? nil : planSet.targetWeight,
+      weightKg: loadMode == .freeWeight || loadMode == .weightRange ? nil : planSet.targetWeight,
+      weightRange: weightRange,
       intensity: intensity,
       percentageAnchor: percentageAnchor
     )
+  }
+
+  private static func independentIntensity(for set: PlanSet) -> PrescribedIntensity? {
+    set.targetRPE.map(PrescribedIntensity.rpe)
+      ?? set.rirTarget.map(PrescribedIntensity.rir)
+      ?? set.targetPct.map(PrescribedIntensity.percentage)
+      ?? range(set.rpeLow, set.rpeHigh).map { .rpeRange($0.0, $0.1) }
   }
 
   private static func range(
@@ -180,7 +201,9 @@ enum StudentPlanProjection {
       rpe = planSet.rpeLow
     case .freeWeight, .bodyweight:
       rpe = planSet.targetRPE
-    case .percentage, .rir, .weightRange, .fixedWeight:
+    case .weightRange:
+      rpe = planSet.targetRPE ?? planSet.rpeLow
+    case .percentage, .rir, .fixedWeight:
       rpe = nil
     }
     return RestDefaults.seconds(forRPE: rpe)

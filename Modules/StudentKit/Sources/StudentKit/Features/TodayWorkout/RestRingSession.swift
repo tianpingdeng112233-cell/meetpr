@@ -85,10 +85,14 @@ final class RestRingSession {
     hintIsVisible = false
   }
 
-  func tap(seconds: Int, exercise: String) {
+  private func useRing() {
     hintIsVisible = false
     settings.useRing()
     persist(settings)
+  }
+
+  func tap(seconds: Int, exercise: String) {
+    useRing()
     tick()
     switch model.phase {
     case .idle: start(seconds: seconds, exercise: exercise)
@@ -101,9 +105,7 @@ final class RestRingSession {
 
   func openSettings() {
     track("open")
-    hintIsVisible = false
-    settings.useRing()
-    persist(settings)
+    useRing()
     presentation = .settings
   }
 
@@ -119,12 +121,15 @@ final class RestRingSession {
     controller.setAlerts(sound: settings.sound, vibration: settings.vibration)
   }
 
-  func start(seconds: Int, exercise: String) {
+  func start(seconds: Int, exercise: String, triggeredBy set: TodayWorkoutSetRowDraft? = nil) {
+    if model.phase != .idle { end() }
+    if set != nil { useRing() }
     ticker?.cancel()
     clock = now()
-    model.start(seconds: seconds, exercise: exercise, at: clock)
+    model.start(seconds: seconds, exercise: exercise, at: clock, triggeringSetID: set?.id)
     if let recorder = capture() {
-      let (day, row) = context()
+      let (day, current) = context()
+      let row = set ?? current
       var data = row?.eventContext(day: day) ?? [:]
       data["operation_id"] = .id(UUID())
       data["plan_day_id"] = day.map(AnalyticsValue.id)
@@ -141,7 +146,8 @@ final class RestRingSession {
     if let endsAt = model.endsAt {
       controller.start(endsAt: endsAt, totalSeconds: model.totalSeconds)
     }
-    tick()
+    // A short coach preset can already be inside the final ten seconds at check time.
+    tick(allowFeedback: set == nil)
     ticker = Task { @MainActor [weak self] in
       while !Task.isCancelled {
         do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
@@ -174,6 +180,10 @@ final class RestRingSession {
   }
 
   func end() { end(reason: "stop") }
+
+  func end(ifTriggeredBy setID: UUID) {
+    if model.triggeringSetID == setID { end() }
+  }
 
   private func end(reason: String) {
     if model.phase == .running, activeTimer != nil {

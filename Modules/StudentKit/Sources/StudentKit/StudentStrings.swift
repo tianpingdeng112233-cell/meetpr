@@ -33,6 +33,22 @@ enum StudentStrings {
 
   // swiftlint:disable:next type_body_length
   struct Key {
+    static let weekDatesTitle = Key("student.weekDates.title")
+    static let weekDatesDetail = Key("student.weekDates.detail")
+    static let weekDatesOk = Key("student.weekDates.ok")
+    static let weekDatesUndo = Key("student.weekDates.undo")
+    static let weekDatesCount = Key("student.weekDates.count")
+    static let weekDatesSent = Key("student.weekDates.sent")
+    static let weekDatesSaved = Key("student.weekDates.saved")
+    static let weekDatesConflict = Key("student.weekDates.conflict")
+    static let weekDatesFailure = Key("student.weekDates.failure")
+    static let weekDatesPrevious = Key("student.weekDates.previous")
+    static let weekDatesNext = Key("student.weekDates.next")
+    static let weekDatesNextPlan = Key("student.weekDates.nextPlan")
+    static let weekDatesPlanMessage = Key("student.weekDates.planMessage")
+    static let weekDatesMessage = Key("student.weekDates.message")
+    static let weekDatesMove = Key("student.weekDates.move")
+    static let weekDatesOriginal = Key("student.weekDates.original")
     static let calendarMonth = Key("student.calendar.month")
     static let calendarYear = Key("student.calendar.year")
     static let calendarStats = Key("student.calendar.stats")
@@ -131,7 +147,8 @@ enum StudentStrings {
     static let shellCurveInvite = Key("student.shellCurveInvite")
     static let shellHistoryInvite = Key("student.shellHistoryInvite")
     static let shellIntensityInvite = Key("student.shellIntensityInvite")
-    static let shellInvite = Key("student.shellInvite")
+    static let shellConnectCoach = Key("student.shellConnectCoach")
+    static let shellProfileConnect = Key("student.shellProfileConnect")
     static let shellWaiting = Key("student.shellWaiting")
     static let shellWaited = Key("student.shellWaited")
     static let shellJustSent = Key("student.shellJustSent")
@@ -230,6 +247,13 @@ enum StudentStrings {
     static let allDayCollapsed = Key("student.allDay.collapsed")
     static let allDayUnrecorded = Key("student.allDay.unrecorded")
     static let allDayFreeWeight = Key("student.allDay.freeWeight")
+    static let topSetDrop = Key("student.allDay.topSetDrop")
+    static let topSetPending = Key("student.allDay.topSetPending")
+    static let referenceSetNumber = Key("student.allDay.referenceSetNumber")
+    static let referencePending = Key("student.allDay.referencePending")
+    static let referenceFrom = Key("student.allDay.referenceFrom")
+    static let referenceLiftFrom = Key("student.allDay.referenceLiftFrom")
+    static let topSetFrom = Key("student.allDay.topSetFrom")
     static let allDayTopSet = Key("student.allDay.topSet")
     static let allDaySummary = Key(
       "student.allDaySummary", one: "student.allDaySummary.one", countIndex: 1)
@@ -1409,7 +1433,6 @@ enum StudentStrings {
     static let trainingWeekCompleted = Key("student.trainingWeekCompleted")
     static let trainingWeekPrevious = Key("student.trainingWeekPrevious")
     static let trainingWeekNext = Key("student.trainingWeekNext")
-    static let trainingWeekBackToToday = Key("student.trainingWeekBackToToday")
     static let trainingWeekRest = Key("student.trainingWeekRest")
     static let trainingWeekRestAccessibility = Key("student.trainingWeekRestAccessibility")
     static let trainingWeekCurrentDay = Key("student.trainingWeekCurrentDay")
@@ -1602,6 +1625,11 @@ enum StudentStrings {
 
   /// Fixture names represent bilingual server fields, independent of the app's chosen language.
   static func fixtureName(_ key: Key, locale: Locale) -> String {
+    localizedInLanguage(key, locale: locale)
+  }
+
+  /// Explicit date labels and their surrounding copy must use the same language.
+  static func localizedInLanguage(_ key: Key, locale: Locale) -> String {
     let language = InterfaceLanguage(locale: locale).rawValue
     guard let path = Bundle.module.path(forResource: language, ofType: "lproj"),
       let bundle = Bundle(path: path)

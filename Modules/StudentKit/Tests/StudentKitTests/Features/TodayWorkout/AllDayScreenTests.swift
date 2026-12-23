@@ -7,6 +7,27 @@ import ViewInspector
 @testable import StudentKit
 
 @MainActor
+@Test func allDayScreenShowsSecondTrainingDayForWednesday() throws {
+  let monday = try Date("2026-12-21T00:00:00Z", strategy: .iso8601)
+  let days = [1, 3, 5].map { weekday in
+    StudentPlanDay(
+      id: UUID(), weekNumber: 1, dayOfWeek: weekday,
+      date: monday.addingTimeInterval(Double(weekday - 1) * 86_400), exercises: [])
+  }
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore()),
+    logs: InMemoryStudentTrainingLogRepository())
+  model.applyPlanProjection(
+    StudentPlanView(cycleID: UUID(), weekIndex: 1, startDate: monday, days: days))
+  let sheet = AllDaySheetView(
+    presentation: TodayWorkoutPresentation(
+      day: days[1], drafts: [], references: [:], started: false),
+    viewModel: model, editable: true, today: monday, onVideo: { _ in }, onNote: { _ in })
+  let title = try sheet.inspect().find(ViewType.Text.self).string()
+  #expect(title == StudentStrings.replacing(.allDaySummary, values: ["W1D2", "0"]))
+}
+
+@MainActor
 @Test func allDayScreenStartsWithCollapsedExercisesAndNoRetiredEntries() throws {
   let day = StudentAddedTestPlan.unsettledDemo().days[0]
   let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
@@ -17,12 +38,14 @@ import ViewInspector
     reviewCompleted: false, unreadCount: 0, showsNotifications: true, coachName: "Coach",
     showsAskCoach: false, isPreparingAskCoach: false,
     collapsedExercises: .constant([:]), sequenceContent: EmptyView(),
-    showsBackToToday: false, onBackToToday: {}, onRefresh: {}, onHistory: {},
+    onBackToToday: {}, onRefresh: {}, onHistory: {},
     onReadiness: {}, onNotifications: {}, onMessageCoach: {}, onAskCoach: {},
     onStart: {}, onQuickLog: {}, onEdit: { _ in }, onVideoAction: { _ in },
     onComplete: {})
   let inspected = try screen.inspect()
   #expect(try inspected.find(text: "W1").string() == "W1")
+  let titles = inspected.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+  #expect(!titles.contains("回到今天") && !titles.contains("Back to today"))
   let rowIDs = inspected.findAll {
     (try? $0.accessibilityIdentifier().hasPrefix("allDay.row.")) == true
   }

@@ -13,9 +13,15 @@ enum ComplianceStrings {
 }
 
 struct ComplianceSettingsGroup: View {
+  let canLogOut: Bool
+  let onWithdrawConsent: (@MainActor () async -> Void)?
+  var buildTrack = BuildConfig.buildTrack
+
   var body: some View {
     ProfileSettingsHeading(text: ComplianceStrings.text("group"))
-    ComplianceSettingsRows().inAppWebLinks()
+    ComplianceSettingsRows(
+      onWithdrawConsent: buildTrack == .china && canLogOut ? onWithdrawConsent : nil
+    ).inAppWebLinks()
   }
 }
 
@@ -24,8 +30,11 @@ private enum ComplianceEntry: String, CaseIterable {
 }
 
 private struct ComplianceSettingsRows: View {
+  let onWithdrawConsent: (@MainActor () async -> Void)?
+  @Environment(StudentSetSyncSession.self) private var setSync: StudentSetSyncSession?
   @Environment(\.openURL) private var openURL
   @State private var destination: ComplianceEntry?
+  @State private var confirmsWithdrawal = false
 
   var body: some View {
     MyProfileGroupCard {
@@ -43,6 +52,18 @@ private struct ComplianceSettingsRows: View {
             value: entry == .about ? ComplianceStrings.version : nil)
         }
         .accessibilityIdentifier("compliance.\(entry.rawValue)")
+        if entry == .privacy, let onWithdrawConsent {
+          MyProfileDivider()
+          PrivacyWithdrawalRow(isPresented: $confirmsWithdrawal) {
+            Task {
+              if let setSync {
+                await setSync.requestLogout(perform: onWithdrawConsent)
+              } else {
+                await onWithdrawConsent()
+              }
+            }
+          }
+        }
       }
     }
     .navigationDestination(item: $destination) { entry in
@@ -52,6 +73,29 @@ private struct ComplianceSettingsRows: View {
       case .about: ComplianceAboutView()
       case .terms, .privacy: EmptyView()
       }
+    }
+  }
+}
+
+struct PrivacyWithdrawalRow: View {
+  @Binding var isPresented: Bool
+  let onConfirm: @MainActor () -> Void
+
+  var body: some View {
+    let title = ComplianceStrings.text("withdrawConsent")
+    Button {
+      isPresented = true
+    } label: {
+      ComplianceRow(title: title)
+    }
+    .accessibilityIdentifier("compliance.withdrawConsent")
+    .alert(title, isPresented: $isPresented) {
+      Button(StudentStrings.localized(.addedCancel), role: .cancel) {}
+      Button(ComplianceStrings.text("withdrawConsent.confirm"), role: .destructive) {
+        onConfirm()
+      }
+    } message: {
+      Text(ComplianceStrings.text("withdrawConsent.message"))
     }
   }
 }
@@ -141,12 +185,6 @@ private struct ComplianceAboutView: View {
           MyProfileDivider()
           Link(destination: filing) {
             ComplianceRow(title: ComplianceStrings.text("filing"), subtitle: "浙ICP备2026105140号-2A")
-          }
-        }
-        if let site = URL(string: "https://meetpr.cn/") {
-          MyProfileDivider()
-          Link(destination: site) {
-            ComplianceRow(title: ComplianceStrings.text("website"), value: "meetpr.cn")
           }
         }
       }.inAppWebLinks()

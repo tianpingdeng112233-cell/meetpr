@@ -67,6 +67,7 @@ extension PlanDayDTO {
       dayOfWeek: dayOfWeek,
       weekNumber: weekNumber,
       sortOrder: sortOrder,
+      coachDate: coachDate,
       shiftedToDate: shiftedToDate,
       completedAt: completedAt,
       actualCompletionDate: actualCompletionDate,
@@ -79,6 +80,7 @@ extension PlanExerciseDTO {
   public func toDomain() -> PlanExercise {
     PlanExercise(
       id: id,
+      rowKey: rowKey,
       planDayID: planDayID,
       exerciseID: exerciseID,
       isMainLift: isMainLift,
@@ -99,6 +101,9 @@ extension PlanSetDTO {
       intensityMode: intensityMode,
       targetValue: targetValue,
       loadMode: loadMode,
+      topSetDropKg: topSetDropKg,
+      refRowKey: refRowKey, refSetNumber: refSetNumber, refActualKg: refActualKg,
+      pctLift: pctLift,
       targetPct: targetPct,
       percentageAnchor: percentageAnchor,
       targetRPE: targetRPE,

@@ -5,6 +5,7 @@ import Foundation
 /// coach's editing-time draft types (PlanRule / WeeklyVariation).
 public struct StudentPlanView: Codable, Hashable, Sendable {
   public var actualCompletionDateEnabled: Bool
+  public var dateWindow: TrainingDateWindow?
   public var handoff: StudentPlanHandoff?
   public let cycleID: UUID
   public let weekIndex: Int
@@ -22,6 +23,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
 
   public init(
     cycleID: UUID,
+    dateWindow: TrainingDateWindow? = nil,
     handoff: StudentPlanHandoff? = nil,
     actualCompletionDateEnabled: Bool = false,
     weekIndex: Int,
@@ -35,6 +37,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
   ) {
     self.actualCompletionDateEnabled = actualCompletionDateEnabled
     self.handoff = handoff
+    self.dateWindow = dateWindow
     self.cycleID = cycleID
     self.weekIndex = weekIndex
     self.startDate = startDate
@@ -50,6 +53,8 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     actualCompletionDateEnabled =
       try container.decodeIfPresent(Bool.self, forKey: .actualCompletionDateEnabled) ?? false
+    dateWindow = try container.decodeIfPresent(
+      TrainingDateWindow.self, forKey: .dateWindow)
     handoff = try container.decodeIfPresent(StudentPlanHandoff.self, forKey: .handoff)
     cycleID = try container.decode(UUID.self, forKey: .cycleID)
     weekIndex = try container.decode(Int.self, forKey: .weekIndex)
@@ -63,7 +68,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case handoff, actualCompletionDateEnabled
+    case dateWindow, handoff, actualCompletionDateEnabled
     case cycleID = "cycleId"
     case weekIndex
     case startDate
@@ -83,7 +88,9 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
   public let sortOrder: Int
   /// The coach-authored recommended date.
   public let scheduledDate: Date
-  /// Latest coach-authored override for the student-facing recommended date.
+  /// Present when an athlete move overrides the coach date.
+  public let coachDate: Date?
+  /// Latest override for the student-facing recommended date.
   /// Sequence progression deliberately does not consume this value (spec 080).
   public let shiftedToDate: Date?
   public let completedAt: Date?
@@ -102,6 +109,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     dayOfWeek: Int = 1,
     sortOrder: Int = 0,
     date: Date,
+    coachDate: Date? = nil,
     shiftedToDate: Date? = nil,
     completedAt: Date? = nil,
     actualCompletionDate: String? = nil,
@@ -113,6 +121,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     self.dayOfWeek = dayOfWeek
     self.sortOrder = sortOrder
     self.scheduledDate = date
+    self.coachDate = coachDate
     self.shiftedToDate = shiftedToDate
     self.completedAt = completedAt
     self.actualCompletionDate = actualCompletionDate
@@ -126,26 +135,13 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     weekNumber = try container.decodeIfPresent(Int.self, forKey: .weekNumber) ?? 1
     dayOfWeek = try container.decodeIfPresent(Int.self, forKey: .dayOfWeek) ?? 1
     sortOrder = try container.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
-    scheduledDate = try container.decode(Date.self, forKey: .date)
+    scheduledDate = try container.decode(Date.self, forKey: .scheduledDate)
+    coachDate = try container.decodeIfPresent(Date.self, forKey: .coachDate)
     shiftedToDate = try container.decodeIfPresent(Date.self, forKey: .shiftedToDate)
     completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
     actualCompletionDate = try container.decodeIfPresent(String.self, forKey: .actualCompletionDate)
     completionSource = try container.decodeIfPresent(String.self, forKey: .completionSource)
     exercises = try container.decode([StudentPlanExercise].self, forKey: .exercises)
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(weekNumber, forKey: .weekNumber)
-    try container.encode(dayOfWeek, forKey: .dayOfWeek)
-    try container.encode(sortOrder, forKey: .sortOrder)
-    try container.encode(scheduledDate, forKey: .date)
-    try container.encodeIfPresent(shiftedToDate, forKey: .shiftedToDate)
-    try container.encodeIfPresent(completedAt, forKey: .completedAt)
-    try container.encodeIfPresent(actualCompletionDate, forKey: .actualCompletionDate)
-    try container.encodeIfPresent(completionSource, forKey: .completionSource)
-    try container.encode(exercises, forKey: .exercises)
   }
 
   public func replacingCompletion(
@@ -158,6 +154,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
       dayOfWeek: dayOfWeek,
       sortOrder: sortOrder,
       date: scheduledDate,
+      coachDate: coachDate,
       shiftedToDate: shiftedToDate,
       completedAt: completedAt,
       actualCompletionDate: actualDate,
@@ -171,8 +168,8 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     case weekNumber
     case dayOfWeek
     case sortOrder
-    case date
-    case shiftedToDate
+    case scheduledDate = "date"
+    case coachDate, shiftedToDate
     case completedAt
     case actualCompletionDate, completionSource
     case exercises
@@ -230,31 +227,6 @@ public struct StudentPlanSequence: Equatable, Sendable {
   }
 }
 
-public struct StudentPlanExercise: Codable, Hashable, Sendable, Identifiable {
-  public let id: UUID
-  public let exercise: Exercise
-  public let sequenceIndex: Int
-  public let prescribedSets: [PrescribedSet]
-  /// Exercise-level coach note (backend `plan_exercises.notes`) — the free-text
-  /// 备注 the coach writes in the web plan editor. `nil` for pre-existing
-  /// cached projections and unannotated exercises.
-  public let notes: String?
-
-  public init(
-    id: UUID,
-    exercise: Exercise,
-    sequenceIndex: Int,
-    prescribedSets: [PrescribedSet],
-    notes: String? = nil
-  ) {
-    self.id = id
-    self.exercise = exercise
-    self.sequenceIndex = sequenceIndex
-    self.prescribedSets = prescribedSets
-    self.notes = notes
-  }
-}
-
 /// A single prescribed set the student is asked to perform.
 /// `setIndex` is zero-based throughout the execution domain.
 /// `reps` is the single target or lower bound; `repsMax` is the optional upper
@@ -264,30 +236,48 @@ public struct StudentPlanExercise: Codable, Hashable, Sendable, Identifiable {
 public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   public let id: UUID
   public let setIndex: Int
+  /// Wire identity for references. Older snapshots only recorded the log position.
+  public let setNumber: Int?
   public let setType: SetType
   public let weightKg: Decimal?
+  let usesLegacyBodyweightMarker: Bool
+  /// Stored separately when a coach prescribes both a range and an intensity.
+  private let independentWeightRange: ClosedRange<Decimal>?
+  public var weightRange: ClosedRange<Decimal>? {
+    if case .weightRange(let low, let high) = intensity, low <= high { return low...high }
+    return independentWeightRange
+  }
   public let intensity: PrescribedIntensity?
+  public let topSetDropKg: Decimal?
+  public let refRowKey: UUID?
+  public let refSetNumber: Int?
+  public let refActualKg: Decimal?
+  public let pctLift: LiftFamily?
   /// Percentage reference. Missing cached values retain the backend contract's
   /// default registered-1RM meaning.
   public let percentageAnchor: PercentageAnchor?
-  /// Contract v2.1 provenance: `nil` marks a legacy row (`load_mode == null`),
-  /// which must keep rendering and prefill exactly as before spec 072. New-form
-  /// rows carry their wire mode even when the value column is sparse.
+  /// Legacy rows omit the wire mode. New rows retain it even with sparse values.
   public let loadMode: PlanLoadMode?
   public let reps: Int?
   public let repsMax: Int?
   public let restSeconds: Int?
-  /// Student-visible coach cue for this set (spec 043 §G): the original
-  /// shorthand the coach kept as context next to the structured target.
-  /// `nil` for pre-043 data.
+  /// Original student-visible coach cue for this set (spec 043 §G).
   public let coachNote: String?
 
   public init(
     id: UUID,
     setIndex: Int,
+    setNumber: Int? = nil,
     setType: SetType = .working,
     weightKg: Decimal? = nil,
+    weightRange: ClosedRange<Decimal>? = nil,
+    usesLegacyBodyweightMarker: Bool = false,
     intensity: PrescribedIntensity? = nil,
+    topSetDropKg: Decimal? = nil,
+    refRowKey: UUID? = nil,
+    refSetNumber: Int? = nil,
+    refActualKg: Decimal? = nil,
+    pctLift: LiftFamily? = nil,
     percentageAnchor: PercentageAnchor? = nil,
     loadMode: PlanLoadMode? = nil,
     reps: Int? = nil,
@@ -298,14 +288,22 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   ) {
     self.id = id
     self.setIndex = setIndex
+    self.setNumber = setNumber
     self.setType = setType
     self.weightKg = weightKg
+    self.independentWeightRange = weightRange
+    self.usesLegacyBodyweightMarker = usesLegacyBodyweightMarker
     self.intensity = intensity ?? rpe.map(PrescribedIntensity.rpe)
     if case .some(.percentage) = self.intensity {
       self.percentageAnchor = percentageAnchor ?? .registeredOneRM
     } else {
       self.percentageAnchor = percentageAnchor
     }
+    self.topSetDropKg = topSetDropKg
+    self.refRowKey = refRowKey
+    self.refSetNumber = refSetNumber
+    self.refActualKg = refActualKg
+    self.pctLift = pctLift
     self.loadMode = loadMode
     self.reps = reps
     self.repsMax = repsMax
@@ -316,11 +314,14 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     id = try container.decode(UUID.self, forKey: .id)
+    setNumber = try container.decodeIfPresent(Int.self, forKey: .setNumber)
     setIndex = try container.decode(Int.self, forKey: .setIndex)
     setType = try container.decodeIfPresent(SetType.self, forKey: .setType) ?? .working
     weightKg = try container.decodeDecimalIfPresent(forKey: .weightKg)
     reps = try container.decodeIfPresent(Int.self, forKey: .reps)
     repsMax = try container.decodeIfPresent(Int.self, forKey: .repsMax)
+    independentWeightRange = try container.decodeIfPresent(
+      ClosedRange<Decimal>.self, forKey: .weightRange)
     let legacyRPE = try container.decodeDecimalIfPresent(forKey: .rpe)
     intensity =
       try container.decodeIfPresent(PrescribedIntensity.self, forKey: .intensity)
@@ -334,7 +335,16 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     } else {
       percentageAnchor = decodedPercentageAnchor
     }
+    topSetDropKg = try container.decodeDecimalIfPresent(forKey: .topSetDropKg)
+    refRowKey = try container.decodeIfPresent(UUID.self, forKey: .refRowKey)
+    refSetNumber = try container.decodeIfPresent(Int.self, forKey: .refSetNumber)
+    refActualKg = try container.decodeDecimalIfPresent(forKey: .refActualKg)
+    pctLift = try container.decodeIfPresent(String.self, forKey: .pctLift)
+      .flatMap(LiftFamily.init(rawValue:))
     loadMode = try container.decodeIfPresent(PlanLoadMode.self, forKey: .loadMode)
+    usesLegacyBodyweightMarker =
+      try container.decodeIfPresent(Bool.self, forKey: .usesLegacyBodyweightMarker)
+      ?? (loadMode == .bodyweight)
     restSeconds = try container.decodeIfPresent(Int.self, forKey: .restSeconds)
     coachNote = try container.decodeIfPresent(String.self, forKey: .coachNote)
   }
@@ -342,14 +352,24 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(id, forKey: .id)
+    try container.encodeIfPresent(setNumber, forKey: .setNumber)
     try container.encode(setIndex, forKey: .setIndex)
     try container.encode(setType, forKey: .setType)
     try container.encodeDecimalStringIfPresent(weightKg, forKey: .weightKg)
     try container.encodeIfPresent(reps, forKey: .reps)
     try container.encodeIfPresent(repsMax, forKey: .repsMax)
+    try container.encodeIfPresent(independentWeightRange, forKey: .weightRange)
     try container.encodeIfPresent(intensity, forKey: .intensity)
     try container.encodeIfPresent(percentageAnchor, forKey: .percentageAnchor)
+    try container.encodeDecimalStringIfPresent(topSetDropKg, forKey: .topSetDropKg)
+    try container.encodeIfPresent(refRowKey, forKey: .refRowKey)
+    try container.encodeIfPresent(refSetNumber, forKey: .refSetNumber)
+    try container.encodeDecimalStringIfPresent(refActualKg, forKey: .refActualKg)
+    try container.encodeIfPresent(pctLift, forKey: .pctLift)
     try container.encodeIfPresent(loadMode, forKey: .loadMode)
+    if loadMode == .bodyweight {
+      try container.encode(usesLegacyBodyweightMarker, forKey: .usesLegacyBodyweightMarker)
+    }
     try container.encodeDecimalStringIfPresent(rpe, forKey: .rpe)
     try container.encodeIfPresent(restSeconds, forKey: .restSeconds)
     try container.encodeIfPresent(coachNote, forKey: .coachNote)
@@ -357,17 +377,14 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
 
   private enum CodingKeys: String, CodingKey {
     case id
-    case setIndex
+    case setIndex, setNumber
     case setType
     case weightKg
     case intensity
-    case percentageAnchor
-    case loadMode
-    case reps
-    case repsMax
-    case rpe
-    case restSeconds
-    case coachNote
+    case weightRange, usesLegacyBodyweightMarker
+    case topSetDropKg, percentageAnchor, loadMode
+    case refRowKey, refSetNumber, refActualKg, pctLift
+    case reps, repsMax, rpe, restSeconds, coachNote
   }
 
   /// Compatibility accessor for legacy RPE-only consumers. Other intensity
@@ -375,15 +392,5 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   public var rpe: Decimal? {
     guard case .rpe(let value) = intensity else { return nil }
     return value
-  }
-
-  /// Legacy rows (`load_mode == null`) keep the pre-072 rendering and prefill
-  /// paths byte-for-byte; only new-form rows enter the six-form presentation.
-  public var isLegacyPrescription: Bool {
-    loadMode == nil
-  }
-
-  public var effectivePercentageAnchor: PercentageAnchor {
-    percentageAnchor ?? .registeredOneRM
   }
 }

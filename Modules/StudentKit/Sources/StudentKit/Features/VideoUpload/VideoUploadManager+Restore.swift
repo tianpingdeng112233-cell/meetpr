@@ -91,13 +91,26 @@ extension VideoUploadManager {
     return startedTasks
   }
 
+  func resumePendingExports(_ ids: Set<UUID>) async {
+    guard !ids.isEmpty, let waking = service as? any UploadRecoveryWaking else { return }
+    for id in ids {
+      guard let record = try? await repository.fetch(id: id),
+        record.status == .pending, record.pendingDraftID == nil,
+        record.sizeBytes == 0, record.remoteAttachmentID == nil,
+        !record.awaitsStudentLogin, record.transfer.retryDeadline == nil,
+        await waking.isCurrentStudent(record.studentID), await VideoExportInterruption.isForeground
+      else { continue }
+      _ = await recoverDormantUpload(record)
+    }
+  }
+
+  private func canRecover(_ id: UUID) -> Bool {
+    activeUploads[id] == nil && scheduledRetryGenerations[id] == nil
+      && !retainingSourceRecordIDs.contains(id) && !removingRecordIDs.contains(id)
+  }
+
   private func recoverDormantUpload(_ record: VideoAttachment) async -> Task<Void, Never>? {
-    guard activeUploads[record.id] == nil, scheduledRetryGenerations[record.id] == nil else {
-      return nil
-    }
-    guard let previousGeneration = try? requireLiveSnapshotGeneration(from: record) else {
-      return nil
-    }
+    guard canRecover(record.id) else { return nil }
     // fetchAll and earlier cleanup calls suspend. A real OS wake that registers
     // during that window owns the URLSession tasks and must win before manual
     // recovery invalidates their generation or cancels them.
@@ -116,6 +129,19 @@ extension VideoUploadManager {
     // A handler that was already registered wins without any local mutation;
     // a later handler cannot revoke this claim while persistence suspends.
     guard let cancellationClaim = await service.claimBackgroundCancellation() else { return nil }
+    // Seeding a cold key before this claim can leave an in-memory generation
+    // with no matching persisted generation when the OS wins the race.
+    // Completion also clears its generation, so nil alone cannot tell a
+    // cold start from a record another foreground task already delivered.
+    guard let current = try? await repository.fetch(id: record.id),
+      current.status != .uploaded, current.status != .failed, current.pendingDraftID == nil,
+      !current.awaitsStudentLogin, current.uploadGeneration == record.uploadGeneration,
+      canRecover(record.id),
+      let previousGeneration = try? requireLiveSnapshotGeneration(from: current)
+    else {
+      await service.releaseBackgroundCancellationClaim(cancellationClaim)
+      return nil
+    }
     nextUploadGeneration = max(nextUploadGeneration, previousGeneration)
     let harvestGeneration = advanceUploadGeneration(recordID: record.id)
     guard

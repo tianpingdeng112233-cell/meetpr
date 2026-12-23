@@ -58,7 +58,7 @@ public struct DayDetailView: View {
             Text(Self.setLabel(forZeroBasedIndex: set.setIndex))
               .font(.MeetPR.mono(size: MeetPRFontMetrics.size15))
               .foregroundStyle(Color.MeetPR.textSecondary)
-            if let coachNote = CoachNoteDisplay.text(set.coachNote) {
+            if let coachNote = CoachNoteDisplay.historyNote(set) {
               Text(StudentStrings.replacing(.dayDetailView003, values: ["\(coachNote)"]))
                 .font(.MeetPR.body(size: MeetPRFontMetrics.size11, weight: .medium))
                 .foregroundStyle(Color.MeetPR.textSecondary)

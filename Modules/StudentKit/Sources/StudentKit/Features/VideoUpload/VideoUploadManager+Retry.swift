@@ -39,11 +39,13 @@ extension VideoUploadManager {
       return
     }
 
+    // Own the handoff until the task is registered, including across the pending save.
     guard record.pendingDraftID == nil,
-      let retryGeneration = try? requireLiveSnapshotGeneration(from: record)
+      let retryGeneration = try? requireLiveSnapshotGeneration(from: record),
+      retainingSourceRecordIDs.insert(attachmentID).inserted
     else { return }
-    scheduledRetries[attachmentID]?.cancel()
-    scheduledRetries[attachmentID] = nil
+    defer { retainingSourceRecordIDs.remove(attachmentID) }
+    scheduledRetries.removeValue(forKey: attachmentID)?.cancel()
     scheduledRetryGenerations[attachmentID] = nil
     await service.cancelParts(recordID: attachmentID)
     guard isLiveRetryContext(recordID: attachmentID, generation: retryGeneration) else { return }
@@ -56,7 +58,6 @@ extension VideoUploadManager {
     record.uploadRetryCount = 0
     record.firstUploadFailureAt = nil
     record.status = .pending
-    guard isLiveRetryContext(recordID: attachmentID, generation: retryGeneration) else { return }
     try? await repository.save(record)
     guard isLiveRetryContext(recordID: attachmentID, generation: retryGeneration) else { return }
     broadcast(.updated(record, progress: 0))

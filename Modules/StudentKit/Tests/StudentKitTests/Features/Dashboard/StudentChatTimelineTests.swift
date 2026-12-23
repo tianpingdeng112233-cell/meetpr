@@ -68,6 +68,15 @@ import Testing
   #expect(entry([], true, true) == .position(nil))
 }
 
+@Test func coachTabShowsRetryWhenRefreshingAnEmptyConversationFails() {
+  let presentation = StudentChatTimeline.presentation(entryReady:hasItems:hasLoadError:)
+  #expect(presentation(false, false, false) == .loading)
+  #expect(presentation(true, false, false) == .empty)
+  #expect(presentation(true, false, true) == .failed)
+  #expect(presentation(true, true, true) == .content)
+  #expect(presentation(true, true, false) == .content)
+}
+
 @Test func entryAnchorCompensatesForPosterResizeAndReleasesForNativeScrolling() {
   func sample(y: CGFloat, contentBottom: CGFloat) -> StudentChatTimeline.EntryGeometry {
     .init(

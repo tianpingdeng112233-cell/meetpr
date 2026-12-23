@@ -10,6 +10,7 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
   private let catalogCache: ExerciseCatalogCache
   private var catalog: [UUID: Exercise] = [:]
   private var catalogRefreshTask: Task<[Exercise], any Error>?
+  private var dateWrites = WeekDateWrites()
   private var planRefreshTasks: [UUID: Task<StudentPlanView?, any Error>] = [:]
 
   public init(
@@ -38,15 +39,16 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
   public func fetchPlan(id: UUID, studentID: UUID) async throws -> StudentPlanView? {
     do {
       let token = try await session.accessToken()
+      let revision = dateWrites.revision
       let detail = try await api.plan(id: id, accessToken: token)
       let tree = detail.toDomain()
       guard tree.plan.traineeID == studentID else { return nil }
       let exercises = try await exerciseCatalog(accessToken: token)
       var plan = StudentPlanProjection.project(tree: tree, catalog: exercises, weekIndex: 1)
+      plan.dateWindow = detail.dateWindow
       plan.actualCompletionDateEnabled = detail.actualCompletionDateEnabled
       plan.handoff = await cache.loadPlan(studentID: studentID)?.handoff
-      try await cache.saveSnapshot(plan: plan, studentID: studentID)
-      return plan
+      return try await cacheProjection(plan, studentID: studentID, since: revision, current: false)
     } catch {
       if error.isTaskCancellation { throw error }
       if error is URLError, let cached = await cache.loadPlan(id: id, studentID: studentID) {
@@ -181,6 +183,7 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
       return nil
     }
 
+    let revision = dateWrites.revision
     let detail = try await api.plan(id: planID, accessToken: token)
     let tree = detail.toDomain()
     let exercises = try await exerciseCatalog(accessToken: token)
@@ -189,10 +192,11 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
       catalog: exercises,
       weekIndex: 1
     )
+    projection.dateWindow = detail.dateWindow
     projection.actualCompletionDateEnabled = detail.actualCompletionDateEnabled
     projection.handoff = response.handoff
-    try await cache.save(plan: projection, studentID: studentID)
-    return projection
+    return try await cacheProjection(
+      projection, studentID: studentID, since: revision, current: true)
   }
 
   private func exerciseCatalog(accessToken: String) async throws -> [Exercise] {
@@ -251,6 +255,7 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
     }
     let updated = StudentPlanView(
       cycleID: plan.cycleID,
+      dateWindow: plan.dateWindow,
       handoff: plan.handoff,
       actualCompletionDateEnabled: plan.actualCompletionDateEnabled,
       weekIndex: plan.weekIndex,
@@ -269,4 +274,49 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
     PlanDayCompletionError(machineCode: BackendErrorEnvelope.machineCode(from: error)) ?? error
   }
 
+}
+
+extension BackendStudentPlanRepository: WeekDateRepository {
+  private func cacheProjection(
+    _ plan: StudentPlanView, studentID: UUID, since revision: Int, current: Bool
+  ) async throws -> StudentPlanView {
+    var result = plan
+    var applied = revision
+    repeat {
+      result = dateWrites.applying(to: result, since: applied)
+      applied = dateWrites.revision
+      if current {
+        try await cache.save(plan: result, studentID: studentID)
+      } else {
+        try await cache.saveSnapshot(plan: result, studentID: studentID)
+      }
+    } while applied != dateWrites.revision
+    return result
+  }
+
+  private func weekDateToken(for studentID: UUID) async throws -> String {
+    let token = try await session.accessToken()
+    guard try await session.currentUser().id == studentID else { throw APIError.authInvalid }
+    return token
+  }
+
+  func saveTrainingDates(_ batch: WeekDateBatch, studentID: UUID) async throws -> WeekDateResponse {
+    let result = try await api.updateTrainingDates(
+      planID: batch.planID,
+      days: batch.changes.map { .init(dayID: $0.dayID, from: $0.from, to: $0.target) },
+      accessToken: weekDateToken(for: studentID))
+    dateWrites.record(result, for: batch.planID)
+    if let plan = await cache.loadPlan(studentID: studentID), plan.cycleID == batch.planID {
+      try? await cache.save(plan: result.applying(to: plan), studentID: studentID)
+    }
+    return result
+  }
+
+  func hasSeenWeekDateIntro(studentID: UUID) async throws -> Bool {
+    try await api.hasSeenWeekDateIntro(accessToken: weekDateToken(for: studentID))
+  }
+
+  func markWeekDateIntroSeen(studentID: UUID) async throws {
+    try await api.markWeekDateIntroSeen(accessToken: weekDateToken(for: studentID))
+  }
 }

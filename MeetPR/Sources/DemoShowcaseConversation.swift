@@ -32,6 +32,7 @@
       var feedback: [CoachFeedback] = []
       var markers: [VideoMarker] = []
       for (index, dayIndex) in reviewDays.enumerated() {
+        guard scene.plan.days.indices.contains(dayIndex) else { continue }
         let day = scene.plan.days[dayIndex]
         let exercise = day.exercises[0]
         guard let log = logs[exercise.id]?.first else { continue }
@@ -89,6 +90,14 @@
       let coach = DemoShowcase.coachID
       let student = DemoShowcase.studentID
       let conversationID = DemoShowcase.id(6)
+      if scene.plan.days.count < 25 {
+        let date = DemoShowcase.day(-1, from: scene.today)
+        return chatSeed(
+          entries: [
+            Entry(date: date, sender: coach, text: "深蹲第三组很稳，下周加 2.5。"),
+            Entry(date: date.addingTimeInterval(60), sender: student, text: "收到。"),
+          ], conversationID: conversationID, scene: scene)
+      }
       var entries = (1...7).map { week in
         Entry(
           date: scene.plan.days[(week - 1) * 4].date.addingTimeInterval(-3600),

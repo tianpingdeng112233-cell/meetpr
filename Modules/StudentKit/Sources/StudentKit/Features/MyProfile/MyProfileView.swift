@@ -17,6 +17,7 @@ public struct MyProfileView: View {
   private let e1rm: any E1RMRepository
   private let onboarding: any OnboardingRepository
   private let onLogout: (@MainActor () async -> Void)?
+  private let onWithdrawConsent: (@MainActor () async -> Void)?
   private let account: (any AccountRepository)?
   private let logs: (any StudentTrainingLogRepository)?
   private let restTimerSettings: any StudentRestTimerSettingsStoring
@@ -44,6 +45,7 @@ public struct MyProfileView: View {
     profileModel: MyProfileViewModel? = nil,
     readiness: any ReadinessRepository = InMemoryReadinessRepository(),
     onLogout: (@MainActor () async -> Void)? = nil,
+    onWithdrawConsent: (@MainActor () async -> Void)? = nil,
     account: (any AccountRepository)? = nil,
     logs: (any StudentTrainingLogRepository)? = nil,
     restTimerSettings: any StudentRestTimerSettingsStoring =
@@ -59,6 +61,14 @@ public struct MyProfileView: View {
     self.e1rm = e1rm
     self.onboarding = onboarding
     self.onLogout = onLogout
+    if let onWithdrawConsent {
+      self.onWithdrawConsent = {
+        await onWithdrawConsent()
+        await TrainingReminderServices.live.scheduler.clear()
+      }
+    } else {
+      self.onWithdrawConsent = nil
+    }
     self.account = account
     self.logs = logs
     self.restTimerSettings = restTimerSettings
@@ -148,6 +158,7 @@ public struct MyProfileView: View {
           studentID: studentID, plans: plans, account: account, logs: logs,
           restTimerSettings: restTimerSettings,
           trainingReminderServices: trainingReminderServices, onLogout: onLogout,
+          onWithdrawConsent: onWithdrawConsent,
           recommendedWeekdays: viewModel.state.profile.map {
             Set($0.trainingDays.map(TrainingReminderWeekday.init))
           })

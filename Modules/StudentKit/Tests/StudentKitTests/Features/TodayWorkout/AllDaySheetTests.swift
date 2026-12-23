@@ -5,6 +5,32 @@ import Testing
 @testable import StudentKit
 
 @MainActor
+@Test func allDaySetResultFeedbackFollowsCompletionFailureAndClear() async throws {
+  let plan = StudentAddedTestPlan.unsettledDemo()
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(
+      store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan])),
+    logs: InMemoryStudentTrainingLogRepository())
+  await model.load(dayID: plan.days[0].id, studentID: StudentDemoSeed.studentID)
+  let row = try #require(model.currentDrafts?.first)
+
+  await model.cycleSetResult(id: row.id)
+  #expect(model.currentDrafts?.first?.completed == true)
+  #expect(model.inlineCompletionFeedback == 1)
+  #expect(model.inlineWarningFeedback == 0)
+
+  await model.cycleSetResult(id: row.id)
+  #expect(model.currentDrafts?.first?.failed == true)
+  #expect(model.inlineCompletionFeedback == 1)
+  #expect(model.inlineWarningFeedback == 1)
+
+  await model.cycleSetResult(id: row.id)
+  #expect(model.currentDrafts?.first?.needsTrainingResult == true)
+  #expect(model.inlineCompletionFeedback == 1)
+  #expect(model.inlineWarningFeedback == 1)
+}
+
+@MainActor
 @Test func allDaySheetDoesNotInventUnprescribedEffort() async throws {
   let now = Date(timeIntervalSince1970: 1_768_262_400)
   let exercise = Exercise(
@@ -73,6 +99,8 @@ import Testing
   #expect(await model.toggleAllDayExercise(exercise.id))
   #expect(model.allDaySheet.first?.node == .completed)
   #expect(model.allDaySheet.first?.isCollapsed == true)
+  #expect(model.inlineCompletionFeedback == 1)
+  #expect(model.inlineWarningFeedback == 0)
   #expect(
     try await logs.fetchLogsForExercise(
       studentID: StudentDemoSeed.studentID, planExerciseID: exercise.id
@@ -80,11 +108,47 @@ import Testing
       == exercise.prescribedSets.count)
   #expect(await model.toggleAllDayExercise(exercise.id))
   #expect(model.allDaySheet.first?.isCollapsed == false)
+  #expect(model.inlineCompletionFeedback == 1)
+  #expect(model.inlineWarningFeedback == 0)
   #expect(
     try await logs.fetchLogsForExercise(
       studentID: StudentDemoSeed.studentID, planExerciseID: exercise.id
     ).count
       == exercise.prescribedSets.count)
+}
+
+@MainActor
+@Test func allDaySheetReadOnlyExerciseDoesNotTriggerFeedback() async throws {
+  let base = StudentAddedTestPlan.unsettledDemo()
+  let day = base.days[0].replacingCompletion(
+    completedAt: Date().addingTimeInterval(-86_400), source: "manual")
+  let plan = StudentPlanView(
+    cycleID: base.cycleID, weekIndex: base.weekIndex, startDate: base.startDate, days: [day])
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(
+      store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan])),
+    logs: InMemoryStudentTrainingLogRepository())
+  await model.load(dayID: day.id, studentID: StudentDemoSeed.studentID)
+  let exercise = try #require(model.allDaySheet.first)
+  #expect(await model.toggleAllDayExercise(exercise.id) == false)
+  #expect(model.inlineCompletionFeedback == 0)
+  #expect(model.inlineWarningFeedback == 0)
+}
+
+@MainActor
+@Test func allDaySheetFailedExerciseWriteDoesNotTriggerFeedback() async throws {
+  let plan = StudentAddedTestPlan.unsettledDemo()
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(
+      store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan])),
+    logs: FailingTrainingLogRepository())
+  await model.load(dayID: plan.days[0].id, studentID: StudentDemoSeed.studentID)
+  let exercise = try #require(model.allDaySheet.first)
+  #expect(await model.toggleAllDayExercise(exercise.id) == false)
+  #expect(model.actionErrorMessage != nil)
+  #expect(model.allDaySheet.first?.isCollapsed == false)
+  #expect(model.inlineCompletionFeedback == 0)
+  #expect(model.inlineWarningFeedback == 0)
 }
 
 @MainActor

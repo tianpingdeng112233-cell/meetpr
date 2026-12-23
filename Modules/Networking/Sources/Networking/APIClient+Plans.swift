@@ -65,7 +65,7 @@ extension APIClient {
     return try await get(
       path: "/students/\(studentID.uuidString)/plans",
       queryItems: queryItems,
-      accessToken: accessToken
+      accessToken: accessToken, headers: ["X-MeetPR-Targets": "3"]
     )
   }
 
@@ -74,7 +74,8 @@ extension APIClient {
   }
 
   public func plan(id: UUID, accessToken: String) async throws -> PlanWithChildrenDTO {
-    try await get(path: "/plans/\(id.uuidString)", accessToken: accessToken)
+    try await get(
+      path: "/plans/\(id.uuidString)", accessToken: accessToken, headers: ["X-MeetPR-Targets": "3"])
   }
 
   public func completePlanDay(

@@ -60,7 +60,7 @@ private let retryEpoch = Date(timeIntervalSince1970: 1_780_000_000)
 @Test func uploadFailureClassificationIsConservativeAndTreatsOSS403AsTransient() {
   #expect(VideoUploadManager.failureKind(for: VideoPartUploadFailure.httpStatus(403)) == .transient)
   #expect(
-    VideoUploadManager.failureKind(for: VideoPartUploadFailure.httpStatus(400)) == .deterministic
+    VideoUploadManager.failureKind(for: VideoPartUploadFailure.httpStatus(422)) == .deterministic
   )
   #expect(
     VideoUploadManager.failureKind(for: APIError.httpStatus(422, Data())) == .deterministic

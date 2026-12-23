@@ -86,6 +86,9 @@ extension VideoUploadManager {
           && $0.recordedAt > record.recordedAt
       })
     else { return nil }
+    // A session drain can see the bound record as soon as save publishes it.
+    retainingSourceRecordIDs.insert(recordID)
+    defer { retainingSourceRecordIDs.remove(recordID) }
     let slot = record.pendingSetSlot
     let oldKey = record.setLogID
     record.setLogID = setLogID

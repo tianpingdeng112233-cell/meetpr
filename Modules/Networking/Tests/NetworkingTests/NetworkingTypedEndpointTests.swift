@@ -17,6 +17,11 @@ func typedEndpointsUseWireContractPaths() async throws {
   let planExerciseID = try uuid("00000000-0000-4000-8000-000000000504")
   let client = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
     await log.record(request)
+    if request.httpMethod == "GET", let path = request.url?.path,
+      path.hasSuffix("/plans") || path.hasPrefix("/plans/")
+    {
+      #expect(request.value(forHTTPHeaderField: "X-MeetPR-Targets") == "3")
+    }
     return stub.response(for: request)
   }
 

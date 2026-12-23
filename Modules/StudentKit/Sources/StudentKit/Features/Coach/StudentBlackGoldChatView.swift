@@ -113,16 +113,31 @@ struct StudentBlackGoldChatView: View {
       }
       // One timeline view across report steps: rebuilding it lost the scroll position.
       ZStack {
-        if didChooseInitialScrollPosition && isConversationEmpty {
-          // The first row starts with a fresh scroll view at the current keyboard height.
-          StudentEmptyConversationState(coachName: coachName)
-            .padding(.horizontal, MeetPRSpacing.point18)
-            // The previous bottom-anchored placeholder was centered one content inset higher.
-            .offset(y: -MeetPRSpacing.point18)
+        let items = timelineItems
+        switch StudentChatTimeline.presentation(
+          entryReady: didChooseInitialScrollPosition,
+          hasItems: !items.isEmpty,
+          hasLoadError: viewModel.error != nil
+        ) {
+        case .empty:
+          if viewModel.reportStep != .reason {
+            // The first row starts with a fresh scroll view at the current keyboard height.
+            StudentEmptyConversationState(coachName: coachName)
+              .padding(.horizontal, MeetPRSpacing.point18)
+              // The previous bottom-anchored placeholder was centered one content inset higher.
+              .offset(y: -MeetPRSpacing.point18)
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+          }
+        case .failed:
+          if viewModel.reportStep != .reason {
+            StudentConversationLoadErrorState {
+              Task { await viewModel.load() }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if didChooseInitialScrollPosition {
+          }
+        case .content:
           ScrollViewReader { reader in
-            timeline(reader)
+            timeline(items, reader: reader)
               .opacity(isPositioningEntry || viewModel.reportStep == .reason ? 0 : 1)
               .accessibilityHidden(isPositioningEntry || viewModel.reportStep == .reason)
               .allowsHitTesting(!isPositioningEntry && viewModel.reportStep != .reason)
@@ -137,7 +152,7 @@ struct StudentBlackGoldChatView: View {
                 }
               }
           }
-        } else {
+        case .loading:
           ProgressView()
             .tint(Color.MeetPR.gold500)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -368,8 +383,7 @@ struct StudentBlackGoldChatView: View {
 
   /// Mockup lines 637-645: one chronological scroll merging chat, plan, and
   /// feedback items with 18pt insets and a 10pt row gap.
-  private func timeline(_ reader: ScrollViewProxy) -> some View {
-    let items = timelineItems
+  private func timeline(_ items: [StudentChatTimelineItem], reader: ScrollViewProxy) -> some View {
     let separators = ChatRelativeTime.separators(
       timestamps: items.map(\.occurredAt), locale: locale)
     let rowSeparators = Dictionary(
@@ -380,7 +394,9 @@ struct StudentBlackGoldChatView: View {
       })
     return ScrollView {
       LazyVStack(spacing: MeetPRSpacing.point10) {
-        timelineStatus
+        if viewModel.hasMoreHistory {
+          StudentChatHistoryLoadingSentinel(load: loadOlderPreservingPosition)
+        }
 
         ForEach(items) { item in
           positionedRow(item, separator: rowSeparators[item.id], reader: reader)
@@ -448,19 +464,6 @@ struct StudentBlackGoldChatView: View {
           }
         }
       }
-    }
-  }
-
-  @ViewBuilder
-  private var timelineStatus: some View {
-    if isInitialLoadFailed {
-      StudentConversationLoadErrorState {
-        Task { await viewModel.load() }
-      }
-      .frame(maxWidth: .infinity)
-      .containerRelativeFrame(.vertical)
-    } else if viewModel.hasMoreHistory {
-      StudentChatHistoryLoadingSentinel(load: loadOlderPreservingPosition)
     }
   }
 
@@ -726,21 +729,6 @@ struct StudentBlackGoldChatView: View {
     viewModel.stagedSetRef == nil
       ? StudentStrings.replacing(.coachComposerPlaceholder, values: [coachName])
       : StudentStrings.localized(.studentBlackGoldChatView009)
-  }
-
-  private var isConversationEmpty: Bool {
-    viewModel.didFinishInitialLoad
-      && viewModel.error == nil
-      && timelineItems.isEmpty
-      && viewModel.pending.isEmpty
-      && !viewModel.hasMoreHistory
-  }
-
-  private var isInitialLoadFailed: Bool {
-    !viewModel.didFinishInitialLoad
-      && viewModel.error != nil
-      && timelineItems.isEmpty
-      && viewModel.pending.isEmpty
   }
 
   @State private var permissionPrompt = PermissionNoticePrompt()

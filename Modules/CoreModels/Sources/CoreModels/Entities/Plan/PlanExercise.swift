@@ -2,6 +2,7 @@ import Foundation
 
 public struct PlanExercise: Codable, Hashable, Sendable, Identifiable {
   public let id: UUID
+  public let rowKey: UUID?
   public let planDayID: UUID
   public let exerciseID: UUID
   public let isMainLift: Bool
@@ -10,6 +11,7 @@ public struct PlanExercise: Codable, Hashable, Sendable, Identifiable {
 
   public init(
     id: UUID,
+    rowKey: UUID? = nil,
     planDayID: UUID,
     exerciseID: UUID,
     isMainLift: Bool,
@@ -17,6 +19,7 @@ public struct PlanExercise: Codable, Hashable, Sendable, Identifiable {
     notes: String? = nil
   ) {
     self.id = id
+    self.rowKey = rowKey
     self.planDayID = planDayID
     self.exerciseID = exerciseID
     self.isMainLift = isMainLift
@@ -26,6 +29,7 @@ public struct PlanExercise: Codable, Hashable, Sendable, Identifiable {
 
   private enum CodingKeys: String, CodingKey {
     case id
+    case rowKey
     case planDayID = "planDayId"
     case exerciseID = "exerciseId"
     case isMainLift

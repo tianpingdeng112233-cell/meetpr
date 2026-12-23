@@ -9,6 +9,11 @@ public func isLegacyBodyweightProjection(
   coachNote: String?
 ) -> Bool {
   loadMode == nil && intensityMode == .rpe && targetValue == 10
-    && coachNote?.range(
-      of: "自重|bodyweight", options: [.regularExpression, .caseInsensitive]) != nil
+    && coachNote.flatMap(legacyBodyweightMarker(in:)) != nil
+}
+
+func legacyBodyweightMarker(in note: String) -> Range<String.Index>? {
+  note.range(
+    of: #"(?<![^\s·,，;；|｜/])(?:自重|bodyweight)(?:[\s·,，;；|｜/]+|$)"#,
+    options: [.regularExpression, .caseInsensitive])
 }

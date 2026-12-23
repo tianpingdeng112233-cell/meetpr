@@ -94,15 +94,12 @@ public final class APIClient: Sendable {
     path: String,
     queryItems: [URLQueryItem] = [],
     accessToken: String,
+    headers: [String: String] = [:],
     as responseType: Response.Type = Response.self
   ) async throws -> Response {
-    var request = URLRequest(url: url(path: path, queryItems: queryItems))
-    request.httpMethod = "GET"
-    authorize(&request, accessToken: accessToken)
-    request.setValue("application/json", forHTTPHeaderField: "accept")
-
-    let data = try await perform(request, unauthorizedAccessToken: accessToken)
-    return try MeetPRCodec.decoder.decode(responseType, from: data)
+    let response = try await getResponse(
+      path: path, queryItems: queryItems, accessToken: accessToken, headers: headers)
+    return try MeetPRCodec.decoder.decode(responseType, from: response.data)
   }
 
   public func getResponse(

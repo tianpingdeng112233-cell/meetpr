@@ -137,15 +137,19 @@ extension CycleOutlook {
     profile: OnboardingProfile?, e1RM: Double?
   ) -> CycleOutlookSet {
     var value = CycleOutlookSet(
-      weightKg: set.weightKg.map { NSDecimalNumber(decimal: $0).doubleValue },
+      weightKg: (set.weightKg ?? set.weightRange?.upperBound).map {
+        NSDecimalNumber(decimal: $0).doubleValue
+      },
       reps: set.repsMax ?? set.reps ?? 0, minimumReps: set.reps)
+    value.isBodyweight = set.isBodyweight
     switch set.intensity {
     case .rpe(let rpe), .rpeRange(_, let rpe):
       value.rpe = NSDecimalNumber(decimal: rpe).doubleValue
-    case .weightRange(_, let upper): value.weightKg = NSDecimalNumber(decimal: upper).doubleValue
+    case .weightRange: break
     case .percentage(let pct):
       value.pct = NSDecimalNumber(decimal: pct).doubleValue
       value.allowsRPEEstimate = false
+      guard set.allowsWeightSuggestion else { break }
       let resolved = PctAnchorResolver.resolve(
         .init(
           percentage: pct, anchor: set.effectivePercentageAnchor, exerciseFamily: family,

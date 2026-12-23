@@ -57,7 +57,7 @@ struct CalendarExercisePanel: View {
           ForEach(move.sets) { row in
             Divider()
             CalendarSetLine(name: move.name, row: row)
-            if let note = CoachNoteDisplay.text(row.plan?.coachNote) {
+            if let note = CoachNoteDisplay.historyNote(row.plan) {
               Text(note).font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(
                   .bottom, CalendarSpace.space2)

@@ -4,6 +4,7 @@ import Foundation
 import Networking
 import RepositoryContracts
 import Testing
+import ViewInspector
 
 @testable import StudentKit
 
@@ -473,6 +474,12 @@ private actor GatedStudentPlanRepository: StudentPlanRepository {
 }
 
 private actor SnapshotCountingTrainingLogRepository: StudentTrainingLogRepository {
+  var beforeReading: (@Sendable () async -> Void)?
+
+  init(beforeReading: (@Sendable () async -> Void)? = nil) {
+    self.beforeReading = beforeReading
+  }
+
   private(set) var fetchedRanges: [ClosedRange<Date>] = []
 
   func recordSet(_ log: StudentSetLog) async throws -> StudentSetLog {
@@ -483,6 +490,7 @@ private actor SnapshotCountingTrainingLogRepository: StudentTrainingLogRepositor
     studentID: UUID,
     in dateRange: ClosedRange<Date>
   ) async throws -> [StudentSetLog] {
+    await beforeReading?()
     fetchedRanges.append(dateRange)
     return []
   }
@@ -1023,4 +1031,476 @@ private func coachShiftedPlan(_ seeded: StudentPlanView, byDays offset: Int) -> 
       )
     }
   )
+}
+
+@MainActor
+@Suite struct TodayWorkoutWeekDateTests {
+  let student = StudentDemoSeed.studentID
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  let plan: StudentPlanView
+  let dates: [Date]
+
+  init() throws {
+    let monday = try Date("2026-12-21T00:00:00Z", strategy: .iso8601)
+    let week = (0..<7).map { monday.addingTimeInterval(Double($0 * 86_400)) }
+    dates = week
+    let days = [0, 2, 4].map { index in
+      StudentPlanDay(
+        id: UUID(), dayOfWeek: index + 1, date: week[index],
+        completedAt: index == 0 ? monday : nil, exercises: [])
+    }
+    plan = StudentPlanView(
+      cycleID: UUID(), dateWindow: .init(from: monday, to: nil),
+      weekIndex: 1, startDate: monday, days: days)
+  }
+
+  func workout(_ session: WeekDateSession) -> TodayWorkoutViewModel {
+    let model = TodayWorkoutViewModel(
+      plans: session.plans, logs: InMemoryStudentTrainingLogRepository())
+    model.weekDates = session
+    model.applyPlanProjection(plan)
+    return model
+  }
+
+  @Test func crossingArrowFollowsActualDateOfHeldDayAfterReordering() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    let next = try Date("2026-12-28T00:00:00Z", strategy: .iso8601)
+    let moved = try #require(model.moveTrainingDay(plan.days[1].id, to: next))
+    #expect(moved.selectedDayID == plan.days[1].id)
+    #expect(model.displayedPlan?.days[1].date == dates[4])
+    #expect(model.displayedPlan?.days[2].date == next)
+    #expect(moved.monday == dates[0])
+  }
+
+  @Test func crossWeekMoveSelectsHeldDayAndUndoRestoresFirstPosition() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    let original = TrainingWeekPosition(selectedDayID: plan.days[1].id, monday: dates[0])
+    let monday = try Date("2026-12-28T00:00:00Z", strategy: .iso8601)
+    let moved = try #require(
+      model.moveTrainingDay(plan.days[2].id, to: monday, position: original))
+    #expect(moved.selectedDayID == plan.days[2].id)
+    #expect(moved.monday == monday)
+    #expect(model.displayedPlan?.days[2].date == monday)
+    #expect(
+      WeekDateText.summary(from: dates[6], to: monday, locale: .init(identifier: "zh-Hans"))
+        == "周日 → 下周一")
+    #expect(
+      WeekDateText.summary(from: monday, to: dates[6], locale: .init(identifier: "zh-Hans"))
+        == "周一 → 上周日")
+    let second = model.moveTrainingDay(plan.days[2].id, to: dates[5], position: moved)
+    #expect(second?.monday == dates[0])
+    #expect(session.undo() == original)
+    #expect(model.displayedPlan == plan)
+  }
+
+  @Test func undoAndMoveBackDiscardLocalChanges() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    let day = plan.days[1].id
+    model.moveTrainingDay(day, to: dates[3])
+    #expect(model.displayedPlan?.days[1].date == dates[3])
+    #expect(model.displayedPlan?.days[1].coachDate == dates[2])
+    session.undo()
+    #expect(model.displayedPlan == plan)
+    model.moveTrainingDay(day, to: dates[3])
+    model.moveTrainingDay(day, to: dates[2])
+    #expect(!session.canUndo)
+    #expect(try await plans.fetchCurrentPlan(studentID: student) == plan)
+  }
+}
+
+extension TodayWorkoutWeekDateTests {
+  @Test(.timeLimit(.minutes(2)))
+  func mergesForFiveSecondsAndSendsOneMessageAfterSuccess() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    var messages = [String]()
+    session.coach = ActiveCoachContext(coachID: UUID(), coachDisplayName: "Chen")
+    let delivered = AsyncStream<Void>.makeStream()
+    session.send = { text, _ in
+      messages.append(text)
+      delivered.continuation.finish()
+    }
+    let model = workout(session)
+    model.moveTrainingDay(plan.days[1].id, to: dates[3])
+    model.moveTrainingDay(plan.days[2].id, to: dates[5])
+    #expect(session.canUndo)
+    #expect(messages.isEmpty)
+    // Pause synchronously. A busy MainActor may resume a four-second sleep after the deadline.
+    session.setPressing(true)
+    try await Task.sleep(for: .seconds(5.1))
+    #expect(try await plans.fetchCurrentPlan(studentID: student) == plan)
+    #expect(messages.isEmpty)
+    #expect(session.canUndo)
+    session.setPressing(false)
+    // The timer starts a separate asynchronous write. Await delivery, not a guessed latency.
+    for await _ in delivered.stream {}
+    #expect(messages.count == 1)
+    #expect(messages.first?.contains("D2") == true)
+    #expect(messages.first?.contains("D3") == true)
+    #expect(messages.first?.contains("D1") == false)
+    #expect(try await plans.fetchCurrentPlan(studentID: student)?.days[2].date == dates[5])
+    #expect(!session.canUndo)
+  }
+}
+
+extension TodayWorkoutWeekDateTests {
+  @Test func coldLaunchCommitsWithoutOpeningWorkoutThenRetriesOnlyChat() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let coach = ActiveCoachContext(coachID: UUID(), coachDisplayName: "Chen")
+    var attempts = [String]()
+    do {
+      let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+      session.coach = coach
+      workout(session).moveTrainingDay(plan.days[1].id, to: dates[3])
+    }
+    let restored = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    #expect(!restored.canUndo)
+    #expect(restored.preview(plan).days[1].date == dates[3])
+    restored.coach = coach
+    restored.send = { _, client in
+      attempts.append(client)
+      throw URLError(.timedOut)
+    }
+    await restored.flush()
+    #expect(try await plans.fetchCurrentPlan(studentID: student)?.days[1].date == dates[3])
+    let again = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    again.coach = coach
+    again.send = { _, client in attempts.append(client) }
+    await again.flush()
+    await again.flush()
+    #expect(attempts.count == 2)
+    #expect(Set(attempts).count == 1)
+  }
+
+  @Test(arguments: [409, 0])
+  func conflictOrNetworkFailureRestoresOriginalWithoutChat(status: Int) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let requests = WeekDateRequests()
+    let api = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
+      await requests.record(request)
+      if status == 0 { throw URLError(.timedOut) }
+      return APIResponse(data: Data(), statusCode: status)
+    }
+    let plans = BackendStudentPlanRepository(
+      api: api, session: WeekDateAccount(), cache: StudentPlanCache(directory: directory))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    session.coach = ActiveCoachContext(coachID: UUID(), coachDisplayName: "Chen")
+    session.send = { _, _ in Issue.record("Uncommitted changes reached chat") }
+    let model = workout(session)
+    model.moveTrainingDay(plan.days[1].id, to: dates[5])
+    #expect(model.displayedPlan?.days[1].date == dates[4])
+    await session.flush()
+    #expect(model.displayedPlan == plan)
+    #expect(
+      session.notice
+        == StudentStrings.localized(status == 409 ? .weekDatesConflict : .weekDatesFailure))
+    let writes = await requests.writes
+    #expect(writes.count == (status == 409 ? 1 : 2))
+    #expect(writes.first == writes.last)
+    #expect(await requests.refreshes == (status == 409 ? 1 : 0))
+    let restored = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    #expect(restored.preview(plan) == plan)
+  }
+}
+
+extension TodayWorkoutWeekDateTests {
+  @Test func nextPlanWarningKeepsEarlierUndoButtonActionable() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    model.moveTrainingDay(plan.days[1].id, to: dates[3])
+    session.blockedByNextPlan()
+    let toast = WeekDateToast(session: session, dockTop: nil, ringVisible: false)
+    _ = try toast.inspect().find(text: StudentStrings.localized(.weekDatesNextPlan))
+    try toast.inspect().find(ViewType.Button.self).tap()
+    #expect(!session.canUndo)
+    #expect(model.displayedPlan == plan)
+  }
+
+  @Test func messageUsesPlanOrdinalsAndStudentLanguage() throws {
+    let second = StudentPlanDay(id: UUID(), weekNumber: 3, date: dates[2], exercises: [])
+    let first = StudentPlanDay(
+      id: UUID(), weekNumber: 2, dayOfWeek: 7, date: dates[1], exercises: [])
+    let friday = StudentPlanDay(
+      id: UUID(), weekNumber: 2, dayOfWeek: 4, date: dates[0], exercises: [])
+    let saturday = StudentPlanDay(
+      id: UUID(), weekNumber: 2, dayOfWeek: 5, date: dates[0], exercises: [])
+    let page = TrainingSequenceLayout.page(
+      days: [second, first, friday, saturday], selectedDayID: nil)
+    let changes = [
+      WeekDateChange(dayID: first.id, from: dates[1], target: dates[2]),
+      WeekDateChange(dayID: second.id, from: dates[2], target: dates[3]),
+    ]
+    let message = WeekDateText.message(
+      days: page.days, changes: changes, locale: Locale(identifier: "zh-Hans"))
+    #expect(message == "我调整了训练日期\nW2D3 周二 12/22 → 周三 12/23\nW3D1 周三 12/23 → 周四 12/24")
+    let one = WeekDateText.message(
+      days: page.days, changes: [changes[0]], locale: Locale(identifier: "zh-Hans"))
+    #expect(one == "我调整了 W2 的训练日期\nD3 周二 12/22 → 周三 12/23")
+  }
+
+  @Test func legacyBatchKeepsClientIDAndOnlySubmitsUnsavedDates() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let coach = ActiveCoachContext(coachID: UUID(), coachDisplayName: "Chen")
+    let id = UUID()
+    let old: [String: Any] = [
+      "id": id.uuidString, "planID": plan.cycleID.uuidString, "week": 1, "saved": false,
+      "coachID": coach.coachID.uuidString, "text": "W1 D2",
+      "changes": [
+        [
+          "dayID": plan.days[1].id.uuidString, "number": 2,
+          "from": dates[2].timeIntervalSinceReferenceDate,
+          "target": dates[3].timeIntervalSinceReferenceDate,
+        ]
+      ],
+    ]
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let file = directory.appending(path: "week-dates-\(student).json")
+    try JSONSerialization.data(withJSONObject: [old]).write(to: file)
+    var sent: [String] = []
+    for _ in 0..<2 {
+      let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+      session.coach = coach
+      session.send = { text, client in sent.append(text + client) }
+      #expect(!session.canUndo)
+      await session.flush()
+    }
+    #expect(try await plans.fetchCurrentPlan(studentID: student)?.days[1].date == dates[3])
+    #expect(sent == ["W1 D2ios-" + id.uuidString.lowercased()])
+  }
+
+  @Test func twoMovesAcrossPlanWeeksSendOneMessageAndUpdateEntirePlan() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let last = StudentPlanDay(id: UUID(), weekNumber: 2, date: dates[4], exercises: [])
+    let mixed = StudentPlanView(
+      cycleID: plan.cycleID, dateWindow: plan.dateWindow, weekIndex: 1, startDate: dates[0],
+      days: [plan.days[0], plan.days[1], last])
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: mixed]))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    model.applyPlanProjection(mixed)
+    session.coach = ActiveCoachContext(coachID: UUID(), coachDisplayName: "Chen")
+    var sent: [String] = []
+    session.send = { text, _ in sent.append(text) }
+    model.moveTrainingDay(plan.days[1].id, to: dates[3])
+    let position = TrainingWeekPosition(selectedDayID: plan.days[1].id, monday: dates[0])
+    let next = try Date("2026-12-28T00:00:00Z", strategy: .iso8601)
+    let moved = model.moveTrainingDay(last.id, to: next, position: position, allowSelection: false)
+    #expect(moved?.monday == next)
+    #expect(moved?.selectedDayID == plan.days[1].id)
+    #expect(session.canUndo)
+    #expect(sent.isEmpty)
+    session.turnedCalendarPage()
+    #expect(!session.canUndo)
+    await session.flush()
+    try #require(sent.count == 1)
+    #expect(sent[0].contains("\nW1D2 "))
+    #expect(sent[0].contains("\nW2D1 "))
+    #expect(model.displayedPlan?.days.map(\.date) == [dates[0], dates[3], next])
+    #expect(try await plans.fetchCurrentPlan(studentID: student) == model.displayedPlan)
+  }
+}
+
+private actor WeekDateRequests {
+  var refreshes = 0
+  var writes: [Data] = []
+
+  func record(_ request: URLRequest) {
+    if let body = request.httpBody, request.httpMethod == "PUT" { writes.append(body) }
+    if request.url?.path.hasSuffix("/plan-handoff") == true { refreshes += 1 }
+  }
+}
+
+private struct WeekDateAccount: SessionStateReader {
+  func currentUser() async throws -> User { StudentDemoSeed.coachedStudent }
+  func accessToken() async throws -> String { "fixture" }
+}
+
+extension TodayWorkoutWeekDateTests {
+  @Test(arguments: [true, false])
+  func weekChangeOrBackgroundCommitsImmediately(leavesWeek: Bool) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    model.moveTrainingDay(plan.days[1].id, to: dates[3])
+    #expect(session.canUndo)
+    if leavesWeek {
+      session.turnedCalendarPage()
+    } else {
+      session.enteredBackground()
+    }
+    #expect(!session.canUndo)
+    await session.flush()
+    #expect(try await plans.fetchCurrentPlan(studentID: student)?.days[1].date == dates[3])
+    #expect(session.notice == StudentStrings.localized(.weekDatesSaved))
+  }
+}
+
+extension TodayWorkoutWeekDateTests {
+  @Test func delayedPlanDetailCannotOverwriteAConfirmedMove() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let planID = plan.cycleID
+    let dayID = plan.days[1].id
+    let started = AsyncStream<Void>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    let api = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
+      if request.httpMethod == "PUT" {
+        return APIResponse(
+          data: Data(
+            """
+            {"days":[{"day_id":"\(dayID)","date":"2026-12-24",
+            "coach_date":"2026-12-23"}],
+            "date_window":{"from":"2026-12-25","to":null}}
+            """.utf8), statusCode: 200)
+      }
+      guard request.url?.path.lowercased().hasSuffix(planID.uuidString.lowercased()) == true else {
+        return APIResponse(data: Data(#"{"exercises":[]}"#.utf8), statusCode: 200)
+      }
+      started.continuation.finish()
+      for await _ in release.stream {}
+      return APIResponse(
+        data: Data(
+          """
+          {"id":"\(planID)","trainee_id":"\(StudentDemoSeed.studentID)","name":"Cycle",
+          "start_date":"2026-12-21","end_date":"2026-12-27","plan_weeks":1,
+          "source":"coach","status":"published","created_at":"2026-12-20T12:00:00Z",
+          "updated_at":"2026-12-20T12:00:00Z",
+          "days":[{"id":"\(dayID)","plan_id":"\(planID)","day_of_week":3,
+          "week_number":1,"sort_order":1,"exercises":[]}],
+          "date_window":{"from":"2026-12-23","to":null}}
+          """.utf8), statusCode: 200)
+    }
+    let cache = StudentPlanCache(directory: directory)
+    let plans = BackendStudentPlanRepository(
+      api: api, session: WeekDateAccount(), cache: cache,
+      catalogCache: ExerciseCatalogCache(directory: directory))
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    async let pending = plans.fetchPlan(id: planID, studentID: student)
+    for await _ in started.stream {}
+    model.moveTrainingDay(dayID, to: dates[3])
+    await session.flush()
+    release.continuation.finish()
+    let response = try await pending
+    #expect(response?.days.first?.date == dates[3])
+    #expect(response?.dateWindow?.from == dates[4])
+    #expect(await cache.loadPlan(id: planID, studentID: student)?.days.first?.date == dates[3])
+    let newer = try await plans.fetchPlan(id: planID, studentID: student)
+    #expect(newer?.dateWindow?.from == dates[2])
+    #expect(newer?.days.first?.date == dates[2])
+  }
+}
+
+extension TodayWorkoutWeekDateTests {
+  @Test func delayedLogReadCannotOverwriteConfirmedDatesOnLaunch() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = TestStudentPlanStore(seed: [student: plan])
+    let plans = InMemoryStudentPlanRepository(store: store)
+    let started = AsyncStream<Void>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    let logs = SnapshotCountingTrainingLogRepository {
+      started.continuation.finish()
+      for await _ in release.stream {}
+    }
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = TodayWorkoutViewModel(plans: plans, logs: logs)
+    model.weekDates = session
+    session.workout = model
+    let day = plan.days[1].id
+    session.move(day, to: dates[3], in: plan)
+    async let loading: Void = model.load(dayID: day, studentID: student)
+    for await _ in started.stream {}
+    await session.flush()
+    release.continuation.finish()
+    await loading
+    #expect(model.displayedPlan?.days[1].date == dates[3])
+    #expect(model.currentDay?.date == dates[3])
+    await store.savePublishedProjection(plan, forStudent: student)
+    await model.load(dayID: day, studentID: student)
+    #expect(model.displayedPlan?.days[1].date == dates[2])
+  }
+
+  @Test(arguments: [true, false])
+  func conflictReplacesInactivePlan(hasReplacement: Bool) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = TestStudentPlanStore()
+    let plans = InMemoryStudentPlanRepository(store: store)
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    await model.load(dayID: nil, studentID: student)
+    model.applyPlanProjection(plan)
+    model.moveTrainingDay(plan.days[1].id, to: dates[3])
+    let replacement = StudentPlanView(
+      cycleID: UUID(), weekIndex: 1, startDate: dates[0], days: plan.days)
+    if hasReplacement { await store.savePublishedProjection(replacement, forStudent: student) }
+    await session.flush()
+    // Loading the replacement's history can outlive the transient conflict toast.
+    // conflictOrNetworkFailureRestoresOriginalWithoutChat checks its exact wording.
+    #expect(session.failure)
+    #expect(model.displayedPlan?.cycleID == (hasReplacement ? replacement.cycleID : nil))
+    #expect(model.displayedPlan?.dateWindow == nil)
+  }
+}
+
+private struct WaitingWeekDateProfile: OnboardingProfileReading {
+  let gate: GatedStudentPlanRepository
+  func fetchProfile(studentId: UUID) async throws -> OnboardingProfile? {
+    _ = try await gate.fetchCurrentPlan(studentID: studentId)
+    return nil
+  }
+}
+
+extension TodayWorkoutWeekDateTests {
+  @Test func delayedProfilePreservesConfirmedDatesInHandoff() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let gate = GatedStudentPlanRepository(plan: nil)
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = TodayWorkoutViewModel(
+      plans: plans, logs: InMemoryStudentTrainingLogRepository(),
+      onboarding: WaitingWeekDateProfile(gate: gate))
+    model.weekDates = session
+    session.workout = model
+    let day = plan.days[1].id
+    session.move(day, to: dates[3], in: plan)
+    async let loading: Void = model.load(dayID: day, studentID: student, preloadedPlan: plan)
+    await gate.waitUntilFetchStarted()
+    await session.flush()
+    await gate.open()
+    await loading
+    #expect(model.currentDay?.date == dates[3])
+  }
+
+  @Test func conflictOnSamePlanKeepsSelectedNonDefaultDay() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = TestStudentPlanStore(seed: [student: plan])
+    let plans = InMemoryStudentPlanRepository(store: store)
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    let day = plan.days[2].id
+    await model.load(dayID: day, studentID: student)
+    #expect(model.currentDay?.id == day)
+    model.moveTrainingDay(day, to: dates[5])
+    var disabled = plan
+    disabled.dateWindow = nil
+    await store.savePublishedProjection(disabled, forStudent: student)
+    await session.flush()
+    #expect(model.currentDay?.id == day)
+    #expect(model.displayedPlan?.dateWindow == nil)
+    #expect(session.notice == StudentStrings.localized(.weekDatesConflict))
+  }
 }
