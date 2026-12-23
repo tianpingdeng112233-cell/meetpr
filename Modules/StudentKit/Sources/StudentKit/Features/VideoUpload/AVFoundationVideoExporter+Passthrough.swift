@@ -53,7 +53,28 @@ extension AVFoundationVideoExporter {
         else { return .transcode }
       }
     }
-    return VideoPassthroughEligibility.decision(video: videoProperties, audio: audioProperties)
+    let mode = VideoPassthroughEligibility.decision(video: videoProperties, audio: audioProperties)
+    guard mode == .passthrough else { return mode }
+    return try await Self.allFramesVisible(in: videoTrack) ? .passthrough : .transcode
+  }
+
+  // A Photos trim may only hide the frames needed to decode the first or last
+  // visible frame. Remuxing would include those discarded pictures in the upload.
+  private static func allFramesVisible(in track: AVAssetTrack) async throws -> Bool {
+    let segments = try await track.load(.segments).filter { !$0.isEmpty }
+    guard segments.count == 1, let range = segments.first?.timeMapping.source,
+      range.start.isNumeric, range.end.isNumeric, range.duration > .zero,
+      let first = track.makeSampleCursorAtFirstSampleInDecodeOrder(),
+      let last = track.makeSampleCursorAtLastSampleInDecodeOrder()
+    else { return false }
+
+    // B-frames can make the last decoded sample differ from the last displayed one.
+    while first.stepInPresentationOrder(byCount: -1) != 0 { try Task.checkCancellation() }
+    while last.stepInPresentationOrder(byCount: 1) != 0 { try Task.checkCancellation() }
+    guard last.presentationTimeStamp < range.end else { return false }
+    // A frame straddling the in-point is visible until the next presentation time.
+    return first.stepInPresentationOrder(byCount: 1) == 0
+      || first.presentationTimeStamp > range.start
   }
 
   func makeStreams(
