@@ -20,7 +20,7 @@
 
 ## 1.0 (53) — 2026-12-23 — 已上传 TestFlight
 
-David 于 2026-12-23 归档并上传（苹果返回 Uploaded to Apple，无警告）。发版 tag 为 `beta/1.0-53`（`f5f18789`），tag CI 三项绿。本包只走 TestFlight，不替换正在送审 App Store 的 1.0 (52)。外测组 Ceshi 是否已提交审核待 David 确认。
+David 于 2026-12-23 归档并上传（苹果返回 Uploaded to Apple，无警告）。发版 tag 为 `beta/1.0-53`（`f5f18789`），tag CI 三项绿。本包只走 TestFlight，不替换正在送审 App Store 的 1.0 (52)。2026-12-23 外测组 Ceshi 已显示 Testing（David 截图）。
 
 切包前在 iPhone 17e 上用学员演示包从 build 51 覆盖升级到 53：不崩，完成记录与计划保留，周条变为周一到周日。用的是演示数据，不是真账号。
 
