@@ -628,19 +628,19 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "教练提醒"
+            "value": "教练"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "教練提醒"
+            "value": "教練"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Coach reminder"
+            "value": "Coach"
           }
         }
       }

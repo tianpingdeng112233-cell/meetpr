@@ -32,15 +32,14 @@ func coachNoteShowsAllLines(expanded: Bool) throws {
     group: group, note: note, expanded: expanded, hidesName: false, viewModel: nil,
     editable: false, onExpand: {}, onVideo: { _ in }, onNote: { _ in }, onRemove: {})
   let inspected = try block.inspect()
-  let label = try? inspected.find(text: StudentStrings.localized(.exerciseCoach))
-  #expect((label != nil) == expanded)
+  _ = try inspected.find(text: StudentStrings.localized(.exerciseCoach))
   let text = try inspected.find(viewWithAccessibilityIdentifier: "allDay.coachNote").text()
   #expect(try text.lineLimit() == nil)
   #expect(try text.string().contains("第三行完整说明"))
   #expect(try text.string() == note)
   #expect(
     StudentStrings.localized(.exerciseCoach)
-      == studentCopy("教练提醒", traditional: "教練提醒", english: "Coach reminder"))
+      == studentCopy("教练", traditional: "教練", english: "Coach"))
 }
 
 @MainActor
