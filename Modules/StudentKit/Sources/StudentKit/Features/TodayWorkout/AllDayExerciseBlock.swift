@@ -26,7 +26,7 @@ struct AllDayExerciseBlock: View {
         onExpand: onExpand,
         onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } })
       // Athletes missed notes hidden inside a collapsed exercise.
-      if !note.isEmpty { ExerciseCoachNote(note: note) }
+      if !note.isEmpty { ExerciseCoachNote(note: note, completed: group.node == .completed) }
       if expanded {
         if editable, let first = group.rows.first, !first.isStudentAdded {
           let atLimit = group.rows.filter(\.isWarmup).count >= 5
@@ -248,31 +248,35 @@ private struct ExerciseCount: View {
   }
 }
 
+/// A warm block while the exercise is still ahead. It fades once the work is done.
 private struct ExerciseCoachNote: View {
   let note: String
-  @ScaledMetric(relativeTo: .subheadline) private var lineSpacing: CGFloat = 6
+  let completed: Bool
+  @ScaledMetric(relativeTo: .subheadline) private var lineSpacing: CGFloat = 5
 
   var body: some View {
     let coach = StudentStrings.localized(.exerciseCoach)
-    let badge = Text(coach).font(.MeetPR.body(size: MeetPRFontMetrics.size11, weight: .semibold))
-    // Reserve the badge plus its padding and gap on just the first line.
-    let gap = Text("\u{2003}\u{2003}").font(.system(size: MeetPRFontMetrics.size10))
-    Text("\(badge.foregroundStyle(.clear))\(gap)\(note)")
-      .font(.MeetPR.body(size: MeetPRFontMetrics.size15))
-      .foregroundStyle(Color.MeetPR.exerciseNote)
-      .lineSpacing(lineSpacing)
-      .lineLimit(nil)
-      .fixedSize(horizontal: false, vertical: true)
-      .accessibilityLabel(StudentStrings.commaSeparated([coach, note]))
-      .accessibilityIdentifier("allDay.coachNote")
-      .overlay(alignment: .topLeading) {
-        badge
-          .foregroundStyle(Color.MeetPR.coachBadgeText)
-          .padding(.horizontal, MeetPRSpacing.point6)
-          .frame(minHeight: MeetPRSpacing.point18)
-          .background(Color.MeetPR.coachBadge, in: .rect(cornerRadius: 5))
-          .accessibilityHidden(true)
-      }
+    VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
+      Label(coach, systemImage: "megaphone.fill")
+        .font(.MeetPR.body(size: MeetPRFontMetrics.size12, weight: .semibold))
+        .foregroundStyle(completed ? Color.MeetPR.textMuted : Color.MeetPR.goldText)
+      Text(note)
+        .font(
+          .MeetPR.body(
+            size: completed ? MeetPRFontMetrics.size14 : MeetPRFontMetrics.size15,
+            weight: completed ? .regular : .semibold)
+        )
+        .foregroundStyle(completed ? Color.MeetPR.textMuted : Color.MeetPR.coachReminderText)
+        .lineSpacing(lineSpacing)
+        .lineLimit(nil)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("allDay.coachNote")
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, completed ? 0 : MeetPRSpacing.space3)
+    .padding(.vertical, completed ? 0 : MeetPRSpacing.point10)
+    .background(completed ? .clear : Color.MeetPR.coachReminder, in: .rect(cornerRadius: 12))
+    .accessibilityElement(children: .combine)
   }
 }
 
