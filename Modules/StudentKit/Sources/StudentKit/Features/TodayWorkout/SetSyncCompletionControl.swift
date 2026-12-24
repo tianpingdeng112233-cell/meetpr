@@ -3,22 +3,24 @@ import SwiftUI
 
 struct SetSyncCompletionControl: View {
   var coordinator: SetSyncCompletionCoordinator?
+  var progress = TrainingSetProgress([])
+  var finishing = false
   let onComplete: () -> Void
 
   var body: some View {
     switch coordinator?.phase ?? .idle {
     case .idle:
-      HoldToCompleteButton(action: onComplete)
+      FinishTrainingButton(action: onComplete, progress: progress, finishing: finishing)
     case .syncing:
       HStack(spacing: MeetPRSpacing.space2) {
-        ProgressView().tint(Color.MeetPR.inkOnCTAFill)
+        ProgressView().tint(Color.MeetPR.finishText)
         Text(StudentStrings.localized(.setSyncUploading)).bold()
       }
       .font(.body)
-      .foregroundStyle(Color.MeetPR.inkOnCTAFill)
+      .foregroundStyle(Color.MeetPR.finishText)
       .frame(maxWidth: .infinity)
-      .frame(height: MeetPRSpacing.completionControlHeight)
-      .background(Color.MeetPR.holdTrack, in: .capsule)
+      .frame(minHeight: MeetPRSpacing.point52)
+      .background { FinishTrainingBackground(fraction: progress.total == 0 ? 0 : 1) }
       .accessibilityIdentifier("setSync.syncing")
     case .failed:
       VStack(spacing: MeetPRSpacing.space3) {
@@ -38,7 +40,7 @@ struct SetSyncCompletionControl: View {
         Button(StudentStrings.localized(.setSyncRetry), action: onComplete)
           .font(.body).bold()
           .frame(maxWidth: .infinity)
-          .frame(height: MeetPRSpacing.completionControlHeight)
+          .frame(minHeight: MeetPRSpacing.point52)
           .foregroundStyle(Color.MeetPR.inkOnGold)
           .background(Color.MeetPR.goldCTA, in: .capsule)
       }

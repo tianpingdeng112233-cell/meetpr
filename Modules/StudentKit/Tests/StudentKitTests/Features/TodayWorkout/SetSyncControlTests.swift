@@ -26,7 +26,7 @@ import ViewInspector
         == false)
   }
 
-  @Test func syncingUsesWhiteTrainingButtonForeground() async throws {
+  @Test func syncingUsesFinishButtonForeground() async throws {
     let queue = try SetSyncQueue(studentID: UUID(), storage: MemorySetSyncStorage()) {
       .planned($0.plannedLog)
     }
@@ -38,8 +38,8 @@ import ViewInspector
     await clock.waitUntilSleeping()
     let view = SetSyncCompletionControl(coordinator: coordinator, onComplete: {})
     let stack = try view.inspect().find(ViewType.HStack.self)
-    #expect(try stack.foregroundStyleShapeStyle(Color.self) == Color.MeetPR.inkOnCTAFill)
-    #expect(try stack.find(ViewType.ProgressView.self).tint() == Color.MeetPR.inkOnCTAFill)
+    #expect(try stack.foregroundStyleShapeStyle(Color.self) == Color.MeetPR.finishText)
+    #expect(try stack.find(ViewType.ProgressView.self).tint() == Color.MeetPR.finishText)
     coordinator.reset()
     clock.advance()
     _ = await waiting.value

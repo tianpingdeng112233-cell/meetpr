@@ -308,7 +308,7 @@ extension Color {
       rgb(red, green, blue)
     }
 
-    private static func rgb(
+    static func rgb(
       _ red: Double,
       _ green: Double,
       _ blue: Double,

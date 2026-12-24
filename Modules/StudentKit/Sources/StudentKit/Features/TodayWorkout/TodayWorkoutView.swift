@@ -39,6 +39,9 @@ public struct TodayWorkoutView: View {
   private let onOpenCoach: () -> Void
 
   @State private var restRingHeaderBottom: CGFloat = 0
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var confirmationOnScreen = false
+  @State private var rewardReady = false
   @State private var completionDockTop: CGFloat?
   @State private var viewModel: TodayWorkoutViewModel
   @State private var readinessViewModel: ReadinessCheckinViewModel
@@ -396,28 +399,51 @@ public struct TodayWorkoutView: View {
     .safeAreaInset(edge: .bottom) {
       VStack(spacing: 0) {
         if case .workout(let presentation) = screenContent {
-          let dockContent = presentation.completionDock(
-            dayState: selectedDayState, showingHistory: showingHistory,
-            waitingForVideos: videoCompletionPresentation?.waiting == true)
+          let filling = viewModel.completionPhase == .celebration
+          let dockContent: TrainingCompletionDockContent =
+            filling && !showingHistory
+            ? .finishToday
+            : presentation.completionDock(
+              dayState: selectedDayState, showingHistory: showingHistory,
+              waitingForVideos: videoCompletionPresentation?.waiting == true)
           if dockContent != .none {
             TrainingCompletionDock(
               content: dockContent,
-              totalSets: presentation.exercises.flatMap(\.prescribedRows).count,
+              progress: presentation.setProgress,
+              finishing: filling,
               onComplete: completeTraining,
               onUndoCompletion: {
                 Task { _ = await viewModel.undoCurrentDayCompletion() }
               },
-              onShowReview: { viewModel.completionPhase = .review },
+              onShowReview: {
+                ReviewTelemetry.shared.record(
+                  .open, entry: .dock, day: presentation.day.id, student: studentID)
+                viewModel.completionPhase = .review
+              },
               isUndoDisabled: viewModel.isCompletionMutationInFlight
                 || viewModel.setSyncQueue?.completionGate.pendingDays.contains(presentation.day.id)
                   == true,
               coordinator: viewModel.setSyncCompletion,
               videoCompletion: videoCompletionPresentation, onRetryVideos: retryDayVideos
             )
+            .id(presentation.day.id)
+            .disabled(
+              dockContent == .finishToday
+                && (filling || viewModel.allDayWriting || viewModel.isCompletionMutationInFlight)
+            )
             .onGeometryChange(for: CGFloat.self) {
               $0.frame(in: .global).minY
             } action: {
               completionDockTop = $0
+            }
+            .onChange(
+              of: isVisible && viewModel.completionPhase == nil && !workoutModalIsPresented
+                && presentation.day.completedAt != nil ? presentation.day.id : nil,
+              initial: true
+            ) { _, day in
+              if let day {
+                ReviewTelemetry.shared.record(.shown, entry: .dock, day: day, student: studentID)
+              }
             }
             .onDisappear { completionDockTop = nil }
           }
@@ -427,8 +453,48 @@ public struct TodayWorkoutView: View {
     }
   }
 
+  private var confirmsFinish: Binding<Bool> {
+    Binding(
+      get: { viewModel.finishConfirmation != nil },
+      set: { if !$0 { viewModel.cancelFinish() } })
+  }
+
+  private func finishDialogDismissed() {
+    confirmationOnScreen = false
+    workoutModalDidDismiss()
+  }
+
+  // Keep the write and the sync/rollback paths independent of presentation timing.
+  private var visibleCompletion: Binding<WorkoutCompletionFlowPhase?> {
+    Binding(
+      get: {
+        guard !confirmationOnScreen else { return nil }
+        if viewModel.completionPhase == .celebration && !reduceMotion && !rewardReady { return nil }
+        return viewModel.completionPhase
+      },
+      set: { viewModel.completionPhase = $0 })
+  }
+
   private var workoutContent: some View {
     let entries = workoutBase()
+      .allowsHitTesting(viewModel.completionPhase != .celebration)
+      .task(id: viewModel.completionPhase) {
+        rewardReady = false
+        guard viewModel.completionPhase == .celebration, !reduceMotion else { return }
+        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+        rewardReady = true
+      }
+      #if os(iOS)
+        .fullScreenCover(isPresented: confirmsFinish, onDismiss: finishDialogDismissed) {
+          FinishConfirmation(model: viewModel)
+          .presentationBackground(.clear)
+          .onAppear { confirmationOnScreen = true }
+        }
+      #else
+        .sheet(isPresented: confirmsFinish, onDismiss: finishDialogDismissed) {
+          FinishConfirmation(model: viewModel).onAppear { confirmationOnScreen = true }
+        }
+      #endif
       #if os(iOS)
         .fullScreenCover(item: $editing, onDismiss: workoutModalDidDismiss) { target in
           setEntry(for: target)
@@ -448,13 +514,13 @@ public struct TodayWorkoutView: View {
       #endif
       #if os(iOS)
         .fullScreenCover(
-          item: $viewModel.completionPhase, onDismiss: workoutModalDidDismiss
+          item: visibleCompletion, onDismiss: workoutModalDidDismiss
         ) { phase in
           completionFlow(phase: phase)
         }
       #else
         .sheet(
-          item: $viewModel.completionPhase, onDismiss: workoutModalDidDismiss,
+          item: visibleCompletion, onDismiss: workoutModalDidDismiss,
           content: completionFlow)
       #endif
       .sheet(isPresented: $showingCycleOutlook, onDismiss: workoutModalDidDismiss) {
@@ -595,16 +661,18 @@ public struct TodayWorkoutView: View {
       .onChange(of: videoViewModel.hasLoadedAttachments) { _, loaded in
         viewModel.accessoryVideosLoaded = loaded
       }
+      .onChange(of: viewModel.currentDay?.id, initial: true) { _, _ in
+        if isVisible { viewModel.enterTrainingPage() }
+      }
       .onChange(of: isVisible) { _, visible in
         if !visible {
+          viewModel.leaveTrainingPage()
           weekDates?.commit()
 
           viewModel.setSyncCompletion?.reset()
         } else {
-          Task {
-            await enterTrainingIfSafe()
-
-          }
+          viewModel.enterTrainingPage()
+          Task { await enterTrainingIfSafe() }
         }
       }
       .onChange(of: selectedDayID) { _, newDayID in
@@ -718,7 +786,7 @@ public struct TodayWorkoutView: View {
       )
       WorkoutCompletionFlowView(
         presentation: presentation,
-        studentID: studentID,
+        studentID: studentID, dayID: workout.day.id,
         initialPhase: phase,
         onFinish: {
           viewModel.completionPhase = nil
@@ -949,7 +1017,7 @@ public struct TodayWorkoutView: View {
 
   private func completeTraining() {
     Task {
-      _ = await viewModel.completeCurrentDay()
+      await viewModel.requestFinish()
     }
   }
 
@@ -1276,6 +1344,7 @@ public struct TodayWorkoutView: View {
       && directCameraTarget == nil
       && pendingDirectCameraTarget == nil && preparingVideoSetID == nil
       && weightEntry?.isPresented != true
+      && viewModel.finishConfirmation == nil && !confirmationOnScreen
       && viewModel.completionPhase == nil && keypad?.current == nil
       && !videoViewModel.rowStates.values.contains { $0.attachment.status == .uploading }
   }
@@ -1284,7 +1353,7 @@ public struct TodayWorkoutView: View {
 
   private var hasRequestedWorkoutModal: Bool {
     showsTargetEditor || editing != nil || quickLogRoute != nil
-      || viewModel.completionPhase != nil
+      || visibleCompletion.wrappedValue != nil
       || showingCycleOutlook || showingReadinessSheet || setRefPickerRoute != nil
       || directCameraTarget != nil
       || exerciseNote != nil || replay.selected != nil || videoViewModel.missingAttachment != nil
@@ -1296,6 +1365,7 @@ public struct TodayWorkoutView: View {
     {
       return true
     }
+    if viewModel.finishConfirmation != nil || confirmationOnScreen { return true }
     if hasRequestedWorkoutModal || workoutModalIsPresented || childPresentationBlocked
       || showingHistory || weightEntry?.isPresented == true
     {

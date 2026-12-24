@@ -16,8 +16,6 @@ import SwiftUI
   public static let durationStamp = 0.52
   public static let durationSpark = 0.80
   public static let durationShimmer = 4.50
-  public static let durationHoldComplete = 1.10
-  public static let durationHoldCancel = 0.30
   public static let sparkStagger = 0.018
 
   public static let completionSlideInitialDelay = 0.34

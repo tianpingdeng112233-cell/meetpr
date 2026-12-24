@@ -45,6 +45,23 @@ import Testing
     #expect(progress.active?.stableIndex == 0)
   }
 
+  @Test func countsOnlyPrescribedResults() {
+    var drafts = makeFixture().drafts
+    drafts[0].failed = true
+    drafts[1].assumed = true
+    drafts[1].filledBy = "hold"
+    drafts[2].isExtra = true
+    drafts[3].studentAddedDayID = UUID()
+    drafts[4].isWarmup = true
+    let progress = TrainingSetProgress(drafts)
+    #expect(progress.done == 2)
+    #expect(progress.total == 3)
+    #expect(progress.remaining == 1)
+    let empty = TrainingSetProgress(Array(drafts[2...4]))
+    #expect(empty.total == 0)
+    #expect(empty.fraction == 0)
+  }
+
   @Test func segmentsAdvanceAndDistinguishFailure() {
     var drafts = Array(makeFixture().drafts.prefix(3))
     #expect(TrainingSetProgress.segments(drafts) == [.current, .upcoming, .upcoming])
@@ -58,10 +75,10 @@ import Testing
     #expect(TrainingSetProgress.segments(drafts) == [.current, .failed, .complete])
   }
 
-  @Test func completionDockShowsHoldForEditableDay() {
+  @Test func completionDockShowsFinishForEditableDay() {
     #expect(
       makeFixture().presentation().completionDock(dayState: .current, showingHistory: false)
-        == .holdToComplete)
+        == .finishToday)
   }
 
   @Test func completionDockSelectsCompletedAndHiddenStates() {
@@ -80,7 +97,7 @@ import Testing
     #expect(dock(.current, history: true) == .none)
     #expect(dock(.completed(canUndo: true), history: true) == .none)
     #expect(dock(.upcoming(previousDay: nil)) == .none)
-    #expect(dock(.current, waiting: true) == .holdToComplete)
+    #expect(dock(.current, waiting: true) == .finishToday)
     #expect(dock(.current, history: true, waiting: true) == .none)
     #expect(dock(.completed(canUndo: true), waiting: true) == .completed(showsUndo: true))
     var completedFixture = makeFixture()

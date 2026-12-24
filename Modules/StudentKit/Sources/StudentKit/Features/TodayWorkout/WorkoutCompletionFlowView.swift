@@ -6,8 +6,8 @@ import SwiftUI
 struct WorkoutCompletionFlowView: View {
   let presentation: WorkoutCompletionPresentation
   let studentID: UUID
+  let dayID: UUID
   let reflectionStore: any SessionReflectionStore
-  let initialPhase: WorkoutCompletionFlowPhase
   let onFinish: () -> Void
 
   @Environment(\.dismiss) private var dismiss
@@ -15,15 +15,15 @@ struct WorkoutCompletionFlowView: View {
 
   init(
     presentation: WorkoutCompletionPresentation,
-    studentID: UUID,
+    studentID: UUID, dayID: UUID,
     reflectionStore: any SessionReflectionStore = UserDefaultsSessionReflectionStore(),
     initialPhase: WorkoutCompletionFlowPhase = .celebration,
     onFinish: @escaping () -> Void
   ) {
     self.presentation = presentation
     self.studentID = studentID
+    self.dayID = dayID
     self.reflectionStore = reflectionStore
-    self.initialPhase = initialPhase
     self.onFinish = onFinish
     self._model = State(initialValue: WorkoutCompletionFlowModel(initialPhase: initialPhase))
   }
@@ -35,9 +35,15 @@ struct WorkoutCompletionFlowView: View {
         WorkoutCelebrationView(
           presentation: presentation,
           autoClosePending: model.isAutoClosePending,
-          onOpenReview: model.openReview,
+          onOpenReview: {
+            ReviewTelemetry.shared.record(.open, entry: .reward, day: dayID, student: studentID)
+            model.openReview()
+          },
           onFinish: finish
         )
+        .onAppear {
+          ReviewTelemetry.shared.record(.shown, entry: .reward, day: dayID, student: studentID)
+        }
       case .review:
         SessionSummaryView(
           presentation: presentation,

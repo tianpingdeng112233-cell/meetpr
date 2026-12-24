@@ -5,7 +5,7 @@ struct TrainingCompletionAvailability: Equatable, Sendable {
 }
 
 enum TrainingCompletionDockContent: Equatable, Sendable {
-  case holdToComplete
+  case finishToday
   case completed(showsUndo: Bool)
   case none
 }
@@ -19,7 +19,7 @@ extension TodayWorkoutPresentation {
       return .completed(showsUndo: canUndo)
     }
     return completionAvailability(isEditable: dayState.isEditable).sticky || waitingForVideos
-      ? .holdToComplete : .none
+      ? .finishToday : .none
   }
 
   func completionAvailability(isEditable: Bool) -> TrainingCompletionAvailability {

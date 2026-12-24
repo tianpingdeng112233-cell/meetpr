@@ -27,11 +27,7 @@ struct AllDayExerciseBlock: View {
         onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } })
       if expanded {
         if !note.isEmpty {
-          Text(StudentStrings.replacing(.allDayCoachNote, values: [note]))
-            .lineLimit(nil)
-            .fixedSize(horizontal: false, vertical: true)
-            .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
-            .foregroundStyle(Color.MeetPR.goldText)
+          ExerciseCoachNote(note: note)
         }
         if editable, let first = group.rows.first, !first.isStudentAdded {
           let atLimit = group.rows.filter(\.isWarmup).count >= 5
@@ -136,11 +132,13 @@ private struct AllDayExerciseHeader: View {
   let onComplete: () -> Void
 
   var body: some View {
-    ZStack(alignment: .topTrailing) {
+    let progress = TrainingSetProgress(group.rows)
+    let state = StudentStrings.localized(expanded ? .allDayExpanded : .allDayCollapsed)
+    HStack(alignment: .top, spacing: MeetPRSpacing.space2) {
       Button(action: onExpand) {
         AllDayExerciseLabel(
           name: hidesName ? "" : name, completed: group.node == .completed,
-          expanded: expanded, editable: editable,
+          expanded: expanded, current: group.node == .current, progress: progress,
           summary: AllDayExerciseSummary.build(
             rows: group.rows, unit: unit, previousEffort: previousEffort)
         )
@@ -148,7 +146,10 @@ private struct AllDayExerciseHeader: View {
         .contentShape(.rect)
       }
       .accessibilityLabel(name)
-      .accessibilityValue(StudentStrings.localized(expanded ? .allDayExpanded : .allDayCollapsed))
+      .accessibilityValue(
+        progress.total > 0
+          ? StudentStrings.commaSeparated([progress.spoken, state]) : state
+      )
       .accessibilityIdentifier("allDay.expand.\(group.id)")
       if editable {
         Button(action: onComplete) {
@@ -163,7 +164,8 @@ private struct AllDayExerciseHeader: View {
               }
             }
             .frame(width: 30, height: 30)
-            .frame(minHeight: MeetPRSpacing.minimumHitTarget)
+            .frame(width: MeetPRSpacing.minimumHitTarget, height: MeetPRSpacing.minimumHitTarget)
+            .contentShape(.rect)
         }
         .disabled(writing)
         .accessibilityLabel(
@@ -171,16 +173,6 @@ private struct AllDayExerciseHeader: View {
             group.node == .completed ? .allDayUndoExercise : .allDayFinishExercise)
         )
         .accessibilityIdentifier("allDay.complete.\(group.id)")
-      }
-    }
-    .padding(.horizontal, MeetPRSpacing.space1)
-    .background {
-      RoundedRectangle(cornerRadius: 12)
-        .fill(group.node == .current ? Color.MeetPR.goldRGB.opacity(0.10) : .clear)
-    }
-    .overlay {
-      if expanded || group.node == .current {
-        RoundedRectangle(cornerRadius: 12).strokeBorder(Color.MeetPR.gold500, lineWidth: 1)
       }
     }
   }
@@ -197,37 +189,91 @@ private struct AllDayExerciseLabel: View {
   let name: String
   let completed: Bool
   let expanded: Bool
-  let editable: Bool
+  let current: Bool
+  let progress: TrainingSetProgress
   let summary: AllDayExerciseSummary
 
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
-      HStack(spacing: MeetPRSpacing.space2) {
-        AllDayExerciseName(name: name, completed: completed)
-        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-          .font(.MeetPR.system(size: MeetPRFontMetrics.size12))
-          .foregroundStyle(Color.MeetPR.textSecondary)
-        if editable { Color.clear.frame(width: 30, height: 1) }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: MeetPRSpacing.space2) {
+          ExerciseTitle(name: name, completed: completed)
+          ExerciseCount(progress: progress, current: current, expanded: expanded)
+        }
+        VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
+          ExerciseTitle(name: name, completed: completed)
+          ExerciseCount(progress: progress, current: current, expanded: expanded)
+        }
       }
       .frame(minHeight: 30)
-      AllDaySummaryValues(summary: summary)
-        .padding(.trailing, 44)
+      if !expanded { AllDaySummaryValues(summary: summary) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.vertical, MeetPRSpacing.space1)
   }
 }
 
-private struct AllDayExerciseName: View {
+private struct ExerciseTitle: View {
   let name: String
   let completed: Bool
 
   var body: some View {
-    Text(name)
-      .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .bold))
-      .foregroundStyle(completed ? Color.MeetPR.textSecondary : Color.MeetPR.textPrimary)
-      .lineLimit(2)
-      .frame(minWidth: MeetPRFontMetrics.size15 * 4, maxWidth: .infinity, alignment: .leading)
+    if !name.isEmpty {
+      Text(name)
+        .font(.MeetPR.body(size: MeetPRFontMetrics.size18, weight: .bold))
+        .foregroundStyle(completed ? Color.MeetPR.textSecondary : Color.MeetPR.textPrimary)
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
+private struct ExerciseCount: View {
+  let progress: TrainingSetProgress
+  let current: Bool
+  let expanded: Bool
+
+  var body: some View {
+    HStack(spacing: MeetPRSpacing.point6) {
+      if progress.total > 0 {
+        Text("\(progress.done)/\(progress.total)")
+          .font(.MeetPR.body(size: MeetPRFontMetrics.size12, weight: .medium))
+          .monospacedDigit()
+          .foregroundStyle(current ? Color.MeetPR.goldText : Color.MeetPR.textMuted)
+      }
+      Image(systemName: expanded ? "chevron.up" : "chevron.down")
+        .font(.MeetPR.system(size: MeetPRFontMetrics.size12))
+        .foregroundStyle(Color.MeetPR.textMuted)
+    }
+    .fixedSize()
+  }
+}
+
+private struct ExerciseCoachNote: View {
+  let note: String
+  @ScaledMetric(relativeTo: .subheadline) private var lineSpacing: CGFloat = 6
+
+  var body: some View {
+    let coach = StudentStrings.localized(.exerciseCoach)
+    let badge = Text(coach).font(.MeetPR.body(size: MeetPRFontMetrics.size11, weight: .semibold))
+    // Reserve the badge plus its padding and gap on just the first line.
+    let gap = Text("\u{2003}\u{2003}").font(.system(size: MeetPRFontMetrics.size10))
+    Text("\(badge.foregroundStyle(.clear))\(gap)\(note)")
+      .font(.MeetPR.body(size: MeetPRFontMetrics.size15))
+      .foregroundStyle(Color.MeetPR.exerciseNote)
+      .lineSpacing(lineSpacing)
+      .lineLimit(nil)
+      .fixedSize(horizontal: false, vertical: true)
+      .accessibilityLabel(StudentStrings.commaSeparated([coach, note]))
+      .accessibilityIdentifier("allDay.coachNote")
+      .overlay(alignment: .topLeading) {
+        badge
+          .foregroundStyle(Color.MeetPR.coachBadgeText)
+          .padding(.horizontal, MeetPRSpacing.point6)
+          .frame(minHeight: MeetPRSpacing.point18)
+          .background(Color.MeetPR.coachBadge, in: .rect(cornerRadius: 5))
+          .accessibilityHidden(true)
+      }
   }
 }
 

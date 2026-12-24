@@ -424,10 +424,9 @@ private struct QuickLogFooter: View {
           )
       }
 
-      HoldToCompleteButton(
+      FinishTrainingButton(
         action: onSubmit,
         title: StudentStrings.localized(.quickLog016),
-        accessibilityLabel: StudentStrings.localized(.quickLog016),
         isEnabled: plan.hasIncludedSets,
         isLoading: isSubmitting
       )

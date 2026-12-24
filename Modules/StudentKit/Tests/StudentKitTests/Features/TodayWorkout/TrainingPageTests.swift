@@ -1,0 +1,169 @@
+import CoreModels
+import Foundation
+import Testing
+
+@testable import StudentKit
+
+@MainActor
+@Suite struct TrainingPageTests {
+  let student = StudentDemoSeed.studentID
+  let plan = StudentAddedTestPlan.unsettledDemo()
+
+  private func makeModel(defaults: UserDefaults = .standard) -> TodayWorkoutViewModel {
+    TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(
+        store: TestStudentPlanStore(seed: [student: plan])),
+      logs: InMemoryStudentTrainingLogRepository(), effortDefaults: defaults)
+  }
+
+  @Test func entryExpandsOnceAndReturningFindsFirstUnfinishedExercise() async throws {
+    let model = makeModel()
+    let day = plan.days[3]
+    await model.load(dayID: day.id, studentID: student)
+    let first = try #require(model.allDaySheet.first?.id)
+    let next = try #require(model.allDaySheet.dropFirst().first?.id)
+    model.enterTrainingPage()
+    #expect(model.expandedAllDayExerciseID == first)
+    model.toggleAllDayExpansion(first)
+    await model.load(dayID: day.id, studentID: student)
+    model.enterTrainingPage()
+    #expect(model.expandedAllDayExerciseID == nil)
+    #expect(await model.toggleAllDayExercise(first))
+    model.toggleAllDayExpansion(next)
+    await model.load(dayID: plan.days[1].id, studentID: student)
+    model.enterTrainingPage()
+    #expect(model.expandedAllDayExerciseID == model.allDaySheet.first?.id)
+    await model.load(dayID: day.id, studentID: student)
+    model.enterTrainingPage()
+    #expect(model.expandedAllDayExerciseID == next)
+    #expect(await model.completeCurrentDay())
+    model.leaveTrainingPage()
+    model.enterTrainingPage()
+    #expect(model.expandedAllDayExerciseID == nil)
+  }
+
+  @Test func confirmationDefersWritesAndOnlyConfirmCanDisableReminder() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = makeModel(defaults: defaults)
+    await model.load(dayID: plan.days[3].id, studentID: student)
+    let initial = try #require(model.currentDrafts)
+    await model.requestFinish()
+    #expect(model.finishConfirmation?.done == 0)
+    #expect(model.finishConfirmation?.remaining == initial.count)
+    model.cancelFinish()
+    #expect(model.currentDrafts == initial)
+    #expect(model.currentDay?.completedAt == nil)
+    #expect(model.completionPhase == nil)
+    await model.cycleSetResult(id: initial[0].id)
+    await model.requestFinish()
+    #expect(model.finishConfirmation?.remaining == initial.count - 1)
+    #expect(model.currentDay?.completedAt == nil)
+    await model.confirmFinish(skipReminder: true)
+    #expect(model.completionPhase == .celebration)
+    #expect(model.currentDrafts?.filter { $0.filledBy == "hold" }.count == initial.count - 1)
+    #expect(!model.remindsBeforeFinishing)
+    let next = makeModel(defaults: defaults)
+    await next.load(dayID: plan.days[1].id, studentID: student)
+    await next.requestFinish()
+    #expect(next.finishConfirmation == nil)
+    #expect(next.completionPhase == .celebration)
+    defaults.set(true, forKey: FinishReminder.key(student))
+    #expect(next.remindsBeforeFinishing)
+  }
+
+  @Test func trainingPageDemoStartsWithFourteenBlankSets() {
+    let demo = TrainingFlowDemoScenario.trainingPage(StudentDemoSeed.makePlanView())
+    let day = demo.days[3]
+    #expect(demo.days.prefix(3).allSatisfy { $0.completedAt != nil })
+    #expect(day.completedAt == nil)
+    let exercises = day.exercises
+    #expect(exercises.map { $0.exercise.name } == ["竞技卧推", "暂停卧推", "杠铃划船", "绳索面拉"])
+    #expect(exercises.map { $0.prescribedSets.count } == [4, 3, 4, 3])
+    #expect(exercises[0].notes == "脚跟踩稳，杠铃在胸口停稳再推。")
+    #expect(exercises[0].prescribedSets.allSatisfy { $0.weightKg == nil && $0.rpe == 8 })
+    let progress = TrainingSetProgress(TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: []))
+    #expect(progress.done == 0 && progress.total == 14)
+  }
+
+  @Test func mixedExerciseAndSetChecksKeepProgressLiveWithoutAdvancingExpansion() async throws {
+    let model = makeModel()
+    await model.load(dayID: plan.days[3].id, studentID: student)
+    model.enterTrainingPage()
+    let groups = model.allDaySheet
+    let first = try #require(groups.first)
+    let second = try #require(groups.dropFirst().first)
+    let third = try #require(groups.last)
+    #expect(await model.toggleAllDayExercise(first.id))
+    for row in second.rows { await model.cycleSetResult(id: row.id) }
+    #expect(model.expandedAllDayExerciseID == second.id)
+    #expect(model.allDaySheet[1].node == .completed)
+    model.leaveTrainingPage()
+    model.enterTrainingPage()
+    #expect(model.expandedAllDayExerciseID == third.id)
+    let row = try #require(first.rows.first)
+    await model.cycleSetResult(id: row.id)
+    await model.cycleSetResult(id: row.id)
+    #expect(model.allDaySheet[0].node == .current)
+    #expect(TrainingSetProgress(model.allDaySheet[0].rows).remaining == 1)
+  }
+
+  @Test func reminderIsAccountScopedAndReenabledImmediately() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let other = UUID()
+    let store = TestStudentPlanStore(seed: [student: plan, other: plan])
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: store),
+      logs: InMemoryStudentTrainingLogRepository(), effortDefaults: defaults)
+    defaults.set(false, forKey: FinishReminder.key(student))
+    await model.load(dayID: plan.days[0].id, studentID: student)
+    #expect(!model.remindsBeforeFinishing)
+    await model.load(dayID: plan.days[0].id, studentID: other)
+    await model.requestFinish()
+    #expect(model.finishConfirmation != nil)
+    await model.load(dayID: plan.days[0].id, studentID: student)
+    #expect(model.finishConfirmation == nil)
+    defaults.set(true, forKey: FinishReminder.key(student))
+    await model.requestFinish()
+    #expect(model.finishConfirmation != nil)
+    model.cancelFinish()
+    await model.confirmFinish(skipReminder: true)
+    #expect(model.remindsBeforeFinishing)
+    #expect(model.currentDay?.completedAt == nil)
+  }
+
+  @Test func finishWithZeroPrescribedSetsDoesNotAsk() async throws {
+    let day = StudentPlanDay(id: UUID(), date: Date(), exercises: [])
+    let empty = StudentPlanView(cycleID: UUID(), weekIndex: 1, startDate: day.date, days: [day])
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: empty])),
+      logs: InMemoryStudentTrainingLogRepository())
+    await model.load(dayID: day.id, studentID: student)
+    await model.requestFinish()
+    #expect(model.finishConfirmation == nil)
+    #expect(model.completionPhase == .celebration)
+  }
+
+  @Test func automaticDayCompletionClearsEarlierReopenButAllowsANewOne() async throws {
+    let model = makeModel()
+    await model.load(dayID: plan.days[3].id, studentID: student)
+    let groups = model.allDaySheet
+    let first = try #require(groups.first)
+    let last = try #require(groups.last)
+    for group in groups.dropLast() {
+      #expect(await model.toggleAllDayExercise(group.id))
+    }
+    #expect(await model.toggleAllDayExercise(first.id))
+    #expect(model.allDaySheet.first?.node == .current)
+    for row in last.rows { await model.cycleSetResult(id: row.id) }
+    #expect(model.completionPhase == .celebration)
+    #expect(model.allDaySheet.allSatisfy { $0.node == .completed })
+    model.completionPhase = nil
+    #expect(await model.toggleAllDayExercise(first.id))
+    #expect(model.allDaySheet.first?.node == .current)
+    #expect(TrainingSetProgress(model.allDaySheet[0].rows).fraction == 1)
+  }
+}

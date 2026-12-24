@@ -12,8 +12,6 @@ struct MotionTests {
     #expect(MeetPRMotion.durationStamp == 0.52)
     #expect(MeetPRMotion.durationSpark == 0.80)
     #expect(MeetPRMotion.durationShimmer == 4.50)
-    #expect(MeetPRMotion.durationHoldComplete == 1.10)
-    #expect(MeetPRMotion.durationHoldCancel == 0.30)
     #expect(MeetPRMotion.sparkStagger == 0.018)
     #expect(MeetPRMotion.completionSlideInitialDelay == 0.34)
     #expect(MeetPRMotion.completionSlideStagger == 0.13)

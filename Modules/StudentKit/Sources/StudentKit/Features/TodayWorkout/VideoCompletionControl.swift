@@ -4,18 +4,22 @@ import SwiftUI
 struct VideoCompletionControl: View {
   var presentation: VideoCompletionPresentation?
   var coordinator: SetSyncCompletionCoordinator?
+  var progress = TrainingSetProgress([])
+  var finishing = false
   let onComplete: () -> Void
   var onRetry: () -> Void = {}
 
   var body: some View {
-    if let presentation, presentation.waiting {
+    if let presentation, presentation.waiting, !finishing {
       waitingCard(presentation)
     } else {
       VStack(spacing: MeetPRSpacing.space2) {
         if let presentation, presentation.showsSummary, coordinator?.phase ?? .idle == .idle {
           summary(presentation)
         }
-        SetSyncCompletionControl(coordinator: coordinator, onComplete: onComplete)
+        SetSyncCompletionControl(
+          coordinator: coordinator, progress: progress, finishing: finishing, onComplete: onComplete
+        )
         if presentation?.showsSummary == true, coordinator?.phase ?? .idle == .idle {
           Text(StudentStrings.localized(.videoCompletionHint))
             .font(.caption)

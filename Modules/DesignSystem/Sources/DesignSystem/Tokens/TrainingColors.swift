@@ -1,0 +1,14 @@
+import SwiftUI
+
+extension Color.MeetPR {
+  public static let finishBase = Color(light: rgb(251, 248, 241), dark: rgb(23, 18, 10))
+  public static let finishText = Color(light: rgb(138, 63, 5), dark: rgb(255, 217, 138))
+  public static let finishStart = Color(light: rgb(255, 230, 176), dark: rgb(63, 45, 15))
+  public static let finishEnd = Color(light: rgb(255, 210, 124), dark: rgb(106, 74, 20))
+  public static let exerciseTrack = Color(light: rgb(253, 239, 196), dark: rgb(51, 40, 19))
+  public static let exerciseStart = Color(light: rgb(255, 208, 102), dark: rgb(255, 217, 138))
+  public static let exerciseEnd = Color(light: rgb(247, 174, 43), dark: rgb(245, 166, 35))
+  public static let coachBadge = Color(light: rgb(92, 54, 16), dark: rgb(122, 78, 26))
+  public static let coachBadgeText = Color(light: .white, dark: rgb(255, 244, 224))
+  public static let exerciseNote = Color(light: rgb(31, 41, 55), dark: rgb(218, 218, 221))
+}
