@@ -43,6 +43,27 @@ func coachNoteShowsAllLines(expanded: Bool) throws {
 }
 
 @MainActor
+@Test(arguments: [true, false])
+func foldedCoachNoteOpensTheExerciseAndIsReadAloud(expanded: Bool) throws {
+  let day = StudentAddedTestPlan.unsettledDemo().days[0]
+  let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
+  let group = try #require(AllDayExercise.build(drafts: drafts, collapsed: []).first)
+  var taps = 0
+  let block = AllDayExerciseBlock(
+    group: group, note: "停稳再推", expanded: expanded, hidesName: true, viewModel: nil,
+    editable: true, onExpand: { taps += 1 }, onVideo: { _ in }, onNote: { _ in }, onRemove: {})
+  let header = try block.inspect().find(
+    viewWithAccessibilityIdentifier: "allDay.expand.\(group.id)"
+  ).button()
+  let inHeader = try? header.labelView().find(
+    viewWithAccessibilityIdentifier: "allDay.coachNote")
+  #expect((inHeader != nil) == !expanded)
+  #expect(try header.accessibilityValue().string().contains("停稳再推") == !expanded)
+  try header.tap()
+  #expect(taps == 1)
+}
+
+@MainActor
 @Test func exerciseMessageUsesAnIconAndCenteredDialogCopy() throws {
   let day = StudentAddedTestPlan.unsettledDemo().days[0]
   let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])

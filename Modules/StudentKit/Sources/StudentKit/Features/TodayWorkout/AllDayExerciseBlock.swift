@@ -200,7 +200,7 @@ private struct AllDayExerciseLabel: View {
   let current: Bool
   let progress: TrainingSetProgress
   let summary: AllDayExerciseSummary
-  /// Room for the check circle. The note runs underneath it at full width.
+  /// Room for the check circle. The note starts below it and uses the full width.
   let trailing: CGFloat
 
   var body: some View {
@@ -215,7 +215,11 @@ private struct AllDayExerciseLabel: View {
           ExerciseCount(progress: progress, current: current, expanded: expanded)
         }
       }
-      .frame(minHeight: 30)
+      // With a note, this row fills the check circle's height so the note never sits under it.
+      .frame(
+        minHeight: note.isEmpty
+          ? 30 : MeetPRSpacing.minimumHitTarget - MeetPRSpacing.space1 * 3
+      )
       .padding(.trailing, trailing)
       if !note.isEmpty {
         ExerciseCoachNote(note: note, highlighted: false)
