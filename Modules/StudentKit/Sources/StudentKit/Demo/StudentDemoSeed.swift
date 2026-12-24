@@ -341,6 +341,9 @@ public enum StudentDemoSeed {
   /// Three main-lift e1RM lines over ~4 weeks, plus one unacknowledged PR on
   /// the newest point so the launch re-surface path is exercised in DEMO_MODE.
   public static func makeE1RMHistory(studentID: UUID) -> [E1RMHistoryPoint] {
+    if TrainingFlowDemoScenario.usesWeightRange {
+      return TrainingFlowDemoScenario.rangeHistory(studentID: studentID)
+    }
     if let scenario = ProgressDemoScenario.launchValue {
       return scenario.points(studentID: studentID)
     }

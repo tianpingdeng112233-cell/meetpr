@@ -37057,6 +37057,75 @@
           }
         }
       }
+    },
+    "student.suggestedRPE": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggested, RPE {0}"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 RPE {0} 推荐"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 RPE {0} 推薦"
+          }
+        }
+      }
+    },
+    "student.suggestedKilograms": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggested weight {0} to {1} kilograms"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推荐重量 {0} 到 {1} 公斤"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推薦重量 {0} 到 {1} 公斤"
+          }
+        }
+      }
+    },
+    "student.suggestedPounds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggested weight {0} to {1} pounds"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推荐重量 {0} 到 {1} 磅"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推薦重量 {0} 到 {1} 磅"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

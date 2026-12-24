@@ -22,7 +22,13 @@ public final class TodayWorkoutViewModel {
   /// Spec 107 walkthrough round 4: keep historical weight prefill paused.
   public static let historyWeightPrefillEnabledByDefault = false
 
+  private struct RangeHistory: Equatable {
+    var byLift: [LiftFamily: [E1RMHistoryPoint]] = [:]
+    var coachRPE: [UUID: Decimal] = [:]
+  }
+
   private struct LoadedDaySnapshot {
+    let rangeHistory: RangeHistory
     var day: StudentPlanDay
     let ledger: StudentAddedLedgerRepair.SourceSnapshot?
     let drafts: [SetRowDraft]
@@ -82,6 +88,7 @@ public final class TodayWorkoutViewModel {
   public private(set) var exerciseReferences: [UUID: ExerciseReference] = [:]
   /// Best trusted e1RM under the stricter suggestion-only RPE policy.
   public private(set) var suggestionE1RMByExercise: [UUID: Double] = [:]
+  private var rangeHistory = RangeHistory()
   private(set) var suggestionE1RMByLift: [LiftFamily: Double] = [:]
   /// Latest logged weight per catalog exercise (variation/accessory fill).
   public private(set) var lastWeightByExercise: [UUID: Decimal] = [:]
@@ -419,7 +426,7 @@ public final class TodayWorkoutViewModel {
       guard
         let pendingPlan = try await plans.fetchPlan(containing: pendingDay, studentID: studentID)
       else { throw PlanDayCompletionError.unavailable }
-      let profile = await Self.fetchOnboardingProfile(from: onboarding, studentID: studentID)
+      let profile = await fetchOnboardingProfile(studentID: studentID)
       guard canApplyLoad(generation, recordingGeneration: recordingGeneration) else {
         return
       }
@@ -543,10 +550,7 @@ public final class TodayWorkoutViewModel {
   ) async {
     let isInitialLoad = state == .loading
     async let refreshedPlanTask = plans.refreshCurrentPlan(studentID: studentID)
-    async let profileTask = Self.fetchOnboardingProfile(
-      from: onboarding,
-      studentID: studentID
-    )
+    async let profileTask = fetchOnboardingProfile(studentID: studentID)
 
     // A live onboarding reader is required for registered-1RM percentage
     // resolution and stance-aware family matching, so establish it before
@@ -632,6 +636,7 @@ public final class TodayWorkoutViewModel {
     let snapshot = try await loadDaySnapshot(
       from: selection.plan, dayID: dayID, studentID: studentID,
       recheckHistory: onlyIfChanged || usesDefaultDay)
+    try Task.checkCancellation()
     guard isSafe(), canApplyLoad(generation, recordingGeneration: recordingGeneration) else {
       return false
     }
@@ -653,7 +658,7 @@ public final class TodayWorkoutViewModel {
     // Publish the rows first. The revision guard still prevents an edit during
     // reconciliation from being overwritten by a slow response.
     await reconcileHistory(
-      snapshot.ledger, plan: plan, studentID: studentID, generation: generation)
+      snapshot, plan: plan, studentID: studentID, generation: generation)
     if refreshed {
       return isSafe() && canApplyLoad(generation, recordingGeneration: recordingGeneration)
     }
@@ -682,6 +687,7 @@ public final class TodayWorkoutViewModel {
     if plan != nil {
       suggestionE1RMByExercise = [:]
       suggestionE1RMByLift = [:]
+      rangeHistory = RangeHistory()
     }
     state = .noPlan
   }
@@ -701,6 +707,10 @@ public final class TodayWorkoutViewModel {
     _ snapshot: LoadedDaySnapshot,
     planContext nextPlanContext: TodayWorkoutPlanContext?
   ) -> Bool {
+    // A calibration can change while the prescription and unsaved inputs stay identical.
+    if currentDay?.id == snapshot.day.id, rangeHistory != snapshot.rangeHistory {
+      rangeHistory = snapshot.rangeHistory
+    }
     switch state {
     case .recording:
       return true
@@ -723,10 +733,7 @@ public final class TodayWorkoutViewModel {
     preloadedPlan: StudentPlanView?,
     studentID: UUID
   ) async throws -> (StudentPlanView?, OnboardingProfile?) {
-    async let profileTask = Self.fetchOnboardingProfile(
-      from: onboarding,
-      studentID: studentID
-    )
+    async let profileTask = fetchOnboardingProfile(studentID: studentID)
     async let planTask = Self.fetchPlan(
       preloadedPlan: preloadedPlan,
       from: plans,
@@ -741,6 +748,7 @@ public final class TodayWorkoutViewModel {
     exerciseReferences = snapshot.references
     suggestionE1RMByExercise = snapshot.suggestionE1RMByExercise
     suggestionE1RMByLift = snapshot.suggestionE1RMByLift
+    rangeHistory = snapshot.rangeHistory
     lastWeightByExercise = snapshot.lastWeightByExercise
     state = .loaded(
       plan: snapshot.day, drafts: overlaySyncedDrafts(snapshot.drafts, dayID: snapshot.day.id))
@@ -794,6 +802,7 @@ public final class TodayWorkoutViewModel {
     exerciseReferences = snapshot.references
     suggestionE1RMByExercise = snapshot.suggestionE1RMByExercise
     suggestionE1RMByLift = snapshot.suggestionE1RMByLift
+    rangeHistory = snapshot.rangeHistory
     lastWeightByExercise = snapshot.lastWeightByExercise
     state = .loaded(
       plan: snapshot.day, drafts: overlaySyncedDrafts(mergedDrafts, dayID: snapshot.day.id))
@@ -832,22 +841,34 @@ public final class TodayWorkoutViewModel {
     return try await plans.fetchCurrentPlan(studentID: studentID)
   }
 
-  private static func fetchOnboardingProfile(
-    from onboarding: (any OnboardingProfileReading)?,
-    studentID: UUID
-  ) async -> OnboardingProfile? {
-    try? await onboarding?.fetchProfile(studentId: studentID)
+  /// Going offline must not drop the unit and registered 1RMs already on screen.
+  private func fetchOnboardingProfile(studentID: UUID) async -> OnboardingProfile? {
+    do {
+      return try await onboarding?.fetchProfile(studentId: studentID)
+    } catch {
+      return onboardingProfile?.userId == studentID ? onboardingProfile : nil
+    }
+  }
+
+  private static func readHistory<Value: Sendable>(
+    _ read: () async throws -> Value
+  ) async throws -> Value? {
+    do {
+      return try await read()
+    } catch {
+      if error.isTaskCancellation { throw error }
+      return nil
+    }
   }
 
   private static func fetchHistoryLogs(
     from logs: any StudentTrainingLogRepository,
     studentID: UUID,
     before date: Date
-  ) async -> [StudentSetLog] {
-    (try? await logs.fetchLogs(
-      studentID: studentID,
-      in: lastWeightHistoryRange(before: date)
-    )) ?? []
+  ) async throws -> [StudentSetLog] {
+    try await readHistory {
+      try await logs.fetchLogs(studentID: studentID, in: lastWeightHistoryRange(before: date))
+    } ?? []
   }
 
   private func rememberDefaultDay(
@@ -905,16 +926,13 @@ public final class TodayWorkoutViewModel {
       }
       await loadExerciseCatalog(fallbackDays: plan.days)
     }
-    guard let dayID, let day = loadDay(from: plan, dayID: dayID) else {
-      return nil
+    guard let dayID, let day = loadDay(from: plan, dayID: dayID) else { return nil }
+    async let referenceSnapshotTask = Self.readHistory {
+      try await self.exerciseReferenceSnapshot(for: day, studentID: studentID)
     }
-    async let referenceSnapshotTask = exerciseReferenceSnapshot(for: day, studentID: studentID)
     // Best-effort: the last-weight fill must never fail the day load.
     async let historyLogsTask = Self.fetchHistoryLogs(
-      from: logs,
-      studentID: studentID,
-      before: day.scheduledDate
-    )
+      from: logs, studentID: studentID, before: day.scheduledDate)
     async let suggestions = historyWeightSuggestions(studentID: studentID, dayID: day.id)
     async let historyRefresh = historyForReconciliation(dayID: day.id, studentID: studentID)
     let (referenceSnapshot, historyLogs, ledger) = try await (
@@ -925,26 +943,40 @@ public final class TodayWorkoutViewModel {
       logs: ledger?.records.planned ?? addedHistorySnapshot?.planned ?? historyLogs,
       day: day, studentID: studentID,
       now: now(), planExerciseToExercise: Self.planExerciseMap(plan: plan, day: day))
+    let drafts = restoredStudentDrafts(
+      day: day,
+      planned: Self.makeDrafts(
+        for: day, existingLogs: existingLogs, suggestions: matchingSuggestions,
+        historyWeightPrefillEnabled: historyWeightPrefillEnabled,
+        accessoryHistory: accessoryHistory,
+        onboardingProfile: onboardingProfile))
     return LoadedDaySnapshot(
-      day: day, ledger: ledger,
-      drafts: restoredStudentDrafts(
-        day: day,
-        planned: Self.makeDrafts(
-          for: day, existingLogs: existingLogs, suggestions: matchingSuggestions,
-          historyWeightPrefillEnabled: historyWeightPrefillEnabled,
-          accessoryHistory: accessoryHistory,
-          onboardingProfile: onboardingProfile)),
+      rangeHistory: try await loadRangeHistory(
+        day: day, rows: drafts, days: plan.days,
+        records: rangeRecords(existingLogs + historyLogs, ledger: ledger?.records),
+        studentID: studentID),
+      day: day, ledger: ledger, drafts: drafts,
       accessoryPreviousLogs: AccessoryHistory.previousSessions(
         logs: historyLogs, day: day,
         planExerciseToExercise: Self.planExerciseMap(plan: plan, day: day)),
-      references: referenceSnapshot.references,
-      suggestionE1RMByExercise: referenceSnapshot.suggestionE1RMByExercise,
-      suggestionE1RMByLift: await percentageLiftHistory(for: day, studentID: studentID),
+      references: referenceSnapshot?.references ?? [:],
+      suggestionE1RMByExercise: referenceSnapshot?.suggestionE1RMByExercise ?? [:],
+      suggestionE1RMByLift: try await percentageLiftHistory(for: day, studentID: studentID),
       lastWeightByExercise: Self.lastWeights(
         from: historyLogs,
         planExerciseToExercise: Self.planExerciseMap(plan: plan, day: day)
       )
     )
+  }
+
+  /// A quick day switch skips the ledger; the last one still holds the coach's calibrations.
+  private func rangeRecords(_ planned: [StudentSetLog], ledger: StudentWorkoutLogs?)
+    -> StudentWorkoutLogs
+  {
+    let isCurrent = planLogsSnapshot?.lastReconciliation?.generation == recordingGeneration
+    let full = ledger ?? (isCurrent ? addedHistorySnapshot : nil)
+    return StudentWorkoutLogs(
+      planned: planned + (full?.planned ?? []), added: addedLogs + (full?.added ?? []))
   }
 
   private func historyWeightSuggestions(studentID: UUID, dayID: UUID) async
@@ -954,7 +986,7 @@ public final class TodayWorkoutViewModel {
     return (try? await plans.weightSuggestions(studentID: studentID, dayID: dayID)) ?? []
   }
 
-  private func historyForReconciliation(dayID: UUID, studentID: UUID) async
+  private func historyForReconciliation(dayID: UUID, studentID: UUID) async throws
     -> StudentAddedLedgerRepair.SourceSnapshot?
   {
     guard let repository = logs as? any StudentAddedLogRepository else { return nil }
@@ -972,14 +1004,16 @@ public final class TodayWorkoutViewModel {
       let history = try await repository.fetchAllLogs(
         studentID: studentID, in: Date(timeIntervalSince1970: 0)...now())
       return .init(records: history, revision: revision)
-    } catch { return nil }
+    } catch {
+      if error.isTaskCancellation { throw error }
+      return nil
+    }
   }
 
   private func reconcileHistory(
-    _ source: StudentAddedLedgerRepair.SourceSnapshot?, plan: StudentPlanView,
-    studentID: UUID, generation: Int
+    _ snapshot: LoadedDaySnapshot, plan: StudentPlanView, studentID: UUID, generation: Int
   ) async {
-    guard let source else { return }
+    guard let source = snapshot.ledger else { return }
     planLogsSnapshot?.lastReconciliation = nil
     guard hasLoadedExerciseCatalog, source.records.isAuthoritative,
       source.records.isCompleteLedger
@@ -993,6 +1027,15 @@ public final class TodayWorkoutViewModel {
         currentStudentID == studentID, planLogsSnapshot?.cycleID == plan.cycleID
       else { return }
       planLogsSnapshot?.lastReconciliation = (recording, now())
+      // Repair can add or remove points after the rows were first published.
+      let repaired = try await loadRangeHistory(
+        day: snapshot.day, rows: snapshot.drafts, days: plan.days, records: source.records,
+        studentID: studentID)
+      guard canApplyLoad(generation, recordingGeneration: recording),
+        currentStudentID == studentID, currentDay?.id == snapshot.day.id,
+        rangeHistory != repaired
+      else { return }
+      rangeHistory = repaired
     } catch {
       // Keep display history. The next load retries with a fresh source and revision.
     }
@@ -2169,8 +2212,71 @@ public final class TodayWorkoutViewModel {
 
 @available(iOS 17.0, macOS 14.0, *)
 extension TodayWorkoutViewModel {
+  private func loadRangeHistory(
+    day: StudentPlanDay, rows: [SetRowDraft], days: [StudentPlanDay],
+    records: StudentWorkoutLogs, studentID: UUID
+  ) async throws -> RangeHistory {
+    var history = RangeHistory()
+    let families = Set(rows.filter { RPEWeightRange.isCandidate($0) }.compactMap(\.liftFamily))
+    guard !families.isEmpty else { return history }
+    let sources = RPEWeightRange.HistorySources(
+      day: day, days: days, records: records,
+      queue: setSyncQueue?.records.filter { $0.studentID == studentID } ?? [])
+    history.coachRPE = sources.todayCoachRPE
+    let catalog = Dictionary(
+      exerciseCatalog.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    for family in families {
+      let points = try await Self.readHistory {
+        try await e1rmRepo.fetchHistory(studentId: studentID, family: family)
+      }
+      guard let points else { continue }
+      history.byLift[family] = sources.points(points, family: family) { id, stored in
+        guard let exercise = catalog[id] else {
+          // Offline, a logged point may be an added variation the short catalog cannot name.
+          return stored?.origin == .logged && !hasLoadedExerciseCatalog ? nil : stored?.family
+        }
+        return resolveCompetitionFamily(exercise: exercise, onboarding: onboardingProfile)
+      }
+    }
+    return history
+  }
+
+  func allDayWeightRange(
+    for draft: SetRowDraft, ignoringResult: Bool = false
+  ) -> ClosedRange<Double>? {
+    guard ignoringResult || (draft.needsTrainingResult && !draft.failed),
+      let family = draft.liftFamily,
+      let day = currentDay, day.completedAt == nil, !pastDayIsReadOnly, canWrite(day),
+      let rows = currentDrafts
+    else { return nil }
+    let unit = onboardingProfile?.unitPreference ?? .kg
+    return RPEWeightRange.suggest(
+      for: draft, today: rows, history: rangeHistory.byLift[family] ?? [], unit: unit, now: now(),
+      registeredOneRMKg: onboardingProfile?.registeredOneRMKg(for: family),
+      coachRPE: rangeHistory.coachRPE, addedExercises: addedRangeSources(rows))
+  }
+
+  func allDayWeightHint(for draft: SetRowDraft) -> AllDayWeightHint? {
+    guard let range = allDayWeightRange(for: draft) else { return nil }
+    return AllDayWeightHint(
+      draft: draft, range: range, unit: onboardingProfile?.unitPreference ?? .kg)
+  }
+
+  private func addedRangeSources(_ rows: [SetRowDraft]) -> [UUID: RPEWeightRange.AddedExercise] {
+    var sources: [UUID: RPEWeightRange.AddedExercise] = [:]
+    let lastOrder = rows.map(\.planExerciseSortOrder).max() ?? 0
+    for row in rows where row.isStudentAdded && sources[row.exerciseID] == nil {
+      let exercise = exerciseCatalog.first { $0.id == row.exerciseID }
+      let family = exercise.flatMap {
+        resolveCompetitionFamily(exercise: $0, onboarding: onboardingProfile)
+      }
+      sources[row.exerciseID] = .init(family: family, order: lastOrder + 1 + sources.count)
+    }
+    return sources
+  }
+
   private func percentageLiftHistory(for day: StudentPlanDay, studentID: UUID)
-    async -> [LiftFamily: Double]
+    async throws -> [LiftFamily: Double]
   {
     let lifts = Set(
       day.exercises.flatMap(\.prescribedSets).compactMap { set in
@@ -2178,7 +2284,10 @@ extension TodayWorkoutViewModel {
       })
     var result: [LiftFamily: Double] = [:]
     for lift in lifts {
-      let points = (try? await e1rmRepo.fetchHistory(studentId: studentID, family: lift)) ?? []
+      let points =
+        try await Self.readHistory {
+          try await e1rmRepo.fetchHistory(studentId: studentID, family: lift)
+        } ?? []
       result[lift] = E1RMSeries.trustedSuggestionEligibleRaw(points: points, family: lift)
         .map(\.e1RMKg).max()
     }

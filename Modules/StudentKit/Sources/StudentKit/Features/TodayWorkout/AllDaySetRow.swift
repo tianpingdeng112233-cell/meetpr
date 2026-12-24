@@ -43,6 +43,8 @@ struct AllDaySetRow: View {
     .accessibilityIdentifier("todayWorkout.set.\(draft.id.uuidString).number")
 
     let unit = viewModel?.onboardingProfile?.unitPreference ?? .kg
+    let suggestion = editable ? viewModel?.allDayWeightHint(for: draft) : nil
+    let expanded = editing || suggestion != nil
     let hint = viewModel?.referenceHint(for: draft, unit: unit)
     HStack(spacing: MeetPRSpacing.zero) {
       if draft.isWarmup || removable {
@@ -50,6 +52,9 @@ struct AllDaySetRow: View {
           .frame(width: MeetPRSpacing.point48, height: MeetPRSpacing.point48)
       } else {
         Button {
+          if editing, viewModel?.allDayWeightRange(for: draft, ignoringResult: true) != nil {
+            keypad?.dismiss()
+          }
           Task { await viewModel?.cycleSetResult(id: draft.id) }
         } label: {
           ZStack {
@@ -75,9 +80,10 @@ struct AllDaySetRow: View {
         )
         .accessibilityIdentifier("allDay.result.\(draft.id)")
       }
-      if editing {
+      if expanded {
         VStack(alignment: .leading, spacing: MeetPRSpacing.point2) {
-          AllDayInlineEditor(draft: draft, viewModel: viewModel, keypad: keypad)
+          AllDayInlineEditor(
+            draft: draft, viewModel: viewModel, keypad: keypad, suggestion: suggestion)
           if let hint = hint ?? draft.topSetHint {
             AllDayTarget(value: hint)
           } else if let target = draft.rangeLabel(unit: unit) {
@@ -115,7 +121,7 @@ struct AllDaySetRow: View {
         camera
       }
     }
-    .padding(.vertical, editing ? MeetPRSpacing.space2 : 0)
+    .padding(.vertical, expanded ? MeetPRSpacing.space2 : 0)
     .background(
       editing
         ? Color.MeetPR.goldRGB.opacity(0.10)
@@ -299,102 +305,4 @@ private struct AllDaySetValues: View {
     if showsTargetAsEffort, let originalEffort { return originalEffort }
     return draft.emptyEffortMode(previous: previousEffort).label + " —"
   }
-}
-
-private struct AllDayInlineEditor: View {
-  let draft: TodayWorkoutSetRowDraft
-  let viewModel: TodayWorkoutViewModel?
-  let keypad: WorkoutKeypadSession?
-
-  var body: some View {
-    let effort: MeetPRNumberPad.Field =
-      keypad?.effortField(for: draft.id)
-      ?? (draft.allDayEffortMode(previous: viewModel?.previousAllDayEffort(for: draft)) == .rir
-        ? .rir : .rpe)
-    let cells: [WorkoutKeypadCell] = WorkoutKeypadCell.allDayCells(
-      draft: draft, unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
-      effortOverride: effort)
-    HStack(spacing: MeetPRSpacing.space2) {
-      ForEach(cells) { cell in
-        let selected: Bool = keypad?.current?.id == cell.id
-        let value: String? = selected ? keypad?.previewText : cell.value
-        let displayValue: String = value.flatMap { $0.isEmpty ? nil : $0 } ?? "—"
-        VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
-          HStack(spacing: MeetPRSpacing.space2) {
-            Button {
-              switchEffort(cell.field == .rir ? .rpe : .rir)
-            } label: {
-              HStack(spacing: 0) {
-                Text(cell.fieldTitle + (cell.field == .weight ? " " + (cell.unit ?? "kg") : ""))
-                if draft.isAccessory, cell.field == .rpe || cell.field == .rir {
-                  Image(systemName: "chevron.down")
-                }
-              }
-              .font(.MeetPR.body(size: MeetPRFontMetrics.size11))
-              .foregroundStyle(Color.MeetPR.textSecondary)
-            }
-            .buttonStyle(.plain)
-            .disabled(!draft.isAccessory || (cell.field != .rpe && cell.field != .rir))
-            .accessibilityIdentifier("allDay.label.\(draft.id).\(cell.field)")
-            if cell.field == .rpe || cell.field == .rir {
-              EffortExplainerButton(kind: cell.field == .rir ? .rir : .rpe, isInlineHeader: true)
-            }
-          }
-          Button {
-            if let viewModel {
-              keypad?.openAllDay(draft: draft, viewModel: viewModel, field: cell.field)
-            }
-          } label: {
-            HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.space1) {
-              Text(displayValue)
-                .font(.MeetPR.mono(size: MeetPRFontMetrics.size15, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .foregroundStyle(
-                  cell.field == .weight && draft.isHistoryWeightPrefill == true
-                    && !draft.hasSavedRecord
-                    ? Color.MeetPR.goldText : Color.MeetPR.textPrimary)
-              if cell.field == .weight, draft.isHistoryWeightPrefill == true, !draft.hasSavedRecord
-              {
-                Text(StudentStrings.localized(.accessoryLast))
-                  .font(.MeetPR.body(size: MeetPRFontMetrics.size10))
-                  .foregroundStyle(Color.MeetPR.goldText)
-                  .fixedSize()
-                  .accessibilityIdentifier("allDay.previousWeight.\(draft.id)")
-              }
-            }
-            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-            .padding(.horizontal, MeetPRSpacing.space2)
-            .background(Color.MeetPR.bgBase, in: .rect(cornerRadius: 8))
-            .overlay {
-              RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(
-                  keypad?.current?.id == cell.id ? Color.MeetPR.gold500 : Color.MeetPR.borderStrong)
-            }
-            .background {
-              if keypad?.current?.id == cell.id {
-                RoundedRectangle(cornerRadius: 10).fill(Color.MeetPR.goldRGB.opacity(0.16)).padding(
-                  -2)
-              }
-            }
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel(
-            cell.fieldTitle + (cell.field == .weight ? " " + (cell.unit ?? "kg") : "")
-          )
-          .accessibilityValue(
-            value ?? "—"
-          )
-          .accessibilityIdentifier("allDay.cell.\(draft.id).\(cell.field)")
-        }
-        .frame(maxWidth: cell.field == .weight ? .infinity : 62)
-      }
-    }
-  }
-  private func switchEffort(_ field: MeetPRNumberPad.Field) {
-    guard let viewModel else { return }
-    keypad?.openAllDay(draft: draft, viewModel: viewModel, field: field)
-    viewModel.rememberAllDayEffort(field == .rir ? .rir : .rpe, for: draft)
-  }
-
 }
