@@ -6,11 +6,12 @@ enum TrainingFlowDemoScenario {
   static var enabled: Bool {
     ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--spec090-") }
   }
+  static var usesTrainingPage: Bool { has("training-page") }
   static var usesWeightRange: Bool { has("rpe-weight-range") }
   static var usesPounds: Bool { has("lb") }
 
   static func configure(_ plan: StudentPlanView) -> StudentPlanView {
-    if has("training-page") { return trainingPage(plan) }
+    if usesTrainingPage { return trainingPage(plan) }
     guard enabled, plan.days.count > 3,
       let main = plan.days[2].exercises.first,
       let accessory = plan.days[3].exercises.first(where: { $0.exercise.isAccessory })
@@ -222,7 +223,7 @@ enum TrainingFlowDemoScenario {
           let count =
             has("all") ? 8 : has("upgrade") ? 5 : has("main-two") ? 2 : has("main-one") ? 1 : 0
           guard
-            dayIndex < 2 || has("training-page") || position < count
+            dayIndex < 2 || usesTrainingPage || position < count
               || (has("skipped") && exerciseIndex == 2)
           else { return nil }
           return StudentSetLog(

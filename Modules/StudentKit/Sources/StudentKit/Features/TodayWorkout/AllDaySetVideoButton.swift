@@ -63,18 +63,19 @@ struct AllDaySetVideoButton: View {
 
   var body: some View {
     if editable || status != nil {
+      let readOnlyTransfer = !editable && video == nil && status != .failed
       Button(action: openVideo) {
-        Image(
-          systemName: status == .failed
-            ? "exclamationmark.triangle.fill" : (status == nil ? "video" : "video.fill")
-        )
-        .foregroundStyle(color)
-        .font(.MeetPR.system(size: MeetPRFontMetrics.size16))
-        .frame(width: MeetPRSpacing.point48, height: MeetPRSpacing.point48)
-        .contentShape(.rect)
+        let style = appearance
+        Image(systemName: style.symbol)
+          .foregroundStyle(style.icon)
+          .font(.MeetPR.system(size: MeetPRFontMetrics.size22, weight: .semibold))
+          .frame(width: MeetPRSpacing.point40, height: MeetPRSpacing.point40)
+          .background(style.disc, in: .circle)
+          .frame(width: MeetPRSpacing.point56, height: MeetPRSpacing.point52)
+          .contentShape(.rect)
       }
-      .buttonStyle(.plain)
-      .disabled(!editable && video == nil && status != .failed)
+      .buttonStyle(PressScaleButtonStyle(dimsWhenDisabled: !readOnlyTransfer))
+      .disabled(readOnlyTransfer)
       .accessibilityLabel(accessibilityLabel)
       .accessibilityValue(Text(verbatim: accessibilityProgress))
       .task(id: rowState?.attachment.remoteAttachmentID) {
@@ -86,12 +87,23 @@ struct AllDaySetVideoButton: View {
     }
   }
 
-  private var color: Color {
+  private struct Appearance {
+    let symbol: String
+    let icon: Color
+    let disc: Color
+  }
+
+  private var appearance: Appearance {
     switch status {
-    case .uploaded: Color.MeetPR.success
-    case .pending, .uploading: Color.MeetPR.textMuted
-    case .failed: Color.MeetPR.failure
-    case nil: Color.MeetPR.textSecondary
+    case nil:
+      Appearance(symbol: "video", icon: .MeetPR.setCameraIcon, disc: .MeetPR.setCameraBase)
+    case .pending, .uploading:
+      Appearance(symbol: "video.fill", icon: .MeetPR.textMuted, disc: .MeetPR.setCameraBase)
+    case .uploaded:
+      Appearance(symbol: "video.fill", icon: .MeetPR.success, disc: .MeetPR.successTint)
+    case .failed:
+      Appearance(
+        symbol: "exclamationmark.triangle.fill", icon: .MeetPR.failure, disc: .MeetPR.dangerSoft)
     }
   }
 

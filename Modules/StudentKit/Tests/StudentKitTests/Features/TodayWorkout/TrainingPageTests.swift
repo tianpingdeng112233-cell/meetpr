@@ -1,6 +1,8 @@
 import CoreModels
 import Foundation
+import SwiftUI
 import Testing
+import ViewInspector
 
 @testable import StudentKit
 
@@ -42,6 +44,28 @@ import Testing
     #expect(model.expandedAllDayExerciseID == nil)
   }
 
+  @Test func confirmationKeepsItsContentWhileTheRewardIsBeingPrepared() async throws {
+    let model = makeModel()
+    await model.load(dayID: plan.days[3].id, studentID: student)
+    await model.requestFinish()
+    let presentation = FinishConfirmationPresentation()
+    presentation.update(for: model, reduceMotion: true)
+    let host = Text("Tab").modifier(FinishConfirmationHost(presentation: presentation))
+    let background = try host.inspect().find(text: "Tab")
+    #expect(!background.allowsHitTesting())
+    #expect(try background.accessibilityHidden())
+    let dialog = try host.inspect().find(FinishConfirmation.self).actualView()
+    let title = StudentStrings.localized(.finishNone)
+    _ = try dialog.inspect().find(text: title)
+    await model.confirmFinish(skipReminder: false)
+    #expect(model.finishConfirmation == nil)
+    #expect(model.completionPhase == .celebration)
+    #expect(presentation.model === model)
+    _ = try dialog.inspect().find(text: title)
+    presentation.update(for: model, reduceMotion: true)
+    #expect(presentation.model == nil && presentation.progress == nil)
+  }
+
   @Test func confirmationDefersWritesAndOnlyConfirmCanDisableReminder() async throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -71,6 +95,21 @@ import Testing
     #expect(next.completionPhase == .celebration)
     defaults.set(true, forKey: FinishReminder.key(student))
     #expect(next.remindsBeforeFinishing)
+  }
+
+  @Test func trainingPageShowsBenchSuggestionsFromThePreviousWorkout() async throws {
+    let demo = TrainingFlowDemoScenario.trainingPage(StudentDemoSeed.makePlanView())
+    let history = StudentDemoSeed.makeE1RMHistory(studentID: student, trainingPage: true)
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: demo])),
+      logs: InMemoryStudentTrainingLogRepository(),
+      e1rm: InMemoryE1RMRepository(seedPoints: history))
+    await model.load(dayID: demo.days[3].id, studentID: student)
+    let rows = try #require(model.currentDrafts)
+    #expect(rows.compactMap { model.allDayWeightHint(for: $0) }.count == 4)
+    #expect(rows.prefix(4).allSatisfy { $0.actualWeight == nil })
+    let previous = try #require(demo.days[1].exercises.first?.prescribedSets.first)
+    #expect(history.contains { $0.family == .bench && $0.setLogId == previous.id })
   }
 
   @Test func trainingPageDemoStartsWithFourteenBlankSets() {

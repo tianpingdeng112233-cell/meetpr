@@ -7,8 +7,51 @@ import ViewInspector
 
 @testable import StudentKit
 
+#if os(macOS)
+  import AppKit
+#endif
+
 @MainActor
 struct AllDayVideoReplayTests {
+  @Test func emptyCameraKeepsItsFullHitTargetInTheSetRow() throws {
+    let day = StudentAddedTestPlan.unsettledDemo().days[0]
+    let draft = try #require(TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: []).first)
+    let row = AllDaySetRow(draft: draft, viewModel: nil, editable: true, onVideo: {})
+    let camera = try row.inspect().find(AllDaySetVideoButton.self).actualView()
+    let button = try camera.inspect().find(ViewType.Button.self)
+    #expect(try button.buttonStyle() is PressScaleButtonStyle)
+    let icon = try button.labelView().find(ViewType.Image.self)
+    #expect(try icon.actualImage().name() == "video")
+    _ = try icon.contentShape(Rectangle.self)
+    let target = try #require(ImageRenderer(content: camera).cgImage)
+    #expect(target.width == 56 && target.height == 52)
+    let image = try #require(ImageRenderer(content: row.frame(width: 341)).cgImage)
+    #expect(image.height >= 54)
+  }
+
+  #if os(macOS)
+    @Test func readOnlyTransferRemainsVisibleButCannotBeTapped() throws {
+      let day = StudentAddedTestPlan.unsettledDemo().days[0]
+      var draft = try #require(TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: []).first)
+      let setID = UUID()
+      draft.loggedSetID = setID
+      let uploads = VideoAttachmentViewModel(manager: VideoUploadHarness().manager)
+      let record = VideoAttachment(
+        id: UUID(), setLogID: setID, studentID: StudentDemoSeed.studentID, status: .uploading,
+        contentType: "video/mp4", durationSeconds: 2, sizeBytes: 100, recordedAt: .now)
+      uploads.apply(.updated(record, progress: 0.5))
+      let camera = AllDaySetVideoButton(
+        draft: draft, trainingDate: day.scheduledDate, editable: false, uploads: uploads,
+        replay: nil, onEditVideo: {})
+      #expect(try camera.inspect().find(ViewType.Button.self).isDisabled())
+      let bitmap = try NSBitmapImageRep(cgImage: #require(ImageRenderer(content: camera).cgImage))
+      let inside = try #require(bitmap.colorAt(x: 28, y: 8))
+      let outside = try #require(bitmap.colorAt(x: 28, y: 4))
+      #expect(inside.alphaComponent == 1)
+      #expect(outside.alphaComponent == 0)
+    }
+  #endif
+
   @Test func completedSetRowRetainsItsVideoControl() throws {
     let day = StudentAddedTestPlan.unsettledDemo().days[0]
     let draft = try #require(TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: []).first)

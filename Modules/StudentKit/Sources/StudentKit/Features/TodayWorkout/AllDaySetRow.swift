@@ -116,12 +116,13 @@ struct AllDaySetRow: View {
         }
       }
       if draft.isWarmup {
-        Color.clear.frame(width: MeetPRSpacing.point48, height: MeetPRSpacing.point48)
+        Color.clear.frame(width: MeetPRSpacing.point56, height: MeetPRSpacing.point52)
       } else {
         camera
       }
     }
     .padding(.vertical, expanded ? MeetPRSpacing.space2 : 0)
+    .frame(minHeight: MeetPRSpacing.point54)
     .background(
       editing
         ? Color.MeetPR.goldRGB.opacity(0.10)
@@ -226,6 +227,7 @@ private struct AllDaySetValues: View {
             }
           }
         }
+        .padding(.trailing, MeetPRSpacing.space1)
         .frame(width: MeetPRSpacing.point52, height: MeetPRSpacing.point48, alignment: .leading)
         .contentShape(.rect)
       }

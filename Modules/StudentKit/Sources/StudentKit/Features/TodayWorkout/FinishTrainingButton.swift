@@ -49,7 +49,7 @@ struct FinishTrainingButton: View {
       }
       .contentShape(.capsule)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(PressScaleButtonStyle(dimsWhenDisabled: !finishing))
     .disabled(!isEnabled || isLoading || finishing)
     .accessibilityLabel(title)
     .accessibilityValue(progress.total > 0 ? progress.spoken : "")
@@ -58,6 +58,7 @@ struct FinishTrainingButton: View {
 
 struct FinishTrainingBackground: View {
   var fraction: CGFloat
+  @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
@@ -74,6 +75,17 @@ struct FinishTrainingBackground: View {
       }
       .clipShape(.capsule)
       .overlay { Capsule().strokeBorder(Color.MeetPR.gold500, lineWidth: 1.5) }
+      .background {
+        if scheme == .dark {
+          Capsule().inset(by: 4).fill(Color.MeetPR.finishBase)
+            .shadow(color: Color.MeetPR.gold500.opacity(0.30), radius: 14, y: 4)
+        } else {
+          Capsule().fill(Color.MeetPR.finishBase)
+            .shadow(color: Color.MeetPR.ctaFill.opacity(0.10), radius: 2, y: 1)
+          Capsule().inset(by: 6).fill(Color.MeetPR.finishBase)
+            .shadow(color: Color.MeetPR.ctaFill.opacity(0.20), radius: 14, y: 6)
+        }
+      }
       .accessibilityHidden(true)
   }
 }

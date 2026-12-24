@@ -1,3 +1,4 @@
+import DesignSystem
 import Foundation
 import SwiftUI
 import Testing
@@ -15,6 +16,26 @@ import ViewInspector
   #expect(TrainingSetProgress.fade(fraction: 0.5, width: 350) == 157...193)
   #expect(TrainingSetProgress.fade(fraction: 13 / 14, width: 350) == 307...343)
   #expect(TrainingSetProgress.fade(fraction: 1, width: 350) == 350...350)
+}
+
+@MainActor
+@Test func finishButtonGivesPressFeedbackAndCastsAShadow() throws {
+  let button = FinishTrainingButton(action: {})
+  #expect(try button.inspect().button().buttonStyle() is PressScaleButtonStyle)
+  #if os(macOS)
+    let filling = FinishTrainingButton(action: {}, finishing: true)
+    let fill = ImageRenderer(content: filling.frame(width: 320))
+    let image = try NSBitmapImageRep(cgImage: #require(fill.cgImage))
+    let center = try #require(image.colorAt(x: 28, y: 26))
+    #expect(center.alphaComponent == 1)
+    for scheme in [ColorScheme.light, .dark] {
+      let renderer = ImageRenderer(
+        content: button.frame(width: 320).padding(20).environment(\.colorScheme, scheme))
+      let bitmap = try NSBitmapImageRep(cgImage: #require(renderer.cgImage))
+      let sample = try #require(bitmap.colorAt(x: 180, y: bitmap.pixelsHigh - 17))
+      #expect(sample.alphaComponent > 0)
+    }
+  #endif
 }
 
 @MainActor

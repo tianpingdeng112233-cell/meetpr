@@ -341,6 +341,27 @@ public enum StudentDemoSeed {
   /// Three main-lift e1RM lines over ~4 weeks, plus one unacknowledged PR on
   /// the newest point so the launch re-surface path is exercised in DEMO_MODE.
   public static func makeE1RMHistory(studentID: UUID) -> [E1RMHistoryPoint] {
+    makeE1RMHistory(studentID: studentID, trainingPage: TrainingFlowDemoScenario.usesTrainingPage)
+  }
+
+  static func makeE1RMHistory(studentID: UUID, trainingPage: Bool) -> [E1RMHistoryPoint] {
+    if trainingPage {
+      // Match the completed bench set that the first-launch log replay uses.
+      guard let slot = exercises(forDayOffset: 1).first,
+        let set = slot.prescribedSets.first, let weight = set.weightKg,
+        let reps = set.reps, let rpe = set.rpe
+      else { return [] }
+      let kilograms = NSDecimalNumber(decimal: weight).doubleValue
+      let effort = NSDecimalNumber(decimal: rpe).doubleValue
+      guard let estimate = E1RMCalculator.calculate(weightKg: kilograms, reps: reps, rpe: effort)
+      else { return [] }
+      return [
+        E1RMHistoryPoint(
+          id: uuid(5_100), studentId: studentID, exerciseId: slot.exercise.id,
+          family: .bench, setLogId: set.id, computedAt: Date().addingTimeInterval(-2 * 86_400),
+          e1RMKg: estimate, sourceWeightKg: kilograms, sourceReps: reps, sourceRPE: effort)
+      ]
+    }
     if TrainingFlowDemoScenario.usesWeightRange {
       return TrainingFlowDemoScenario.rangeHistory(studentID: studentID)
     }

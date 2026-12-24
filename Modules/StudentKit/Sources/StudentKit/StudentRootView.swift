@@ -20,6 +20,7 @@ public struct StudentRootView: View {
   @State private var profileNavigation = ProfileNavigation()
   @State private var meetResults: MeetResultStore
   @State private var weightEntry: BodyWeightEntryModel
+  @State private var finishConfirmation = FinishConfirmationPresentation()
   @State private var weekDates: WeekDateSession
   @State private var workoutKeypad = WorkoutKeypadSession()
   @State private var profileNavigationActive = false
@@ -242,6 +243,7 @@ public struct StudentRootView: View {
           WeekDateIntro(onDismiss: weekDates.acknowledgeIntro)
         }
       }
+      .modifier(FinishConfirmationHost(presentation: finishConfirmation))
       .task(id: profileCoach?.coachID) {
         weekDates.connect(notifications)
         await weekDates.flush()
@@ -314,6 +316,7 @@ extension StudentRootView {
           onOpenCoach: { if notifications != nil { selectedTab = .coach } }
         )
         .environment(weekDates)
+        .environment(finishConfirmation)
         .environment(workoutKeypad)
         .environment(meetResults)
         .environment(weightEntry)

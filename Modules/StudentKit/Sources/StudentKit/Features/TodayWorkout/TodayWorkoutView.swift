@@ -40,7 +40,10 @@ public struct TodayWorkoutView: View {
 
   @State private var restRingHeaderBottom: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var confirmationOnScreen = false
+  @Environment(FinishConfirmationPresentation.self) private var rootConfirmation:
+    FinishConfirmationPresentation?
+  // Standalone training (e.g. evaluation) has no student tab shell.
+  @State private var localConfirmation = FinishConfirmationPresentation()
   @State private var rewardReady = false
   @State private var completionDockTop: CGFloat?
   @State private var viewModel: TodayWorkoutViewModel
@@ -295,6 +298,7 @@ public struct TodayWorkoutView: View {
           }
         }
       }
+      .modifier(FinishConfirmationHost(presentation: localConfirmation))
   }
 
   // One initializer keeps all existing screen bindings and callbacks together.
@@ -453,15 +457,8 @@ public struct TodayWorkoutView: View {
     }
   }
 
-  private var confirmsFinish: Binding<Bool> {
-    Binding(
-      get: { viewModel.finishConfirmation != nil },
-      set: { if !$0 { viewModel.cancelFinish() } })
-  }
-
-  private func finishDialogDismissed() {
-    confirmationOnScreen = false
-    workoutModalDidDismiss()
+  private var confirmationOnScreen: Bool {
+    (rootConfirmation ?? localConfirmation).model === viewModel
   }
 
   // Keep the write and the sync/rollback paths independent of presentation timing.
@@ -484,17 +481,9 @@ public struct TodayWorkoutView: View {
         do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
         rewardReady = true
       }
-      #if os(iOS)
-        .fullScreenCover(isPresented: confirmsFinish, onDismiss: finishDialogDismissed) {
-          FinishConfirmation(model: viewModel)
-          .presentationBackground(.clear)
-          .onAppear { confirmationOnScreen = true }
-        }
-      #else
-        .sheet(isPresented: confirmsFinish, onDismiss: finishDialogDismissed) {
-          FinishConfirmation(model: viewModel).onAppear { confirmationOnScreen = true }
-        }
-      #endif
+      .onChange(of: viewModel.finishConfirmation, initial: true) { _, _ in
+        (rootConfirmation ?? localConfirmation).update(for: viewModel, reduceMotion: reduceMotion)
+      }
       #if os(iOS)
         .fullScreenCover(item: $editing, onDismiss: workoutModalDidDismiss) { target in
           setEntry(for: target)
@@ -1240,6 +1229,7 @@ public struct TodayWorkoutView: View {
 
   private var canRestoreSetShare: Bool {
     isVisible && !blockedSetShares.isEmpty && !workoutModalIsPresented && !hasRequestedWorkoutModal
+      && !confirmationOnScreen
       && !ancestorPresentationBlocked && !childPresentationBlocked
   }
 
@@ -1365,7 +1355,11 @@ public struct TodayWorkoutView: View {
     {
       return true
     }
-    if viewModel.finishConfirmation != nil || confirmationOnScreen { return true }
+    if viewModel.finishConfirmation != nil || confirmationOnScreen
+      || viewModel.completionPhase == .celebration
+    {
+      return true
+    }
     if hasRequestedWorkoutModal || workoutModalIsPresented || childPresentationBlocked
       || showingHistory || weightEntry?.isPresented == true
     {

@@ -1,6 +1,8 @@
 import SwiftUI
 
 extension Color.MeetPR {
+  public static let setCameraBase = Color(light: rgb(238, 240, 243), dark: rgb(38, 38, 42))
+  public static let setCameraIcon = Color(light: rgb(55, 65, 81), dark: rgb(214, 214, 218))
   public static let finishBase = Color(light: rgb(251, 248, 241), dark: rgb(23, 18, 10))
   public static let finishText = Color(light: rgb(138, 63, 5), dark: rgb(255, 217, 138))
   public static let finishStart = Color(light: rgb(255, 230, 176), dark: rgb(63, 45, 15))
