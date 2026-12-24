@@ -32,7 +32,8 @@ func coachNoteShowsAllLines(expanded: Bool) throws {
     group: group, note: note, expanded: expanded, hidesName: false, viewModel: nil,
     editable: false, onExpand: {}, onVideo: { _ in }, onNote: { _ in }, onRemove: {})
   let inspected = try block.inspect()
-  _ = try inspected.find(text: StudentStrings.localized(.exerciseCoach))
+  let label = try? inspected.find(text: StudentStrings.localized(.exerciseCoach))
+  #expect((label != nil) == expanded)
   let text = try inspected.find(viewWithAccessibilityIdentifier: "allDay.coachNote").text()
   #expect(try text.lineLimit() == nil)
   #expect(try text.string().contains("第三行完整说明"))

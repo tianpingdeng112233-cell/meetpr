@@ -19,15 +19,16 @@ struct AllDayExerciseBlock: View {
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
       AllDayExerciseHeader(
-        group: group, expanded: expanded, hidesName: hidesName,
+        group: group, note: note, expanded: expanded, hidesName: hidesName,
         unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
         previousEffort: group.rows.first.flatMap { viewModel?.previousAllDayEffort(for: $0) },
         editable: editable, writing: viewModel?.allDayWriting == true,
         onExpand: onExpand,
         onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } })
-      // Athletes missed notes hidden inside a collapsed exercise.
-      if !note.isEmpty { ExerciseCoachNote(note: note, completed: group.node == .completed) }
       if expanded {
+        if !note.isEmpty {
+          ExerciseCoachNote(note: note, look: group.node == .completed ? .done : .open)
+        }
         if editable, let first = group.rows.first, !first.isStudentAdded {
           let atLimit = group.rows.filter(\.isWarmup).count >= 5
           HStack {
@@ -121,6 +122,7 @@ struct AllDayExerciseBlock: View {
 
 private struct AllDayExerciseHeader: View {
   let group: AllDayExercise
+  let note: String
   let expanded: Bool
   let hidesName: Bool
   let unit: UnitPreference
@@ -132,24 +134,23 @@ private struct AllDayExerciseHeader: View {
 
   var body: some View {
     let progress = TrainingSetProgress(group.rows)
-    let state = StudentStrings.localized(expanded ? .allDayExpanded : .allDayCollapsed)
-    HStack(alignment: .top, spacing: MeetPRSpacing.space2) {
-      Button(action: onExpand) {
-        AllDayExerciseLabel(
-          name: hidesName ? "" : name, completed: group.node == .completed,
-          expanded: expanded, current: group.node == .current, progress: progress,
-          summary: AllDayExerciseSummary.build(
-            rows: group.rows, unit: unit, previousEffort: previousEffort)
-        )
-        .frame(minHeight: 48)
-        .contentShape(.rect)
-      }
-      .accessibilityLabel(name)
-      .accessibilityValue(
-        progress.total > 0
-          ? StudentStrings.commaSeparated([progress.spoken, state]) : state
+    // Athletes missed notes hidden inside a collapsed exercise.
+    let foldedNote = expanded ? "" : note
+    Button(action: onExpand) {
+      AllDayExerciseLabel(
+        name: hidesName ? "" : name, note: foldedNote, completed: group.node == .completed,
+        expanded: expanded, current: group.node == .current, progress: progress,
+        summary: AllDayExerciseSummary.build(
+          rows: group.rows, unit: unit, previousEffort: previousEffort),
+        trailing: editable ? MeetPRSpacing.minimumHitTarget + MeetPRSpacing.space2 : 0
       )
-      .accessibilityIdentifier("allDay.expand.\(group.id)")
+      .frame(minHeight: 48)
+      .contentShape(.rect)
+    }
+    .accessibilityLabel(name)
+    .accessibilityValue(spokenState(progress, note: foldedNote))
+    .accessibilityIdentifier("allDay.expand.\(group.id)")
+    .overlay(alignment: .topTrailing) {
       if editable {
         Button(action: onComplete) {
           Circle()
@@ -176,6 +177,13 @@ private struct AllDayExerciseHeader: View {
     }
   }
 
+  private func spokenState(_ progress: TrainingSetProgress, note: String) -> String {
+    var parts = progress.total > 0 ? [progress.spoken] : []
+    parts.append(StudentStrings.localized(expanded ? .allDayExpanded : .allDayCollapsed))
+    if !note.isEmpty { parts += [StudentStrings.localized(.exerciseCoach), note] }
+    return StudentStrings.commaSeparated(parts)
+  }
+
   private var name: String {
     let name = group.rows.first?.displayExerciseName ?? ""
     return name
@@ -186,11 +194,14 @@ private struct AllDayExerciseHeader: View {
 
 private struct AllDayExerciseLabel: View {
   let name: String
+  let note: String
   let completed: Bool
   let expanded: Bool
   let current: Bool
   let progress: TrainingSetProgress
   let summary: AllDayExerciseSummary
+  /// Room for the check circle. The note runs underneath it at full width.
+  let trailing: CGFloat
 
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
@@ -205,7 +216,12 @@ private struct AllDayExerciseLabel: View {
         }
       }
       .frame(minHeight: 30)
-      if !expanded { AllDaySummaryValues(summary: summary) }
+      .padding(.trailing, trailing)
+      if !note.isEmpty {
+        ExerciseCoachNote(note: note, look: completed ? .done : .folded)
+          .padding(.vertical, MeetPRSpacing.space1)
+      }
+      if !expanded { AllDaySummaryValues(summary: summary).padding(.trailing, trailing) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.vertical, MeetPRSpacing.space1)
@@ -245,38 +261,6 @@ private struct ExerciseCount: View {
         .foregroundStyle(Color.MeetPR.textMuted)
     }
     .fixedSize()
-  }
-}
-
-/// A warm block while the exercise is still ahead. It fades once the work is done.
-private struct ExerciseCoachNote: View {
-  let note: String
-  let completed: Bool
-  @ScaledMetric(relativeTo: .subheadline) private var lineSpacing: CGFloat = 5
-
-  var body: some View {
-    let coach = StudentStrings.localized(.exerciseCoach)
-    VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
-      Label(coach, systemImage: "megaphone.fill")
-        .font(.MeetPR.body(size: MeetPRFontMetrics.size12, weight: .semibold))
-        .foregroundStyle(completed ? Color.MeetPR.textMuted : Color.MeetPR.goldText)
-      Text(note)
-        .font(
-          .MeetPR.body(
-            size: completed ? MeetPRFontMetrics.size14 : MeetPRFontMetrics.size15,
-            weight: completed ? .regular : .semibold)
-        )
-        .foregroundStyle(completed ? Color.MeetPR.textMuted : Color.MeetPR.coachReminderText)
-        .lineSpacing(lineSpacing)
-        .lineLimit(nil)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("allDay.coachNote")
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.horizontal, completed ? 0 : MeetPRSpacing.space3)
-    .padding(.vertical, completed ? 0 : MeetPRSpacing.point10)
-    .background(completed ? .clear : Color.MeetPR.coachReminder, in: .rect(cornerRadius: 12))
-    .accessibilityElement(children: .combine)
   }
 }
 

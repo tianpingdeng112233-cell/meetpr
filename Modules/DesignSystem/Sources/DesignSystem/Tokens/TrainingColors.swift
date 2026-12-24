@@ -10,6 +10,5 @@ extension Color.MeetPR {
   public static let exerciseTrack = Color(light: rgb(253, 239, 196), dark: rgb(51, 40, 19))
   public static let exerciseStart = Color(light: rgb(255, 208, 102), dark: rgb(255, 217, 138))
   public static let exerciseEnd = Color(light: rgb(247, 174, 43), dark: rgb(245, 166, 35))
-  public static let coachReminder = Color(light: rgb(255, 239, 194), dark: rgb(58, 42, 14))
-  public static let coachReminderText = Color(light: rgb(74, 42, 8), dark: rgb(255, 233, 190))
+  public static let coachReminder = Color(light: rgb(230, 233, 239), dark: rgb(33, 33, 38))
 }
