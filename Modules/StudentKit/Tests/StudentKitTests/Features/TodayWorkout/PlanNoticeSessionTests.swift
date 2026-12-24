@@ -302,7 +302,7 @@ extension PlanNoticeSessionTests {
     #expect(await cold.presentIfNeeded(eligible: true) == false)
     cold.connect(studentID: student, request: binding())
     cold.receive([plan], hasHistory: false)
-    cold.acceptAll(studentID: student, binding: request.id, at: .distantPast)
+    cold.acceptAll(studentID: student, binding: request.id)
     #expect(await cold.presentIfNeeded(eligible: true))
     #expect(cold.presented?.planID == plan.id)
   }

@@ -7,7 +7,8 @@ import RepositoryContracts
 final class PlanNoticeStore {
   struct State: Codable, Equatable {
     var record: PlanNotice.Record?
-    var trainedAt: Date?
+    var known: PlanNotice.Record = [:]
+    var trainedBeforeSetup = false
   }
 
   private let defaults: UserDefaults?
@@ -51,9 +52,7 @@ final class PlanNoticeSession {
   private var dismissed: PlanNotice.Record = [:]
   private var dismissalDay: Date?
   private var consumed = false
-  private var handoffTrainingAt: Date?
   private(set) var ready = false
-  private var seenTails: [UUID: PlanNotice.Position] = [:]
   private var plans: [PlanNotice.Plan] = []
   private struct Version: Hashable {
     let id: UUID
@@ -95,14 +94,12 @@ final class PlanNoticeSession {
     toast = nil
     dismissed = [:]
     dismissalDay = nil
-    seenTails = [:]
     for task in details.values { task.cancel() }
     details = [:]
   }
 
   func invalidate() {
     guard demo == nil else { return }
-    handoffTrainingAt = nil
     ready = false
     plans = []
     presented = nil
@@ -151,7 +148,7 @@ final class PlanNoticeSession {
       batch.append(
         .init(
           id: entry.id, name: entry.name, status: entry.status, days: days,
-          updatedAt: publication?.updatedAt, publishedAt: publication?.publishedAt))
+          updatedAt: publication?.updatedAt))
     }
     receive(batch, hasHistory: history)
   }
@@ -185,21 +182,19 @@ final class PlanNoticeSession {
     guard let key else { return }
     let saved = store[state: key]
     let result = PlanNotice.evaluate(
-      record: saved.record, plans: plans, hasHistory: hasHistory,
-      trainedAt: saved.trainedAt ?? handoffTrainingAt)
-    // A3 may seed the current plan before the rest of this handoff arrives.
-    // Keep its cutoff only for that handoff, never across a refresh or relaunch.
-    handoffTrainingAt = saved.record == nil && hasHistory ? saved.trainedAt : nil
-    let updated = PlanNoticeStore.State(record: result.record)
-    if updated != saved { store[state: key] = updated }
+      record: saved.record, plans: plans, hasHistory: hasHistory || saved.trainedBeforeSetup)
+    var updated = PlanNoticeStore.State(record: result.record, known: saved.known)
     for plan in plans {
       let tail = plan.days.map(PlanNotice.Position.init).max()
-      if let tail, seenTails[plan.id].map({ $0 < tail }) ?? true { consumed = false }
-      seenTails[plan.id] = tail
+      let receipt = PlanNotice.Receipt(
+        last: tail, count: plan.days.count, updatedAt: plan.updatedAt)
+      if let tail, saved.known[plan.id]?.last.map({ $0 < tail }) ?? true { consumed = false }
+      updated.known[plan.id] = receipt
       if let old = dismissed[plan.id]?.last, tail.map({ $0 < old }) ?? true {
-        dismissed[plan.id] = .init(last: tail, count: plan.days.count, updatedAt: plan.updatedAt)
+        dismissed[plan.id] = receipt
       }
     }
+    if updated != saved { store[state: key] = updated }
     ready = true
     self.plans = plans
     revision += 1
@@ -252,27 +247,26 @@ final class PlanNoticeSession {
   }
 
   func recorded(
-    _ log: StudentSetLog, binding: UUID?, at submittedAt: Date? = nil,
+    _ log: StudentSetLog, binding: UUID?,
     replacing row: TodayWorkoutSetRowDraft? = nil
   ) {
-    guard row?.needsTrainingResult != false, log.filledBy == nil, log.completed || log.failed
+    guard log.filledBy == nil,
+      row?.changesResult(completed: log.completed, failed: log.failed)
+        ?? (log.completed || log.failed)
     else { return }
-    acceptAll(studentID: log.studentID, binding: binding, at: submittedAt ?? log.loggedAt)
+    acceptAll(studentID: log.studentID, binding: binding)
   }
 
-  func acceptAll(studentID: UUID, binding: UUID?, at time: Date) {
+  func acceptAll(studentID: UUID, binding: UUID?) {
     guard binding == request?.id, studentID == request?.studentId, let key else { return }
-    guard ready else {
-      var saved = store[state: key]
-      saved.trainedAt = max(saved.trainedAt ?? time, time)
-      store[state: key] = saved
-      return
+    var saved = store[state: key]
+    if saved.record == nil {
+      saved.trainedBeforeSetup = true
+    } else {
+      saved.record?.merge(saved.known) { _, latest in latest }
     }
-    handoffTrainingAt = nil
-    let accepted = PlanNotice.evaluate(record: nil, plans: plans, hasHistory: true).record
-    let updated = (store[key] ?? [:]).merging(accepted) { _, latest in latest }
-    let acceptedState = PlanNoticeStore.State(record: updated)
-    if store[state: key] != acceptedState { store[state: key] = acceptedState }
+    store[state: key] = saved
+    guard ready else { return }
     dismissed = [:]
     dismissalDay = nil
     presented = nil

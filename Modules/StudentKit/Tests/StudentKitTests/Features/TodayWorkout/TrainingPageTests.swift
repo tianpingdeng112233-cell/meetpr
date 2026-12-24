@@ -229,3 +229,27 @@ extension TrainingPageTests {
     #expect(model.expandedAllDayExerciseID == next.id)
   }
 }
+
+extension TrainingPageTests {
+  @Test func completedDayFillsSkippedExerciseBarsWithoutCheckingRows() async throws {
+    let day = plan.days[3].replacingCompletion(completedAt: .now, source: "manual")
+    let finished = StudentPlanView(
+      cycleID: plan.cycleID, weekIndex: 1, startDate: day.date, days: [day])
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: finished])),
+      logs: InMemoryStudentTrainingLogRepository())
+    await model.load(dayID: day.id, studentID: student)
+    let drafts = try #require(model.currentDrafts)
+    #expect(model.currentDay?.completedAt != nil)
+    #expect(model.allDaySheet.contains { $0.node != .completed })
+    let sheet = AllDaySheetView(
+      presentation: TodayWorkoutPresentation(
+        day: day, drafts: drafts, references: [:], started: false),
+      viewModel: model, editable: false, today: day.date, onVideo: { _ in }, onNote: { _ in })
+    let bars = try sheet.inspect().findAll(ExerciseProgressBar.self).map { try $0.actualView() }
+    #expect(bars.count == day.exercises.count && !bars.isEmpty)
+    #expect(bars.allSatisfy { $0.node == .completed })
+    #expect(bars.allSatisfy { $0.progress.done == 0 })
+    #expect(model.allDaySheet.first?.node == .current)
+  }
+}

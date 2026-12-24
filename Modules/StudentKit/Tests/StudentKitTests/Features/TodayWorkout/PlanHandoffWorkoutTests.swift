@@ -62,6 +62,7 @@ actor HandoffWorkoutRepository: StudentPlanRepository {
   var current: StudentPlanView
   let original: StudentPlanView
   let upcoming: StudentPlanView
+  var additionalPlan: StudentPlanView?
   var completions = 0
   var hasCurrentPlan = true
   init(current: StudentPlanView, upcoming: StudentPlanView) {
@@ -75,7 +76,8 @@ actor HandoffWorkoutRepository: StudentPlanRepository {
   func removeCurrentPlan() { hasCurrentPlan = false }
   func fetchCycleDays(studentID: UUID) async throws -> [StudentPlanDay] { current.days }
   func fetchPlan(id: UUID, studentID: UUID) async throws -> StudentPlanView? {
-    id == upcoming.cycleID ? upcoming : original
+    if id == additionalPlan?.cycleID { return additionalPlan }
+    return id == upcoming.cycleID ? upcoming : original
   }
   func completeDay(id: UUID, studentID: UUID) async throws -> PlanDayCompletion {
     completions += 1
@@ -198,8 +200,9 @@ extension HandoffWorkoutRepository {
 }
 
 @MainActor
-@Test(arguments: [false, true])
-func handoffReturnWhilePendingUsesCachedCurrent(completionPending: Bool) async throws {
+@Test(arguments: [false, true], [false, true])
+func handoffReturnWhilePendingUsesCachedCurrent(completionPending: Bool, refresh: Bool) async throws
+{
   let fixture = HandoffWorkoutFixture()
   let queue = try SetSyncQueue(
     studentID: StudentDemoSeed.studentID, storage: MemorySetSyncStorage()
@@ -216,9 +219,17 @@ func handoffReturnWhilePendingUsesCachedCurrent(completionPending: Bool) async t
   await model.browseAdjacentPlan(forward: true)
   #expect(model.isPreviewingPlan)
   await fixture.repository.advance()
+  if refresh {
+    let preview = model.currentDay
+    await model.refreshCurrentPlan(dayID: preview?.id, studentID: StudentDemoSeed.studentID)
+    #expect(model.currentDay == preview)
+    #expect(model.isPreviewingPlan)
+    #expect(model.handoff?.currentPlanID == fixture.upcoming.cycleID)
+  }
   await model.returnToCurrentPlan()
   #expect(!model.isPreviewingPlan)
   #expect(model.planProjection?.cycleID == fixture.current.cycleID)
+  #expect(model.handoff?.currentPlanID == fixture.current.cycleID)
   #expect(model.currentDay?.id == cursorID)
 }
 

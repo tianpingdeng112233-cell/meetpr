@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import ViewInspector
 
 @testable import StudentKit
 
@@ -69,4 +70,41 @@ import Testing
     #expect(!model.didFinish)
   }
 
+}
+
+extension WorkoutCompletionFlowModelTests {
+  @Test(arguments: ["regular", "reduced", "dismissed", "cancelled"])
+  func rewardAppearanceDoesNotImplyReviewButtonWasShown(mode: String) async throws {
+    let day = StudentAddedTestPlan.unsettledDemo().days[0]
+    let sample = EventSample()
+    var flow = WorkoutCompletionFlowView(
+      presentation: WorkoutCompletionPresentation(
+        day: day, drafts: [], references: [:], weekCode: "W1D1", coachName: nil),
+      studentID: UUID(), dayID: day.id, onFinish: {})
+    flow.reviewTelemetry = ReviewTelemetry { _ in sample.recorder }
+    let reward = try flow.inspect().find(WorkoutCelebrationView.self)
+    do {
+      try reward.callOnAppear()
+    } catch InspectionError.modifierNotFound {
+      // The reward page may have no appearance callback.
+    }
+    #expect(sample.props("review").isEmpty)
+    let celebration = try reward.actualView()
+    var waited = false
+    await celebration.reviewFade.reveal(reduceMotion: mode == "reduced") { delay in
+      waited = true
+      #expect(delay == .milliseconds(820))
+      #expect(sample.props("review").isEmpty)
+      if mode == "dismissed" { celebration.onFinish() }
+      if mode == "cancelled" { throw CancellationError() }
+    }
+    #expect(waited == (mode != "reduced"))
+    let events = sample.props("review")
+    if mode == "dismissed" || mode == "cancelled" {
+      #expect(events.isEmpty)
+    } else {
+      #expect(events.map { $0["entry"] } == [.enumCase("reward")])
+      #expect(events.map { $0["stage"] } == [.enumCase("shown")])
+    }
+  }
 }

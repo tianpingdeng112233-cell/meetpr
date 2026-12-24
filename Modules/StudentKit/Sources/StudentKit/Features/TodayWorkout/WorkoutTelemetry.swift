@@ -175,8 +175,8 @@ extension WorkoutTelemetry {
   }
 
   func logged(_ row: Row, completed: Bool, failed: Bool, recorder: StudentRecorder?) {
-    guard let recorder, row.prescribed.setIndex >= 0, completed || failed,
-      row.needsTrainingResult || row.failed != failed
+    guard let recorder, row.prescribed.setIndex >= 0,
+      row.changesResult(completed: completed, failed: failed)
     else { return }
     recorder.send(
       .setLogged,

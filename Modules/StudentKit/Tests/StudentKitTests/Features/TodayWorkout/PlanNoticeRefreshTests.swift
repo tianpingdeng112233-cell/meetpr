@@ -62,7 +62,7 @@ extension PlanNoticeSessionTests {
   }
 
   @Test(arguments: [true, false])
-  func deferredTrainingPreservesFirstLoadSilenceAfterRetry(firstLoad: Bool) async throws {
+  func offlineTrainingPreservesFirstLoadSilenceAfterRetry(firstLoad: Bool) async throws {
     let fixture = HandoffWorkoutFixture()
     let repository = NoticeRepository(fixture: fixture)
     await repository.publish([1, 2])
@@ -71,7 +71,11 @@ extension PlanNoticeSessionTests {
     let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
     let request = binding()
     session.connect(studentID: student, request: request)
-    if !firstLoad { session.receive([], hasHistory: false) }
+    if !firstLoad {
+      session.receive(
+        [.init(id: current, name: "Current", status: .current, days: fixture.current.days)],
+        hasHistory: false)
+    }
     session.invalidate()
     let log = StudentSetLog(
       id: UUID(), studentID: student, planExerciseID: UUID(), setIndex: 0,
@@ -126,12 +130,12 @@ extension PlanNoticeSessionTests {
 }
 
 extension PlanNoticeSessionTests {
-  @Test func deferredTrainingDoesNotCrossBindingsOrHideLaterPublications() async {
+  @Test func offlineTrainingDoesNotCrossBindingsOrHideUnseenPlans() async {
     let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
     let first = binding()
     let time = Date(timeIntervalSince1970: 10)
     session.connect(studentID: student, request: first)
-    session.acceptAll(studentID: student, binding: first.id, at: time)
+    session.acceptAll(studentID: student, binding: first.id)
     let day = StudentPlanDay(id: UUID(), date: time, exercises: [])
     let plan = PlanNotice.Plan(
       id: UUID(), name: "New", status: .current, days: [day], updatedAt: time)
@@ -141,35 +145,15 @@ extension PlanNoticeSessionTests {
     _ = await session.presentIfNeeded(eligible: true)
     #expect(session.presented?.planID == plan.id)
     session.invalidate()
-    session.acceptAll(studentID: student, binding: second.id, at: time)
-    var later = plan
-    later.publishedAt = time.addingTimeInterval(1)
-    session.receive([later], hasHistory: true)
+    session.acceptAll(studentID: student, binding: second.id)
+    let later = PlanNotice.Plan(
+      id: UUID(), name: "Unseen", status: .upcoming, days: [day], updatedAt: .distantPast)
+    session.receive([plan, later], hasHistory: true)
     _ = await session.presentIfNeeded(eligible: true)
-    #expect(session.presented?.planID == plan.id)
-  }
-}
-
-extension PlanNoticeSessionTests {
-  @Test func olderHandoffCannotConsumeDeferredTimeForAnUnseenPlan() async {
-    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
-    let request = binding()
-    let time = Date(timeIntervalSince1970: 10)
-    session.connect(studentID: student, request: request)
-    session.acceptAll(studentID: student, binding: request.id, at: time)
-    let day = StudentPlanDay(id: UUID(), date: time, exercises: [])
-    let first = PlanNotice.Plan(
-      id: UUID(), name: "Current", status: .current, days: [day], updatedAt: .distantPast)
-    session.receive([first], hasHistory: true)
-    let second = PlanNotice.Plan(
-      id: UUID(), name: "Next", status: .upcoming, days: [day],
-      updatedAt: time.addingTimeInterval(-1))
-    session.receive([first, second], hasHistory: true)
-    _ = await session.presentIfNeeded(eligible: true)
-    #expect(session.presented == nil)
+    #expect(session.presented?.planID == later.id)
   }
 
-  @Test func deferredQuickLogUsesTheSubmissionTimeInsteadOfLocalNoon() async throws {
+  @Test func offlineQuickLogLeavesUnseenPlansPending() async throws {
     let fixture = try await makeQuickLogFixture(logs: InMemoryStudentTrainingLogRepository())
     let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
     let request = BindRequest(
@@ -206,7 +190,7 @@ extension PlanNoticeSessionTests {
     let day = StudentPlanDay(id: UUID(), weekNumber: 4, dayOfWeek: 3, date: time, exercises: [])
     let edited = PlanNotice.Plan(
       id: UUID(), name: "Renamed", status: .current, days: [day],
-      updatedAt: time.addingTimeInterval(1), publishedAt: .distantPast)
+      updatedAt: time.addingTimeInterval(1))
     session.receive([edited], hasHistory: true)
     _ = await session.presentIfNeeded(eligible: true)
     #expect(session.presented == nil)
@@ -215,7 +199,7 @@ extension PlanNoticeSessionTests {
     #expect(receipt?.updatedAt == edited.updatedAt)
   }
 
-  @Test func existingReceiptStillShowsAnExtensionAfterDeferredTraining() async {
+  @Test func existingReceiptStillShowsAnExtensionAfterOfflineTraining() async {
     let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
     let request = binding()
     session.connect(studentID: student, request: request)
@@ -225,11 +209,11 @@ extension PlanNoticeSessionTests {
       id: UUID(), name: "Plan", status: .current, days: [day], updatedAt: .distantPast)
     session.receive([original], hasHistory: true)
     session.invalidate()
-    session.acceptAll(studentID: student, binding: request.id, at: time)
+    session.acceptAll(studentID: student, binding: request.id)
     let added = StudentPlanDay(id: UUID(), weekNumber: 5, date: .distantFuture, exercises: [])
     let extended = PlanNotice.Plan(
       id: original.id, name: original.name, status: .current, days: [day, added],
-      updatedAt: time.addingTimeInterval(1), publishedAt: .distantPast)
+      updatedAt: time.addingTimeInterval(1))
     session.receive([extended], hasHistory: true)
     _ = await session.presentIfNeeded(eligible: true)
     #expect(session.presented?.kind == .extended)
@@ -268,7 +252,7 @@ extension PlanNoticeSessionTests {
     #expect((session.presented != nil) == (kind == "filled" || kind == "before"))
   }
 
-  @Test func incompleteLedgerCannotInitializeEvenAfterDeferredTraining() async throws {
+  @Test func incompleteLedgerCannotInitializeEvenAfterOfflineTraining() async throws {
     let repository = NoticeRepository(fixture: HandoffWorkoutFixture())
     await repository.clearCompletions()
     let current = try #require(try await repository.fetchCurrentPlan(studentID: student))
@@ -279,7 +263,7 @@ extension PlanNoticeSessionTests {
     let key = "meetpr.planNotice.\(student).\(request.id)"
     for available in [true, false] {
       if !available {
-        session.acceptAll(studentID: student, binding: request.id, at: .now)
+        session.acceptAll(studentID: student, binding: request.id)
       }
       await session.receive(
         WorkoutPlanLoad(plan: current),
@@ -299,15 +283,15 @@ extension PlanNoticeSessionTests {
 }
 
 extension PlanNoticeSessionTests {
-  @Test func firstSilentReceiptClearsOfflineTimeAcrossRelaunch() async {
+  @Test func firstSilentReceiptClearsTrainingFlagAcrossRelaunch() async {
     let store = PlanNoticeStore(defaults: nil)
     let request = binding()
     let time = Date(timeIntervalSince1970: 10)
     let key = "meetpr.planNotice.\(student).\(request.id)"
     let offline = PlanNoticeSession(store: store)
     offline.connect(studentID: student, request: request)
-    offline.acceptAll(studentID: student, binding: request.id, at: time)
-    #expect(store[state: key].trainedAt == time)
+    offline.acceptAll(studentID: student, binding: request.id)
+    #expect(store[state: key].trainedBeforeSetup)
     let cold = PlanNoticeSession(store: store)
     cold.connect(studentID: student, request: request)
     let day = StudentPlanDay(id: UUID(), date: time, exercises: [])
@@ -315,7 +299,7 @@ extension PlanNoticeSessionTests {
       id: UUID(), name: "Current", status: .current, days: [day], updatedAt: time)
     cold.receive([current], hasHistory: true)
     #expect(store[key]?[current.id]?.last == PlanNotice.Position(day))
-    #expect(store[state: key].trainedAt == nil)
+    #expect(!store[state: key].trainedBeforeSetup)
     let reopened = PlanNoticeSession(store: store)
     reopened.connect(studentID: student, request: request)
     let unseen = PlanNotice.Plan(
@@ -362,11 +346,10 @@ extension PlanNoticeSessionTests {
     _ = await reopened.presentIfNeeded(eligible: true)
     #expect(reopened.presented?.planID == unseen.id)
   }
-}
 
-extension PlanNoticeSessionTests {
-  @Test(arguments: [false, true])
-  func editingSavedNumbersDoesNotAcceptPendingPlans(queued: Bool) async throws {
+  private func checkedRowWithPendingPlan(queued: Bool, session: PlanNoticeSession) async throws
+    -> (TodayWorkoutViewModel, PlanNotice.Plan)
+  {
     let plan = StudentAddedTestPlan.unsettledDemo()
     let queue = try SetSyncQueue(
       studentID: student, storage: MemorySetSyncStorage()
@@ -378,11 +361,17 @@ extension PlanNoticeSessionTests {
     let day = plan.days[3]
     await model.load(dayID: day.id, studentID: student)
     #expect(await model.commitSet(rowIndex: 0))
-    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
     session.connect(studentID: student, request: binding())
     let pending = PlanNotice.Plan(id: UUID(), name: "Plan", status: .current, days: [day])
     session.receive([pending], hasHistory: false)
     model.planNotices = session
+    return (model, pending)
+  }
+
+  @Test(arguments: [false, true])
+  func editingSavedNumbersDoesNotAcceptPendingPlans(queued: Bool) async throws {
+    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
+    let (model, pending) = try await checkedRowWithPendingPlan(queued: queued, session: session)
     model.updateWeight(rowIndex: 0, weight: 65)
     model.updateReps(rowIndex: 0, reps: 4)
     model.updateRPE(rowIndex: 0, rpe: 8)
@@ -390,6 +379,20 @@ extension PlanNoticeSessionTests {
     _ = await session.presentIfNeeded(eligible: true)
     #expect(session.presented?.planID == pending.id)
     #expect(await model.commitSet(rowIndex: 1, failed: true))
+    #expect(session.presented == nil)
+    #expect(await session.presentIfNeeded(eligible: true) == false)
+  }
+
+  @Test(arguments: [false, true])
+  func changingACheckToFailureAcceptsKnownPlans(queued: Bool) async throws {
+    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
+    let (model, pending) = try await checkedRowWithPendingPlan(queued: queued, session: session)
+    let row = try #require(model.currentDrafts?.first)
+    #expect(row.completed && !row.failed)
+    _ = await session.presentIfNeeded(eligible: true)
+    #expect(session.presented?.planID == pending.id)
+    await model.cycleSetResult(id: row.id)
+    #expect(model.currentDrafts?.first?.failed == true)
     #expect(session.presented == nil)
     #expect(await session.presentIfNeeded(eligible: true) == false)
   }

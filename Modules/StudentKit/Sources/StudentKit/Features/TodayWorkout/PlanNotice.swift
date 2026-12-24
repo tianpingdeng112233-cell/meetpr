@@ -24,12 +24,6 @@ struct PlanNotice: Equatable, Sendable {
     let status: StudentPlanHandoff.Status
     let days: [StudentPlanDay]
     var updatedAt: Date?
-    var publishedAt: Date?
-
-    func existed(at time: Date) -> Bool {
-      guard let updatedAt else { return false }
-      return updatedAt <= time && (publishedAt ?? updatedAt) <= time
-    }
   }
 
   struct Receipt: Codable, Equatable, Sendable {
@@ -49,7 +43,7 @@ struct PlanNotice: Equatable, Sendable {
   let isUpcoming: Bool
 
   static func evaluate(
-    record: Record?, plans: [Plan], hasHistory: Bool, trainedAt: Date? = nil
+    record: Record?, plans: [Plan], hasHistory: Bool
   )
     -> (notice: PlanNotice?, record: Record)
   {
@@ -59,9 +53,7 @@ struct PlanNotice: Equatable, Sendable {
       let ordered = StudentPlanSequence(days: plan.days).orderedDays
       let receipt = Receipt(
         last: ordered.last.map(Position.init), count: ordered.count, updatedAt: plan.updatedAt)
-      let silent =
-        (record == nil && (hasHistory || plan.status != .current))
-        || trainedAt.map { plan.existed(at: $0) } == true
+      let silent = record == nil && (hasHistory || plan.status != .current)
       if silent || plan.status == .past || ordered.allSatisfy({ $0.completedAt != nil }) {
         result[plan.id] = receipt
         continue

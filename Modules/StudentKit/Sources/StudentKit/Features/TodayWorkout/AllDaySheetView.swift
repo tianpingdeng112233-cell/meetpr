@@ -34,7 +34,8 @@ struct AllDaySheetView: View {
       ForEach(groups) { group in
         HStack(alignment: .top, spacing: MeetPRSpacing.point13) {
           ExerciseProgressBar(
-            node: group.node,
+            node: (viewModel?.currentDay ?? presentation.day).completedAt == nil
+              ? group.node : .completed,
             progress: TrainingSetProgress(group.rows))
           AllDayExerciseBlock(
             group: group,
