@@ -175,8 +175,8 @@ extension WorkoutTelemetry {
   }
 
   func logged(_ row: Row, completed: Bool, failed: Bool, recorder: StudentRecorder?) {
-    guard let recorder, row.prescribed.setIndex >= 0, completed || failed,
-      row.needsTrainingResult || row.failed != failed
+    guard let recorder, row.prescribed.setIndex >= 0,
+      row.changesResult(completed: completed, failed: failed)
     else { return }
     recorder.send(
       .setLogged,
@@ -194,5 +194,38 @@ extension TodayWorkoutViewModel {
     let started = currentDrafts?.contains { !$0.needsTrainingResult || $0.hasSavedRecord } == true
     props["phase"] = .enumCase(day.completedAt != nil ? "after" : started ? "during" : "before")
     return MessageVisit(kind: "note", recorder: recorder, context: props)
+  }
+}
+
+/// Shared across training view lifetimes, reset on process launch.
+@MainActor
+final class ReviewTelemetry {
+  enum Entry: String, Sendable { case reward, dock }
+  enum Stage: String, Sendable { case shown, open }
+  private struct Impression: Hashable {
+    let student: UUID
+    let day: UUID
+    let entry: Entry
+  }
+
+  static let shared = ReviewTelemetry { Analytics.shared.deliveryRecorder(for: $0)?.1 }
+  private let capture: (UUID) -> StudentRecorder?
+  private var shown = Set<Impression>()
+
+  init(capture: @escaping (UUID) -> StudentRecorder?) {
+    self.capture = capture
+  }
+
+  func record(_ stage: Stage, entry: Entry, day: UUID, student: UUID) {
+    guard let recorder = capture(student) else { return }
+    if stage == .shown {
+      guard shown.insert(Impression(student: student, day: day, entry: entry)).inserted
+      else { return }
+    }
+    recorder.record(
+      .review,
+      [
+        "stage": .enumCase(stage), "entry": .enumCase(entry), "plan_day_id": .id(day),
+      ])
   }
 }

@@ -33,6 +33,35 @@ enum StudentStrings {
 
   // swiftlint:disable:next type_body_length
   struct Key {
+    static let finishToday = Key("student.finishToday")
+    static let finishMissing = Key("student.finishMissing", one: "student.finishMissing.one")
+    static let finishNone = Key("student.finishNone")
+    static let finishRemaining = Key("student.finishRemaining")
+    static let finishAll = Key("student.finishAll", one: "student.finishAll.one")
+    static let finishSkip = Key("student.finishSkip")
+    static let finishCancel = Key("student.finishCancel")
+    static let finishConfirm = Key("student.finishConfirm")
+    static let finishReminder = Key("student.finishReminder")
+    static let finishUndo = Key("student.finishUndo")
+    static let exerciseCoach = Key("student.exerciseCoach")
+    static let setResultProgress = Key(
+      "student.setResultProgress", one: "student.setResultProgress.one", countIndex: 1)
+    static let noticeNew = Key("student.planNotice.new")
+    static let noticeExtension = Key("student.planNotice.extension")
+    static let noticeCount = Key(
+      "student.planNotice.count", one: "student.planNotice.count.one", countIndex: 1)
+    static let noticeWhole = Key(
+      "student.planNotice.whole", one: "student.planNotice.whole.one", countIndex: 1)
+    static let noticePartial = Key(
+      "student.planNotice.partial", one: "student.planNotice.partial.one", countIndex: 1)
+    static let noticeMore = Key("student.planNotice.more")
+    static let noticeHint = Key("student.planNotice.hint")
+    static let noticeAccept = Key("student.planNotice.accept")
+    static let noticeAccepted = Key("student.planNotice.accepted")
+    static let noticeAdded = Key("student.planNotice.added")
+    static let noticePartialAccepted = Key(
+      "student.planNotice.partialAccepted", one: "student.planNotice.partialAccepted.one",
+      countIndex: 1)
     static let weekDatesTitle = Key("student.weekDates.title")
     static let weekDatesDetail = Key("student.weekDates.detail")
     static let weekDatesOk = Key("student.weekDates.ok")
@@ -261,7 +290,6 @@ enum StudentStrings {
     static let allDaySetCount = Key("student.allDaySetCount")
     static let allDayLastSet = Key("student.allDayLastSet")
     static let allDayOriginal = Key("student.allDayOriginal")
-    static let allDayCoachNote = Key("student.allDayCoachNote")
     static let allDayFinishExercise = Key("student.allDayFinishExercise")
     static let allDayUndoExercise = Key("student.allDayUndoExercise")
 
@@ -1350,8 +1378,6 @@ enum StudentStrings {
       one: "student.todayWorkoutScreen.copy020.one",
       countIndex: 2
     )
-    static let todayWorkoutScreen021 = Key("student.todayWorkoutScreen.copy021")
-    static let todayWorkoutScreen022 = Key("student.todayWorkoutScreen.copy022")
     static let todayWorkoutScreen023 = Key("student.todayWorkoutScreen.copy023")
     static let todayWorkoutScreen024 = Key("student.todayWorkoutScreen.copy024")
     static let todayWorkoutScreen025 = Key("student.todayWorkoutScreen.copy025")
@@ -1654,7 +1680,8 @@ enum StudentStrings {
   static func replacing(
     _ key: Key,
     values: [String],
-    locale: Locale = .current
+    locale: Locale = .current,
+    explicitLanguage: Bool = false
   ) -> String {
     let localizedKey: Key
     if isEnglish(locale),
@@ -1667,7 +1694,10 @@ enum StudentStrings {
       localizedKey = key
     }
 
-    return values.enumerated().reduce(localized(localizedKey, locale: locale)) { result, pair in
+    let template =
+      explicitLanguage
+      ? localizedInLanguage(localizedKey, locale: locale) : localized(localizedKey, locale: locale)
+    return values.enumerated().reduce(template) { result, pair in
       result.replacing("{\(pair.offset)}", with: pair.element)
     }
   }

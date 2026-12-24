@@ -7,7 +7,7 @@ import ViewInspector
 @testable import StudentKit
 
 @MainActor
-@Test func expandedExerciseOnlyUsesGoldFillWhenCurrent() throws {
+@Test func expandedExerciseShowsCountWithoutSummary() throws {
   let day = StudentAddedTestPlan.unsettledDemo().days[0]
   let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
   for node: AllDayExercise.Node in [.current, .pending, .completed] {
@@ -15,28 +15,52 @@ import ViewInspector
     let block = AllDayExerciseBlock(
       group: group, note: "", expanded: true, hidesName: false, viewModel: nil,
       editable: false, onExpand: {}, onVideo: { _ in }, onNote: { _ in }, onRemove: {})
-    let header = try block.inspect().find(
-      viewWithAccessibilityIdentifier: "allDay.expand.\(group.id)"
-    ).parent().zStack()
-    let fill = try header.background().shape().fillShapeStyle(Color.self)
-    #expect(fill == (node == .current ? Color.MeetPR.goldRGB.opacity(0.10) : .clear))
-    #expect(try header.overlay().findAll(ViewType.Shape.self).count == 1)
+    let inspected = try block.inspect()
+    _ = try inspected.find(text: "0/\(group.rows.count)")
+    #expect((try? inspected.find(viewWithAccessibilityIdentifier: "allDay.summary.reps.0")) == nil)
   }
 }
 
 @MainActor
-@Test func expandedCoachNoteShowsAllLines() throws {
+@Test(arguments: [true, false])
+func coachNoteShowsAllLines(expanded: Bool) throws {
   let day = StudentAddedTestPlan.unsettledDemo().days[0]
   let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
   let group = try #require(AllDayExercise.build(drafts: drafts, collapsed: []).first)
   let note = "第一行提醒\n第二行保持节奏\n第三行完整说明"
   let block = AllDayExerciseBlock(
-    group: group, note: note, expanded: true, hidesName: false, viewModel: nil,
+    group: group, note: note, expanded: expanded, hidesName: false, viewModel: nil,
     editable: false, onExpand: {}, onVideo: { _ in }, onNote: { _ in }, onRemove: {})
-  let text = try block.inspect().find(
-    text: StudentStrings.replacing(.allDayCoachNote, values: [note]))
+  let inspected = try block.inspect()
+  _ = try inspected.find(text: StudentStrings.localized(.exerciseCoach))
+  let text = try inspected.find(viewWithAccessibilityIdentifier: "allDay.coachNote").text()
   #expect(try text.lineLimit() == nil)
   #expect(try text.string().contains("第三行完整说明"))
+  #expect(try text.string() == note)
+  #expect(
+    StudentStrings.localized(.exerciseCoach)
+      == studentCopy("教练", traditional: "教練", english: "Coach"))
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func foldedCoachNoteOpensTheExerciseAndIsReadAloud(expanded: Bool) throws {
+  let day = StudentAddedTestPlan.unsettledDemo().days[0]
+  let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
+  let group = try #require(AllDayExercise.build(drafts: drafts, collapsed: []).first)
+  var taps = 0
+  let block = AllDayExerciseBlock(
+    group: group, note: "停稳再推", expanded: expanded, hidesName: true, viewModel: nil,
+    editable: true, onExpand: { taps += 1 }, onVideo: { _ in }, onNote: { _ in }, onRemove: {})
+  let header = try block.inspect().find(
+    viewWithAccessibilityIdentifier: "allDay.expand.\(group.id)"
+  ).button()
+  let inHeader = try? header.labelView().find(
+    viewWithAccessibilityIdentifier: "allDay.coachNote")
+  #expect((inHeader != nil) == !expanded)
+  #expect(try header.accessibilityValue().string().contains("停稳再推") == !expanded)
+  try header.tap()
+  #expect(taps == 1)
 }
 
 @MainActor

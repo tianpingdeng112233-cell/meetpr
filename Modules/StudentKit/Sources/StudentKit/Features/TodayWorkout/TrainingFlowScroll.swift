@@ -8,7 +8,8 @@ struct TrainingFlowSnapshot: Equatable {
 
 struct TrainingCompletionDock: View {
   let content: TrainingCompletionDockContent
-  let totalSets: Int
+  let progress: TrainingSetProgress
+  let finishing: Bool
   let onComplete: () -> Void
   let onUndoCompletion: () -> Void
   let onShowReview: () -> Void
@@ -20,28 +21,16 @@ struct TrainingCompletionDock: View {
   var body: some View {
     VStack(spacing: 0) {
       switch content {
-      case .holdToComplete:
+      case .finishToday:
         VideoCompletionControl(
           presentation: videoCompletion, coordinator: coordinator,
-          onComplete: onComplete, onRetry: onRetryVideos
+          progress: progress, finishing: finishing, onComplete: onComplete, onRetry: onRetryVideos
         )
         .accessibilityIdentifier("training.completionDock")
       case .completed(let showsUndo):
-        DayCompletionBanner(totalSets: totalSets, onShowReview: onShowReview)
-        if showsUndo {
-          Button(action: onUndoCompletion) {
-            Label(
-              StudentStrings.localized(.todayWorkoutScreen023), systemImage: "arrow.uturn.backward"
-            )
-            .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
-            .foregroundStyle(Color.MeetPR.textMuted)
-            .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.minimumHitTarget)
-            .contentShape(.rect)
-          }
-          .buttonStyle(.plain)
-          .disabled(isUndoDisabled)
-          .accessibilityIdentifier("training.completedDay.undo")
-        }
+        DayCompletionBanner(
+          totalSets: progress.total, showsUndo: showsUndo, isUndoDisabled: isUndoDisabled,
+          onShowReview: onShowReview, onUndo: onUndoCompletion)
       case .none:
         EmptyView()
       }

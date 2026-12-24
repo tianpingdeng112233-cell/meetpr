@@ -591,12 +591,11 @@ func completedWorkoutEditsRespectFourAM(afterBoundary: Bool) async throws {
   #expect(model.currentDay?.id == plan.days.first?.id)
 }
 
-@Test func holdTitleAndAccessibilityLabelMatchInAllLanguages() {
+@Test func finishTitleMatchesInAllLanguages() {
   for (language, title) in [
-    ("en", "Hold to finish all"), ("zh-Hans", "长按全部完成"), ("zh-Hant", "長按全部完成"),
+    ("en", "Finish today's workout"), ("zh-Hans", "完成今日训练"), ("zh-Hant", "完成今日訓練"),
   ] {
     let locale = Locale(identifier: language)
-    #expect(StudentStrings.fixtureName(.todayWorkoutScreen021, locale: locale) == title)
-    #expect(StudentStrings.fixtureName(.todayWorkoutScreen022, locale: locale) == title)
+    #expect(StudentStrings.fixtureName(.finishToday, locale: locale) == title)
   }
 }

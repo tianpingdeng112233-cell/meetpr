@@ -23,9 +23,9 @@ struct WeekDateIntro: View {
         Button(action: onDismiss) {
           Text(StudentStrings.localized(.weekDatesOk))
             .font(.body.bold())
-            .foregroundStyle(Color.MeetPR.bgBase)
+            .foregroundStyle(Color.MeetPR.ctaText)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(Color.MeetPR.textPrimary, in: .capsule)
+            .background(Color.MeetPR.ctaBackground, in: .capsule)
         }
         .buttonStyle(PressScaleButtonStyle())
       }

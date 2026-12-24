@@ -62,6 +62,7 @@ actor HandoffWorkoutRepository: StudentPlanRepository {
   var current: StudentPlanView
   let original: StudentPlanView
   let upcoming: StudentPlanView
+  var additionalPlan: StudentPlanView?
   var completions = 0
   var hasCurrentPlan = true
   init(current: StudentPlanView, upcoming: StudentPlanView) {
@@ -75,7 +76,8 @@ actor HandoffWorkoutRepository: StudentPlanRepository {
   func removeCurrentPlan() { hasCurrentPlan = false }
   func fetchCycleDays(studentID: UUID) async throws -> [StudentPlanDay] { current.days }
   func fetchPlan(id: UUID, studentID: UUID) async throws -> StudentPlanView? {
-    id == upcoming.cycleID ? upcoming : original
+    if id == additionalPlan?.cycleID { return additionalPlan }
+    return id == upcoming.cycleID ? upcoming : original
   }
   func completeDay(id: UUID, studentID: UUID) async throws -> PlanDayCompletion {
     completions += 1
@@ -198,8 +200,9 @@ extension HandoffWorkoutRepository {
 }
 
 @MainActor
-@Test(arguments: [false, true])
-func handoffReturnWhilePendingUsesCachedCurrent(completionPending: Bool) async throws {
+@Test(arguments: [false, true], [false, true])
+func handoffReturnWhilePendingUsesCachedCurrent(completionPending: Bool, refresh: Bool) async throws
+{
   let fixture = HandoffWorkoutFixture()
   let queue = try SetSyncQueue(
     studentID: StudentDemoSeed.studentID, storage: MemorySetSyncStorage()
@@ -216,9 +219,17 @@ func handoffReturnWhilePendingUsesCachedCurrent(completionPending: Bool) async t
   await model.browseAdjacentPlan(forward: true)
   #expect(model.isPreviewingPlan)
   await fixture.repository.advance()
+  if refresh {
+    let preview = model.currentDay
+    await model.refreshCurrentPlan(dayID: preview?.id, studentID: StudentDemoSeed.studentID)
+    #expect(model.currentDay == preview)
+    #expect(model.isPreviewingPlan)
+    #expect(model.handoff?.currentPlanID == fixture.upcoming.cycleID)
+  }
   await model.returnToCurrentPlan()
   #expect(!model.isPreviewingPlan)
   #expect(model.planProjection?.cycleID == fixture.current.cycleID)
+  #expect(model.handoff?.currentPlanID == fixture.current.cycleID)
   #expect(model.currentDay?.id == cursorID)
 }
 
@@ -287,5 +298,82 @@ func handoffColdStartKeepsPendingCycleUntilAcknowledged(preloaded: Bool) async t
 extension HandoffWorkoutRepository {
   func fetchPlan(containing dayID: UUID, studentID: UUID) async throws -> StudentPlanView? {
     [original, upcoming].first { $0.days.contains { $0.id == dayID } }
+  }
+}
+
+@MainActor
+@Test func handoffReturnExpandsWhenDayAppearsBeforeNavigationFinishes() async throws {
+  let fixture = HandoffWorkoutFixture()
+  await fixture.repository.advance()
+  let model = TodayWorkoutViewModel(
+    plans: fixture.repository, logs: InMemoryStudentTrainingLogRepository())
+  await model.load(dayID: nil, studentID: StudentDemoSeed.studentID)
+  await model.browseAdjacentPlan(forward: false)
+  #expect(model.browsingPastPlan)
+  let past = try #require(model.currentDay?.id)
+  model.enterTrainingPage()
+  #expect(model.expandedAllDayExerciseID == nil)
+  // Simulate the day observer firing as soon as applyPlan publishes the new rows.
+  await model.returnToCurrentPlan {
+    if model.currentDay?.id != past { model.enterTrainingPage() }
+    return true
+  }
+  #expect(!model.browsingPastPlan)
+  let first = try #require(model.allDaySheet.first { $0.node == .current })
+  #expect(model.expandedAllDayExerciseID == first.id)
+  model.enterTrainingPage()
+  #expect(model.expandedAllDayExerciseID == first.id)
+  model.toggleAllDayExpansion(first.id)
+  model.enterTrainingPage()
+  #expect(model.expandedAllDayExerciseID == nil)
+}
+
+extension HandoffWorkoutRepository {
+  fileprivate func publishNextCycle() {
+    current = upcoming
+    current.handoff = StudentPlanHandoff(
+      currentPlanID: upcoming.cycleID,
+      plans: [
+        .init(
+          id: upcoming.cycleID, name: "Next", weeks: 4, completedTrainingDays: 0,
+          totalTrainingDays: upcoming.days.count, status: .current)
+      ])
+  }
+}
+
+extension PlanNoticeSessionTests {
+  @Test func sameDayForegroundAnnouncesNewCycleWithoutSwitchingTheDisplayedDay() async throws {
+    let fixture = HandoffWorkoutFixture()
+    let old = fixture.current
+    let day = try #require(old.days.last).replacingCompletion(completedAt: .now, source: "manual")
+    let finished = StudentPlanView(
+      cycleID: old.cycleID,
+      handoff: StudentPlanHandoff(
+        currentPlanID: old.cycleID,
+        plans: [
+          .init(
+            id: old.cycleID, name: "Old", weeks: 1, completedTrainingDays: 1,
+            totalTrainingDays: 1, status: .current)
+        ]), weekIndex: 1, startDate: day.date, days: [day])
+    let repository = HandoffWorkoutRepository(current: finished, upcoming: fixture.upcoming)
+    let model = TodayWorkoutViewModel(
+      plans: repository, logs: InMemoryStudentTrainingLogRepository(completeHistory: true))
+    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
+    session.connect(studentID: student, request: binding())
+    model.planNotices = session
+    await model.load(dayID: day.id, studentID: student)
+    #expect(session.ready)
+    session.invalidate()
+    await repository.publishNextCycle()
+    let now = Date()
+    session.returnFromBackground(now: now)
+    await model.refreshCurrentPlanIfAllowed(dayID: day.id, studentID: student, at: now)
+    _ = await session.presentIfNeeded(eligible: true)
+    #expect(session.presented?.planID == fixture.upcoming.cycleID)
+    session.accept()
+    #expect(model.currentDay?.id == day.id)
+    #expect(model.planProjection?.cycleID == old.cycleID)
+    await model.enterTraining()
+    #expect(model.planProjection?.cycleID == fixture.upcoming.cycleID)
   }
 }

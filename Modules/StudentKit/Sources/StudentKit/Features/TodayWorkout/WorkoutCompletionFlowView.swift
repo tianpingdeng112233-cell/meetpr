@@ -6,24 +6,25 @@ import SwiftUI
 struct WorkoutCompletionFlowView: View {
   let presentation: WorkoutCompletionPresentation
   let studentID: UUID
+  let dayID: UUID
   let reflectionStore: any SessionReflectionStore
-  let initialPhase: WorkoutCompletionFlowPhase
   let onFinish: () -> Void
+  var reviewTelemetry = ReviewTelemetry.shared
 
   @Environment(\.dismiss) private var dismiss
   @State private var model: WorkoutCompletionFlowModel
 
   init(
     presentation: WorkoutCompletionPresentation,
-    studentID: UUID,
+    studentID: UUID, dayID: UUID,
     reflectionStore: any SessionReflectionStore = UserDefaultsSessionReflectionStore(),
     initialPhase: WorkoutCompletionFlowPhase = .celebration,
     onFinish: @escaping () -> Void
   ) {
     self.presentation = presentation
     self.studentID = studentID
+    self.dayID = dayID
     self.reflectionStore = reflectionStore
-    self.initialPhase = initialPhase
     self.onFinish = onFinish
     self._model = State(initialValue: WorkoutCompletionFlowModel(initialPhase: initialPhase))
   }
@@ -35,8 +36,15 @@ struct WorkoutCompletionFlowView: View {
         WorkoutCelebrationView(
           presentation: presentation,
           autoClosePending: model.isAutoClosePending,
-          onOpenReview: model.openReview,
-          onFinish: finish
+          onOpenReview: {
+            reviewTelemetry.record(.open, entry: .reward, day: dayID, student: studentID)
+            model.openReview()
+          },
+          onFinish: finish,
+          onReviewShown: {
+            guard !model.didFinish, model.phase == .celebration else { return }
+            reviewTelemetry.record(.shown, entry: .reward, day: dayID, student: studentID)
+          }
         )
       case .review:
         SessionSummaryView(
@@ -74,6 +82,9 @@ struct WorkoutCelebrationView: View {
   var autoClosePending = false
   let onOpenReview: () -> Void
   let onFinish: () -> Void
+  var onReviewShown: (() -> Void)?
+
+  var reviewFade: CompletionFade { CompletionFade(delay: 0.82, onReveal: onReviewShown) }
 
   @State private var successFeedbackTrigger = 0
   @State private var stampFeedbackTrigger = 0
@@ -155,7 +166,7 @@ struct WorkoutCelebrationView: View {
               .frame(minWidth: MeetPRSpacing.minimumHitTarget, minHeight: 44)
           }
           .padding(.top, MeetPRSpacing.point34)
-          .modifier(CompletionFade(delay: 0.82))
+          .modifier(reviewFade)
 
           Spacer(minLength: MeetPRSpacing.space4)
 
@@ -359,36 +370,5 @@ private struct CompletionSlide: ViewModifier {
         offset: MeetPRMotion.completionSlideOffset,
         initialScaleY: 1
       )
-  }
-}
-
-private struct CompletionFade: ViewModifier {
-  let delay: TimeInterval
-
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var visible = false
-
-  func body(content: Content) -> some View {
-    content
-      .opacity(visible || reduceMotion ? 1 : 0)
-      .task(id: reduceMotion) {
-        // Reduce Motion active at appearance latches visibility too.
-        if reduceMotion {
-          visible = true
-          return
-        }
-        guard !visible else { return }
-        try? await Task.sleep(for: .seconds(delay))
-        guard !Task.isCancelled, !visible else { return }
-        // motion/05 line 70: data-fade elements use a 450ms linear tween.
-        withAnimation(.linear(duration: MeetPRMotion.completionFadeDuration)) {
-          visible = true
-        }
-      }
-      .onChange(of: reduceMotion) { _, isOn in
-        // Latch visibility so a Reduce Motion round-trip cannot re-hide
-        // content or let the stale sleeping task replay the fade.
-        if isOn { visible = true }
-      }
   }
 }

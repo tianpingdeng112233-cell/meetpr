@@ -4,7 +4,7 @@ public typealias StudentProperties = [String: AnalyticsValue]
 
 public enum StudentAction: String, Sendable {
   case fieldEdit = "field_edit"
-  case completion
+  case completion, review
   case setResult = "set_result"
   case fill, timer, camera, trim, album, delivery, feedback, message
 

@@ -23,4 +23,8 @@ struct TrainingExerciseProgress: Equatable, Sendable {
 
 extension TodayWorkoutViewModel.SetRowDraft {
   var needsTrainingResult: Bool { filledBy == nil && (assumed || !(completed || failed)) }
+
+  func changesResult(completed: Bool, failed: Bool) -> Bool {
+    (completed || failed) && (needsTrainingResult || self.failed != failed)
+  }
 }

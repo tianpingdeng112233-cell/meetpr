@@ -26,6 +26,8 @@ struct MyProfileFallbackRows: View {
       TrainingReminderPreferenceRow(
         studentID: studentID, services: trainingReminderServices, plans: plans,
         recommendedWeekdays: recommendedWeekdays)
+      MyProfileDivider()
+      FinishReminderPreferenceRow(studentID: studentID)
     }
     if let account, let logs {
       ProfileSettingsHeading(text: StudentStrings.localized(.profileAccount))
@@ -66,5 +68,22 @@ struct ProfileSignOutButton: View {
         }
     }
     .buttonStyle(.plain)
+  }
+}
+
+private struct FinishReminderPreferenceRow: View {
+  @AppStorage private var enabled: Bool
+
+  init(studentID: UUID) {
+    _enabled = AppStorage(wrappedValue: true, FinishReminder.key(studentID))
+  }
+
+  var body: some View {
+    Toggle(StudentStrings.localized(.finishReminder), isOn: $enabled)
+      .toggleStyle(SettingsToggleStyle())
+      .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .semibold))
+      .foregroundStyle(Color.MeetPR.textPrimary)
+      .frame(minHeight: MeetPRSpacing.point52)
+      .padding(.horizontal, MeetPRSpacing.space4)
   }
 }

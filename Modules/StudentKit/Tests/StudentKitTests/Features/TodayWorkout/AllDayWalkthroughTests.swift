@@ -42,17 +42,16 @@ import ViewInspector
 }
 
 @MainActor
-@Test func collapsedCurrentExerciseHasGoldOutlineBeforeAnyTap() throws {
+@Test func collapsedExerciseShowsSummaryAndCount() throws {
   let day = StudentAddedTestPlan.unsettledDemo().days[0]
   let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
   let group = try #require(AllDayExercise.build(drafts: drafts, collapsed: []).first)
   let block = AllDayExerciseBlock(
     group: group, note: "", expanded: false, hidesName: false, viewModel: nil,
     editable: false, onExpand: {}, onVideo: { _ in }, onNote: { _ in }, onRemove: {})
-  let header = try block.inspect().find(
-    viewWithAccessibilityIdentifier: "allDay.expand.\(group.id)"
-  ).parent().zStack()
-  #expect(try header.overlay().findAll(ViewType.Shape.self).count == 1)
+  let inspected = try block.inspect()
+  _ = try inspected.find(viewWithAccessibilityIdentifier: "allDay.summary.reps.0")
+  _ = try inspected.find(text: "0/\(group.rows.count)")
 }
 
 @MainActor

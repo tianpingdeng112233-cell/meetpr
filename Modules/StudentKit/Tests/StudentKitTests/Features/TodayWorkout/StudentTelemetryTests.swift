@@ -162,3 +162,35 @@ final class EventSample: @unchecked Sendable {
   #expect(signal["set_id"] == nil)
   #expect(signal["plan_exercise_id"] == nil)
 }
+
+@MainActor
+@Test func reviewShownIsOncePerEntryDayAndAccountOnlyWithConsent() {
+  let sample = EventSample()
+  let day = UUID()
+  let student = UUID()
+  var consent = false
+  let review = ReviewTelemetry { _ in consent ? sample.recorder : nil }
+  review.record(.shown, entry: .reward, day: day, student: student)
+  review.record(.open, entry: .reward, day: day, student: student)
+  #expect(sample.count(.studentAction) == 0)
+  consent = true
+  for entry in [ReviewTelemetry.Entry.reward, .dock] {
+    for _ in 0..<2 { review.record(.shown, entry: entry, day: day, student: student) }
+    review.record(.open, entry: entry, day: day, student: student)
+  }
+  let events = sample.props("review")
+  #expect(
+    events.map { $0["stage"] } == [
+      .enumCase("shown"), .enumCase("open"),
+      .enumCase("shown"), .enumCase("open"),
+    ])
+  #expect(
+    events.map { $0["entry"] } == [
+      .enumCase("reward"), .enumCase("reward"),
+      .enumCase("dock"), .enumCase("dock"),
+    ])
+  #expect(events.allSatisfy { $0["plan_day_id"] == .id(day) })
+  review.record(.shown, entry: .reward, day: UUID(), student: student)
+  review.record(.shown, entry: .reward, day: day, student: UUID())
+  #expect(sample.count(.studentAction) == 6)
+}

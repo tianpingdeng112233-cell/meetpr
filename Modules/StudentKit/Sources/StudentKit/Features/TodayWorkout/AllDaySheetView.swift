@@ -19,7 +19,8 @@ struct AllDaySheetView: View {
   private var groups: [AllDayExercise] {
     viewModel?.allDaySheet
       ?? AllDayExercise.build(
-        drafts: presentation.exercises.flatMap(\.rows).map(\.draft), collapsed: [])
+        drafts: presentation.exercises.flatMap(\.rows).map(\.draft),
+        collapsed: presentation.day.completedAt == nil ? [] : Set(presentation.exercises.map(\.id)))
   }
 
   var body: some View {
@@ -31,8 +32,11 @@ struct AllDaySheetView: View {
         day: presentation.day, planDays: viewModel?.planDays ?? [], exercises: groups.count,
         sets: groups.flatMap(\.rows).filter { !$0.isWarmup }.count, editable: editable)
       ForEach(groups) { group in
-        HStack(alignment: .top, spacing: MeetPRSpacing.space3) {
-          AllDayTimelineNode(node: group.node, last: group.id == groups.last?.id)
+        HStack(alignment: .top, spacing: MeetPRSpacing.point13) {
+          ExerciseProgressBar(
+            node: (viewModel?.currentDay ?? presentation.day).completedAt == nil
+              ? group.node : .completed,
+            progress: TrainingSetProgress(group.rows))
           AllDayExerciseBlock(
             group: group,
             note: presentation.exercises.first { $0.id == group.id }?.note ?? "",
@@ -61,6 +65,8 @@ struct AllDaySheetView: View {
             onRemove: { removal = group.rows.first?.exerciseID })
         }
         .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, MeetPRSpacing.compactPageHorizontal - MeetPRSpacing.pageHorizontal)
+        .padding(.bottom, group.id == groups.last?.id ? 0 : MeetPRSpacing.point6)
       }
       if editable, let viewModel {
         Button(StudentStrings.localized(.addedAddExercise), systemImage: "plus") {

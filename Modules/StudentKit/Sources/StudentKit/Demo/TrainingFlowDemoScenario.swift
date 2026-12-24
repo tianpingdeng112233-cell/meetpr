@@ -6,10 +6,12 @@ enum TrainingFlowDemoScenario {
   static var enabled: Bool {
     ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--spec090-") }
   }
+  static var usesTrainingPage: Bool { has("training-page") }
   static var usesWeightRange: Bool { has("rpe-weight-range") }
   static var usesPounds: Bool { has("lb") }
 
   static func configure(_ plan: StudentPlanView) -> StudentPlanView {
+    if usesTrainingPage { return trainingPage(plan) }
     guard enabled, plan.days.count > 3,
       let main = plan.days[2].exercises.first,
       let accessory = plan.days[3].exercises.first(where: { $0.exercise.isAccessory })
@@ -37,6 +39,61 @@ enum TrainingFlowDemoScenario {
     return StudentPlanView(
       cycleID: plan.cycleID, weekIndex: plan.weekIndex, startDate: plan.startDate,
       endDate: plan.endDate, planKind: plan.planKind, publishedAt: plan.publishedAt, days: days)
+  }
+
+  // Demo's default date is offset 3. Finish the preceding day so the cursor lands here.
+  static func trainingPage(_ plan: StudentPlanView) -> StudentPlanView {
+    guard plan.days.count > 3 else { return plan }
+    var days = plan.days
+    days[2] = days[2].replacingCompletion(
+      completedAt: days[2].date.addingTimeInterval(36_000), source: "auto")
+    let today = days[3]
+    days[3] = StudentPlanDay(
+      id: today.id, weekNumber: today.weekNumber, dayOfWeek: today.dayOfWeek,
+      sortOrder: today.sortOrder, date: today.date,
+      exercises: trainingPageExercises(date: today.date))
+    return StudentPlanView(
+      cycleID: plan.cycleID, actualCompletionDateEnabled: plan.actualCompletionDateEnabled,
+      weekIndex: plan.weekIndex, startDate: plan.startDate, endDate: plan.endDate,
+      planKind: plan.planKind, publishedAt: plan.publishedAt, days: days)
+  }
+
+  private static func trainingPageExercises(date: Date) -> [StudentPlanExercise] {
+    struct Slot {
+      let name: String
+      let english: String
+      let sets: Int
+      let reps: Int
+      let weight: Decimal?
+      let rpe: Decimal
+      var note: String?
+    }
+    let slots = [
+      Slot(
+        name: "竞技卧推", english: "Competition Bench Press", sets: 4, reps: 3, weight: nil, rpe: 8,
+        note: "脚跟踩稳，杠铃在胸口停稳再推。"),
+      Slot(
+        name: "暂停卧推", english: "Paused Bench Press", sets: 3, reps: 5, weight: 82.5, rpe: 7,
+        note: "下放两秒，胸口停满一秒再推。今天要是觉得重，就减 2.5 kg，先保证动作。"),
+      Slot(name: "杠铃划船", english: "Barbell Row", sets: 4, reps: 8, weight: 70, rpe: 8),
+      Slot(
+        name: "绳索面拉", english: "Cable Face Pull", sets: 3, reps: 15, weight: 12.5, rpe: 8,
+        note: "手肘抬到肩高，慢慢放回。"),
+    ]
+    return slots.enumerated().map { index, slot in
+      let exercise = Exercise(
+        id: identifier(1340 + index), name: slot.name, nameEn: slot.english,
+        exerciseType: index == 0 ? .mainLift : index == 1 ? .mainLiftVariation : .accessory,
+        mainLiftFamily: index < 2 ? .bench : nil, isCompetitionLift: index == 0,
+        muscleGroups: [], equipment: index == 3 ? [] : [.barbell], createdAt: date)
+      return StudentPlanExercise(
+        id: identifier(10 + index), exercise: exercise, sequenceIndex: index,
+        prescribedSets: (0..<slot.sets).map { number in
+          PrescribedSet(
+            id: identifier(100 + index * 10 + number), setIndex: number, weightKg: slot.weight,
+            loadMode: slot.weight == nil ? .rpe : .fixedWeight, reps: slot.reps, rpe: slot.rpe)
+        }, notes: slot.note)
+    }
   }
 
   private struct RangeSource {
@@ -172,7 +229,9 @@ enum TrainingFlowDemoScenario {
           ordinal += 1
           let count =
             has("all") ? 8 : has("upgrade") ? 5 : has("main-two") ? 2 : has("main-one") ? 1 : 0
-          guard dayIndex < 2 || position < count || (has("skipped") && exerciseIndex == 2)
+          guard
+            dayIndex < 2 || usesTrainingPage || position < count
+              || (has("skipped") && exerciseIndex == 2)
           else { return nil }
           return StudentSetLog(
             id: set.id, studentID: studentID, planExerciseID: exercise.id,

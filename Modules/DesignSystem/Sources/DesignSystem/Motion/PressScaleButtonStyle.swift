@@ -10,23 +10,27 @@ public enum MeetPRPressFeedback {
 
 public struct PressScaleButtonStyle: ButtonStyle {
   private let isDisabled: Bool
+  private let dimsWhenDisabled: Bool
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.isEnabled) private var isEnabled
 
-  public init(isDisabled: Bool = false) {
+  /// Keep live progress legible when the action is temporarily unavailable.
+  public init(isDisabled: Bool = false, dimsWhenDisabled: Bool = true) {
+    self.dimsWhenDisabled = dimsWhenDisabled
     self.isDisabled = isDisabled
   }
 
   public func makeBody(configuration: Configuration) -> some View {
     let disabled = isDisabled || !isEnabled
+    let disabledOpacity = dimsWhenDisabled ? MeetPRPressFeedback.disabledOpacity : 1
     configuration.label
       .scaleEffect(
         configuration.isPressed && !disabled && !reduceMotion ? MeetPRPressFeedback.scale : 1
       )
       .opacity(
         disabled
-          ? MeetPRPressFeedback.disabledOpacity
+          ? disabledOpacity
           : (configuration.isPressed ? MeetPRPressFeedback.pressedOpacity : 1)
       )
       .animation(nil, value: configuration.isPressed)

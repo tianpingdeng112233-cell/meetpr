@@ -19,7 +19,7 @@ struct AllDayExerciseBlock: View {
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
       AllDayExerciseHeader(
-        group: group, expanded: expanded, hidesName: hidesName,
+        group: group, note: note, expanded: expanded, hidesName: hidesName,
         unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
         previousEffort: group.rows.first.flatMap { viewModel?.previousAllDayEffort(for: $0) },
         editable: editable, writing: viewModel?.allDayWriting == true,
@@ -27,11 +27,7 @@ struct AllDayExerciseBlock: View {
         onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } })
       if expanded {
         if !note.isEmpty {
-          Text(StudentStrings.replacing(.allDayCoachNote, values: [note]))
-            .lineLimit(nil)
-            .fixedSize(horizontal: false, vertical: true)
-            .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
-            .foregroundStyle(Color.MeetPR.goldText)
+          ExerciseCoachNote(note: note, highlighted: group.node != .completed)
         }
         if editable, let first = group.rows.first, !first.isStudentAdded {
           let atLimit = group.rows.filter(\.isWarmup).count >= 5
@@ -126,6 +122,7 @@ struct AllDayExerciseBlock: View {
 
 private struct AllDayExerciseHeader: View {
   let group: AllDayExercise
+  let note: String
   let expanded: Bool
   let hidesName: Bool
   let unit: UnitPreference
@@ -136,20 +133,24 @@ private struct AllDayExerciseHeader: View {
   let onComplete: () -> Void
 
   var body: some View {
-    ZStack(alignment: .topTrailing) {
-      Button(action: onExpand) {
-        AllDayExerciseLabel(
-          name: hidesName ? "" : name, completed: group.node == .completed,
-          expanded: expanded, editable: editable,
-          summary: AllDayExerciseSummary.build(
-            rows: group.rows, unit: unit, previousEffort: previousEffort)
-        )
-        .frame(minHeight: 48)
-        .contentShape(.rect)
-      }
-      .accessibilityLabel(name)
-      .accessibilityValue(StudentStrings.localized(expanded ? .allDayExpanded : .allDayCollapsed))
-      .accessibilityIdentifier("allDay.expand.\(group.id)")
+    let progress = TrainingSetProgress(group.rows)
+    // Athletes missed notes hidden inside a collapsed exercise.
+    let foldedNote = expanded ? "" : note
+    Button(action: onExpand) {
+      AllDayExerciseLabel(
+        name: hidesName ? "" : name, note: foldedNote, completed: group.node == .completed,
+        expanded: expanded, current: group.node == .current, progress: progress,
+        summary: AllDayExerciseSummary.build(
+          rows: group.rows, unit: unit, previousEffort: previousEffort),
+        trailing: editable ? MeetPRSpacing.minimumHitTarget + MeetPRSpacing.space2 : 0
+      )
+      .frame(minHeight: 48)
+      .contentShape(.rect)
+    }
+    .accessibilityLabel(name)
+    .accessibilityValue(spokenState(progress, note: foldedNote))
+    .accessibilityIdentifier("allDay.expand.\(group.id)")
+    .overlay(alignment: .topTrailing) {
       if editable {
         Button(action: onComplete) {
           Circle()
@@ -163,7 +164,8 @@ private struct AllDayExerciseHeader: View {
               }
             }
             .frame(width: 30, height: 30)
-            .frame(minHeight: MeetPRSpacing.minimumHitTarget)
+            .frame(width: MeetPRSpacing.minimumHitTarget, height: MeetPRSpacing.minimumHitTarget)
+            .contentShape(.rect)
         }
         .disabled(writing)
         .accessibilityLabel(
@@ -173,16 +175,13 @@ private struct AllDayExerciseHeader: View {
         .accessibilityIdentifier("allDay.complete.\(group.id)")
       }
     }
-    .padding(.horizontal, MeetPRSpacing.space1)
-    .background {
-      RoundedRectangle(cornerRadius: 12)
-        .fill(group.node == .current ? Color.MeetPR.goldRGB.opacity(0.10) : .clear)
-    }
-    .overlay {
-      if expanded || group.node == .current {
-        RoundedRectangle(cornerRadius: 12).strokeBorder(Color.MeetPR.gold500, lineWidth: 1)
-      }
-    }
+  }
+
+  private func spokenState(_ progress: TrainingSetProgress, note: String) -> String {
+    var parts = progress.total > 0 ? [progress.spoken] : []
+    parts.append(StudentStrings.localized(expanded ? .allDayExpanded : .allDayCollapsed))
+    if !note.isEmpty { parts += [StudentStrings.localized(.exerciseCoach), note] }
+    return StudentStrings.commaSeparated(parts)
   }
 
   private var name: String {
@@ -195,39 +194,77 @@ private struct AllDayExerciseHeader: View {
 
 private struct AllDayExerciseLabel: View {
   let name: String
+  let note: String
   let completed: Bool
   let expanded: Bool
-  let editable: Bool
+  let current: Bool
+  let progress: TrainingSetProgress
   let summary: AllDayExerciseSummary
+  /// Room for the check circle. The note starts below it and uses the full width.
+  let trailing: CGFloat
 
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
-      HStack(spacing: MeetPRSpacing.space2) {
-        AllDayExerciseName(name: name, completed: completed)
-        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-          .font(.MeetPR.system(size: MeetPRFontMetrics.size12))
-          .foregroundStyle(Color.MeetPR.textSecondary)
-        if editable { Color.clear.frame(width: 30, height: 1) }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: MeetPRSpacing.space2) {
+          ExerciseTitle(name: name, completed: completed)
+          ExerciseCount(progress: progress, current: current, expanded: expanded)
+        }
+        VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
+          ExerciseTitle(name: name, completed: completed)
+          ExerciseCount(progress: progress, current: current, expanded: expanded)
+        }
       }
-      .frame(minHeight: 30)
-      AllDaySummaryValues(summary: summary)
-        .padding(.trailing, 44)
+      // With a note, this row fills the check circle's height so the note never sits under it.
+      .frame(
+        minHeight: note.isEmpty
+          ? 30 : MeetPRSpacing.minimumHitTarget - MeetPRSpacing.space1 * 3
+      )
+      .padding(.trailing, trailing)
+      if !note.isEmpty {
+        ExerciseCoachNote(note: note, highlighted: false)
+          .padding(.vertical, MeetPRSpacing.space1)
+      }
+      if !expanded { AllDaySummaryValues(summary: summary).padding(.trailing, trailing) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.vertical, MeetPRSpacing.space1)
   }
 }
 
-private struct AllDayExerciseName: View {
+private struct ExerciseTitle: View {
   let name: String
   let completed: Bool
 
   var body: some View {
-    Text(name)
-      .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .bold))
-      .foregroundStyle(completed ? Color.MeetPR.textSecondary : Color.MeetPR.textPrimary)
-      .lineLimit(2)
-      .frame(minWidth: MeetPRFontMetrics.size15 * 4, maxWidth: .infinity, alignment: .leading)
+    if !name.isEmpty {
+      Text(name)
+        .font(.MeetPR.body(size: MeetPRFontMetrics.size18, weight: .bold))
+        .foregroundStyle(completed ? Color.MeetPR.textSecondary : Color.MeetPR.textPrimary)
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
+private struct ExerciseCount: View {
+  let progress: TrainingSetProgress
+  let current: Bool
+  let expanded: Bool
+
+  var body: some View {
+    HStack(spacing: MeetPRSpacing.point6) {
+      if progress.total > 0 {
+        Text("\(progress.done)/\(progress.total)")
+          .font(.MeetPR.body(size: MeetPRFontMetrics.size12, weight: .medium))
+          .monospacedDigit()
+          .foregroundStyle(current ? Color.MeetPR.goldText : Color.MeetPR.textMuted)
+      }
+      Image(systemName: expanded ? "chevron.up" : "chevron.down")
+        .font(.MeetPR.system(size: MeetPRFontMetrics.size12))
+        .foregroundStyle(Color.MeetPR.textMuted)
+    }
+    .fixedSize()
   }
 }
 

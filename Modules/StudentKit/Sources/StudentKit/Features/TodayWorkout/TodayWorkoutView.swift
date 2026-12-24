@@ -27,6 +27,9 @@ public struct TodayWorkoutView: View {
   private let notifications: StudentNotificationsCoordinator?
   private let onOpenPlanNotification: () -> Void
   private let onPlanChanged: (StudentPlanView) -> Void
+  @Environment(PlanNoticeSession.self) private var planNotices: PlanNoticeSession?
+  @State private var wasBackgrounded = false
+  @State private var pendingNoticeRefresh = false
   @Environment(WeekDateSession.self) private var weekDates: WeekDateSession?
   @Environment(MeetResultStore.self) private var meetResults: MeetResultStore?
   @State private var showsTargetEditor = false
@@ -39,6 +42,12 @@ public struct TodayWorkoutView: View {
   private let onOpenCoach: () -> Void
 
   @State private var restRingHeaderBottom: CGFloat = 0
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(FinishConfirmationPresentation.self) private var rootConfirmation:
+    FinishConfirmationPresentation?
+  // Standalone training (e.g. evaluation) has no student tab shell.
+  @State private var localConfirmation = FinishConfirmationPresentation()
+  @State private var rewardReady = false
   @State private var completionDockTop: CGFloat?
   @State private var viewModel: TodayWorkoutViewModel
   @State private var readinessViewModel: ReadinessCheckinViewModel
@@ -209,8 +218,23 @@ public struct TodayWorkoutView: View {
       .onChange(of: showingHistory) { _, showing in
         if showing { weekDates?.commit() }
       }
-      .task(id: canShowWeekDateIntro) {
-        await weekDates?.considerIntro(eligible: canShowWeekDateIntro)
+      .overlay {
+        if let planNotices, let toast = planNotices.toast, isVisible {
+          PlanNoticeToast(
+            text: PlanNoticeText(toast, coach: nil).toast, dockTop: completionDockTop)
+        }
+      }
+      .task(id: planNotices?.toast) {
+        guard let planNotices, planNotices.toast != nil else { return }
+        try? await Task.sleep(for: .seconds(2))
+        if !Task.isCancelled { planNotices.clearToast() }
+      }
+      .task(id: noticeOpportunity) {
+        let eligible = canShowWeekDateIntro
+        let reserved = await planNotices?.presentIfNeeded(eligible: eligible) == true
+        guard !Task.isCancelled else { return }
+        await weekDates?.considerIntro(
+          eligible: eligible && !reserved && weekEditing?.hasMovableDay == true)
       }
       .sheet(isPresented: $showsTargetEditor, onDismiss: workoutModalDidDismiss) {
         if let meetResults { TargetMeetEditorSheet(store: meetResults) }
@@ -228,7 +252,8 @@ public struct TodayWorkoutView: View {
           session: viewModel.restRing,
           available: isVisible && isEditable && viewModel.currentRestExercise != nil,
           hidden: keypad?.current != nil || editing != nil,
-          hasOtherPresentation: restRingPresentationBlocked || weekDates?.showIntro == true,
+          hasOtherPresentation: restRingPresentationBlocked || weekDates?.showIntro == true
+            || planNotices?.presented != nil,
           seconds: viewModel.currentRestSeconds,
           exercise: viewModel.currentRestExercise?.displayExerciseName ?? "",
           headerBottom: restRingHeaderBottom, dockTop: completionDockTop)
@@ -273,6 +298,12 @@ public struct TodayWorkoutView: View {
       .onChange(of: safeHandoffBoundary) { _, _ in
         viewModel.invalidatePlanNavigation()
       }
+      .onChange(of: canShowWeekDateIntro) { _, eligible in
+        if eligible, pendingNoticeRefresh {
+          pendingNoticeRefresh = false
+          Task { await refreshWorkoutPlan() }
+        }
+      }
       .onChange(of: exerciseNavigation?.reference) { _, reference in
         guard let reference else { return }
         Task {
@@ -292,6 +323,7 @@ public struct TodayWorkoutView: View {
           }
         }
       }
+      .modifier(FinishConfirmationHost(presentation: localConfirmation))
   }
 
   // One initializer keeps all existing screen bindings and callbacks together.
@@ -396,28 +428,51 @@ public struct TodayWorkoutView: View {
     .safeAreaInset(edge: .bottom) {
       VStack(spacing: 0) {
         if case .workout(let presentation) = screenContent {
-          let dockContent = presentation.completionDock(
-            dayState: selectedDayState, showingHistory: showingHistory,
-            waitingForVideos: videoCompletionPresentation?.waiting == true)
+          let filling = viewModel.completionPhase == .celebration
+          let dockContent: TrainingCompletionDockContent =
+            filling && !showingHistory
+            ? .finishToday
+            : presentation.completionDock(
+              dayState: selectedDayState, showingHistory: showingHistory,
+              waitingForVideos: videoCompletionPresentation?.waiting == true)
           if dockContent != .none {
             TrainingCompletionDock(
               content: dockContent,
-              totalSets: presentation.exercises.flatMap(\.prescribedRows).count,
+              progress: presentation.setProgress,
+              finishing: filling,
               onComplete: completeTraining,
               onUndoCompletion: {
                 Task { _ = await viewModel.undoCurrentDayCompletion() }
               },
-              onShowReview: { viewModel.completionPhase = .review },
+              onShowReview: {
+                ReviewTelemetry.shared.record(
+                  .open, entry: .dock, day: presentation.day.id, student: studentID)
+                viewModel.completionPhase = .review
+              },
               isUndoDisabled: viewModel.isCompletionMutationInFlight
                 || viewModel.setSyncQueue?.completionGate.pendingDays.contains(presentation.day.id)
                   == true,
               coordinator: viewModel.setSyncCompletion,
               videoCompletion: videoCompletionPresentation, onRetryVideos: retryDayVideos
             )
+            .id(presentation.day.id)
+            .disabled(
+              dockContent == .finishToday
+                && (filling || viewModel.allDayWriting || viewModel.isCompletionMutationInFlight)
+            )
             .onGeometryChange(for: CGFloat.self) {
               $0.frame(in: .global).minY
             } action: {
               completionDockTop = $0
+            }
+            .onChange(
+              of: isVisible && viewModel.completionPhase == nil && !workoutModalIsPresented
+                ? presentation.reviewDayID(for: dockContent) : nil,
+              initial: true
+            ) { _, day in
+              if let day {
+                ReviewTelemetry.shared.record(.shown, entry: .dock, day: day, student: studentID)
+              }
             }
             .onDisappear { completionDockTop = nil }
           }
@@ -427,8 +482,33 @@ public struct TodayWorkoutView: View {
     }
   }
 
+  private var confirmationOnScreen: Bool {
+    (rootConfirmation ?? localConfirmation).model === viewModel
+  }
+
+  // Keep the write and the sync/rollback paths independent of presentation timing.
+  private var visibleCompletion: Binding<WorkoutCompletionFlowPhase?> {
+    Binding(
+      get: {
+        guard !confirmationOnScreen else { return nil }
+        if viewModel.completionPhase == .celebration && !reduceMotion && !rewardReady { return nil }
+        return viewModel.completionPhase
+      },
+      set: { viewModel.completionPhase = $0 })
+  }
+
   private var workoutContent: some View {
     let entries = workoutBase()
+      .allowsHitTesting(viewModel.completionPhase != .celebration)
+      .task(id: viewModel.completionPhase) {
+        rewardReady = false
+        guard viewModel.completionPhase == .celebration, !reduceMotion else { return }
+        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+        rewardReady = true
+      }
+      .onChange(of: viewModel.finishConfirmation, initial: true) { _, _ in
+        (rootConfirmation ?? localConfirmation).update(for: viewModel, reduceMotion: reduceMotion)
+      }
       #if os(iOS)
         .fullScreenCover(item: $editing, onDismiss: workoutModalDidDismiss) { target in
           setEntry(for: target)
@@ -448,13 +528,13 @@ public struct TodayWorkoutView: View {
       #endif
       #if os(iOS)
         .fullScreenCover(
-          item: $viewModel.completionPhase, onDismiss: workoutModalDidDismiss
+          item: visibleCompletion, onDismiss: workoutModalDidDismiss
         ) { phase in
           completionFlow(phase: phase)
         }
       #else
         .sheet(
-          item: $viewModel.completionPhase, onDismiss: workoutModalDidDismiss,
+          item: visibleCompletion, onDismiss: workoutModalDidDismiss,
           content: completionFlow)
       #endif
       .sheet(isPresented: $showingCycleOutlook, onDismiss: workoutModalDidDismiss) {
@@ -544,7 +624,15 @@ public struct TodayWorkoutView: View {
       .onChange(of: scenePhase) { _, phase in
         guard phase == .active else {
           viewModel.swipeHint.cancel()
+          if phase == .background {
+            wasBackgrounded = true
+            planNotices?.invalidate()
+          }
           return
+        }
+        if wasBackgrounded {
+          wasBackgrounded = false
+          planNotices?.returnFromBackground(now: .now)
         }
         let today = WorkoutDatePolicy.gymDayToday()
         if today != gymDayToday, isVisible, safeHandoffBoundary {
@@ -553,7 +641,13 @@ public struct TodayWorkoutView: View {
         }
         gymDayToday = today
       }
+      .onChange(of: bindFirstRun?.request) { old, request in
+        planNotices?.connect(studentID: studentID, request: request)
+        if old?.id != request?.id, request != nil { Task { await enterTrainingIfSafe() } }
+      }
       .task {
+        planNotices?.connect(studentID: studentID, request: bindFirstRun?.request)
+        viewModel.planNotices = planNotices
         viewModel.weekDates = weekDates
         weekDates?.workout = viewModel
         viewModel.restRing.context = { [weak viewModel = viewModel] in
@@ -595,16 +689,18 @@ public struct TodayWorkoutView: View {
       .onChange(of: videoViewModel.hasLoadedAttachments) { _, loaded in
         viewModel.accessoryVideosLoaded = loaded
       }
+      .onChange(of: viewModel.currentDay?.id, initial: true) { _, _ in
+        if isVisible { viewModel.enterTrainingPage() }
+      }
       .onChange(of: isVisible) { _, visible in
         if !visible {
+          viewModel.leaveTrainingPage()
           weekDates?.commit()
 
           viewModel.setSyncCompletion?.reset()
         } else {
-          Task {
-            await enterTrainingIfSafe()
-
-          }
+          viewModel.enterTrainingPage()
+          Task { await enterTrainingIfSafe() }
         }
       }
       .onChange(of: selectedDayID) { _, newDayID in
@@ -718,7 +814,7 @@ public struct TodayWorkoutView: View {
       )
       WorkoutCompletionFlowView(
         presentation: presentation,
-        studentID: studentID,
+        studentID: studentID, dayID: workout.day.id,
         initialPhase: phase,
         onFinish: {
           viewModel.completionPhase = nil
@@ -853,8 +949,23 @@ public struct TodayWorkoutView: View {
       }, setPressing: weekDates.setPressing, blocked: weekDates.blockedByNextPlan)
   }
 
+  private struct NoticeOpportunity: Equatable {
+    let eligible: Bool
+    let movable: Bool
+    let revision: Int?
+  }
+
+  private var noticeOpportunity: NoticeOpportunity {
+    .init(
+      eligible: canShowWeekDateIntro, movable: weekEditing?.hasMovableDay == true,
+      revision: planNotices?.revision)
+  }
+
+  // Both cards share the safety checks. Only the date intro needs a movable day.
   private var canShowWeekDateIntro: Bool {
-    guard isVisible, scenePhase == .active, weekEditing?.hasMovableDay == true,
+    guard isVisible, scenePhase == .active, viewModel.restRing.model.phase != .running,
+      !viewModel.isCompletionMutationInFlight, !viewModel.accessoryBatchInFlight,
+      viewModel.accessorySavingIDs.isEmpty, meetResults?.entry == nil,
       !restRingPresentationBlocked, viewModel.restRing.presentation == nil,
       !started, !viewModel.allDayWriting, safeHandoffBoundary, !albumSaveFailed
     else { return false }
@@ -949,7 +1060,7 @@ public struct TodayWorkoutView: View {
 
   private func completeTraining() {
     Task {
-      _ = await viewModel.completeCurrentDay()
+      await viewModel.requestFinish()
     }
   }
 
@@ -1172,6 +1283,7 @@ public struct TodayWorkoutView: View {
 
   private var canRestoreSetShare: Bool {
     isVisible && !blockedSetShares.isEmpty && !workoutModalIsPresented && !hasRequestedWorkoutModal
+      && !confirmationOnScreen
       && !ancestorPresentationBlocked && !childPresentationBlocked
   }
 
@@ -1276,6 +1388,7 @@ public struct TodayWorkoutView: View {
       && directCameraTarget == nil
       && pendingDirectCameraTarget == nil && preparingVideoSetID == nil
       && weightEntry?.isPresented != true
+      && viewModel.finishConfirmation == nil && !confirmationOnScreen
       && viewModel.completionPhase == nil && keypad?.current == nil
       && !videoViewModel.rowStates.values.contains { $0.attachment.status == .uploading }
   }
@@ -1284,7 +1397,7 @@ public struct TodayWorkoutView: View {
 
   private var hasRequestedWorkoutModal: Bool {
     showsTargetEditor || editing != nil || quickLogRoute != nil
-      || viewModel.completionPhase != nil
+      || visibleCompletion.wrappedValue != nil
       || showingCycleOutlook || showingReadinessSheet || setRefPickerRoute != nil
       || directCameraTarget != nil
       || exerciseNote != nil || replay.selected != nil || videoViewModel.missingAttachment != nil
@@ -1293,6 +1406,11 @@ public struct TodayWorkoutView: View {
   private var restRingPresentationBlocked: Bool {
     if ancestorPresentationBlocked || bindFirstRun?.showsWelcome == true
 
+    {
+      return true
+    }
+    if viewModel.finishConfirmation != nil || confirmationOnScreen
+      || viewModel.completionPhase == .celebration
     {
       return true
     }
@@ -1362,7 +1480,10 @@ public struct TodayWorkoutView: View {
   }
 
   private func refreshWorkoutPlan() async {
-    guard safeHandoffBoundary else { return }
+    guard safeHandoffBoundary else {
+      pendingNoticeRefresh = planNotices?.request != nil
+      return
+    }
     await viewModel.refreshCurrentPlanIfAllowed(
       dayID: selectedDayID,
       studentID: studentID,

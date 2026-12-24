@@ -214,14 +214,16 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
       videoCompletion?.waiting != true
     {
       // Ask-coach moved to the hero card's top-right corner once the action
-      // row is gone (David 2026-08-08) — nothing sits above the hold button.
+      // row is gone (David 2026-08-08) — nothing sits above the finish button.
       let progress = presentation.trainingFlow(isEditable: true)?.progress ?? presentation.progress
       if !progress.allDone, accessoryViewModel?.setSyncCompletion?.phase ?? .idle == .idle {
         TodayWorkoutRemainingPill(text: progress.remainingText)
       }
       VideoCompletionControl(
         presentation: videoCompletion,
-        coordinator: accessoryViewModel?.setSyncCompletion, onComplete: onComplete,
+        coordinator: accessoryViewModel?.setSyncCompletion,
+        progress: presentation.setProgress,
+        onComplete: onComplete,
         onRetry: onRetryVideos)
     }
   }
@@ -1028,217 +1030,6 @@ private struct TodayWorkoutRemainingPill: View {
           Color.MeetPR.borderStrong,
           style: StrokeStyle(lineWidth: 1, dash: [4, 4])
         )
-    }
-  }
-}
-
-struct HoldToCompleteButton: View {
-  let action: () -> Void
-  let title: String
-  let accessibilityLabel: String
-  let isEnabled: Bool
-  let isLoading: Bool
-
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var progress = 0.0
-  @State private var isPressing = false
-  @State private var completionScale = 1.0
-  @State private var hapticStep = 0
-  @State private var cancelFeedbackStep = 0
-  @State private var successFeedbackStep = 0
-  @State private var holdTask: Task<Void, Never>?
-  @State private var completionTask: Task<Void, Never>?
-  @State private var gestureState = HoldToCompleteGestureState()
-
-  init(
-    action: @escaping () -> Void,
-    title: String = StudentStrings.localized(.todayWorkoutScreen021),
-    accessibilityLabel: String = StudentStrings.localized(.todayWorkoutScreen022),
-    isEnabled: Bool = true,
-    isLoading: Bool = false
-  ) {
-    self.action = action
-    self.title = title
-    self.accessibilityLabel = accessibilityLabel
-    self.isEnabled = isEnabled
-    self.isLoading = isLoading
-  }
-
-  var body: some View {
-    HStack(spacing: MeetPRSpacing.point9) {
-      if isLoading {
-        ProgressView()
-          .tint(.white)
-      } else {
-        ClockOutlineIcon()
-          .stroke(
-            Color.white,
-            style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round)
-          )
-          .frame(width: 17, height: 17)
-        Text(title)
-          .multilineTextAlignment(.center)
-          .fixedSize(horizontal: false, vertical: true)
-          .font(.MeetPR.body(size: MeetPRFontMetrics.size16, weight: .bold))
-      }
-    }
-    .foregroundStyle(Color.white)
-    .shadow(color: Color.black.opacity(0.45), radius: 1, y: 1)
-    .padding(.horizontal, MeetPRSpacing.space4)
-    .padding(.vertical, MeetPRSpacing.space2)
-    .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
-    .background {
-      GeometryReader { proxy in
-        LinearGradient(
-          colors: [Color.MeetPR.goldGradientStart, Color.MeetPR.gold400],
-          startPoint: .leading,
-          endPoint: .trailing
-        )
-        .frame(width: proxy.size.width * progress)
-        .shadow(color: Color.MeetPR.goldRGB.opacity(0.55), radius: 11)
-      }
-    }
-    .background(Color.MeetPR.holdTrack)
-    .clipShape(.capsule)
-    .overlay {
-      Capsule().stroke(Color.MeetPR.goldRGB.opacity(0.5), lineWidth: 1)
-    }
-    .shadow(color: Color.MeetPR.goldRGB.opacity(0.15), radius: 10, y: 4)
-    .opacity(isEnabled ? 1 : 0.45)
-    .scaleEffect((isPressing && !reduceMotion ? 0.96 : 1) * completionScale)
-    .contentShape(.capsule)
-    .allowsHitTesting(isEnabled && !isLoading)
-    // `.disabled` is what makes VoiceOver read the control as unavailable;
-    // opacity + hit-testing alone still advertise an actionable button.
-    .disabled(!isEnabled || isLoading)
-    .highPriorityGesture(
-      DragGesture(minimumDistance: 0)
-        .onChanged(handleDragChanged)
-        .onEnded { _ in apply(gestureState.dragEnded()) }
-    )
-    .sensoryFeedback(trigger: hapticStep) { oldStep, newStep in
-      guard oldStep != newStep, newStep > 0 else { return nil }
-      let feedback = HoldToCompleteHapticSchedule.feedback(forStep: newStep)
-      switch feedback.weight {
-      case .light:
-        return .impact(weight: .light, intensity: feedback.intensity)
-      case .medium:
-        return .impact(weight: .medium, intensity: feedback.intensity)
-      case .heavy:
-        return .impact(weight: .heavy, intensity: feedback.intensity)
-      }
-    }
-    .sensoryFeedback(.warning, trigger: cancelFeedbackStep)
-    .sensoryFeedback(.success, trigger: successFeedbackStep)
-    .accessibilityElement()
-    .accessibilityLabel(accessibilityLabel)
-    .accessibilityAddTraits(.isButton)
-    .accessibilityAction { completeForAccessibility() }
-    .onDisappear {
-      holdTask?.cancel()
-      completionTask?.cancel()
-    }
-  }
-
-  private func handleDragChanged(_ value: DragGesture.Value) {
-    let distance = hypot(value.translation.width, value.translation.height)
-    apply(gestureState.dragChanged(isWithinBounds: distance <= 50))
-  }
-
-  private func beginHold() {
-    isPressing = true
-    holdTask?.cancel()
-    if reduceMotion {
-      progress = 1
-    } else {
-      withAnimation(.linear(duration: MeetPRMotion.durationHoldComplete)) {
-        progress = 1
-      }
-    }
-    holdTask = Task { @MainActor in
-      for step in 1...7 {
-        do {
-          try await Task.sleep(
-            for: .milliseconds(Int(MeetPRMotion.durationHoldComplete * 1_000 / 7))
-          )
-        } catch {
-          return
-        }
-        guard gestureState.isHolding else { return }
-        hapticStep = step
-      }
-      apply(gestureState.holdCompleted())
-    }
-  }
-
-  private func cancelHold() {
-    guard isPressing else { return }
-    holdTask?.cancel()
-    isPressing = false
-    cancelFeedbackStep += 1
-    withAnimation(
-      .timingCurve(
-        MeetPRMotion.rollX1,
-        MeetPRMotion.rollY1,
-        MeetPRMotion.rollX2,
-        MeetPRMotion.rollY2,
-        duration: MeetPRMotion.durationHoldCancel
-      )
-    ) {
-      progress = 0
-    }
-  }
-
-  private func complete() {
-    guard isPressing else { return }
-    holdTask?.cancel()
-    isPressing = false
-    progress = 1
-    successFeedbackStep += 1
-    // The completion action fires immediately; the bounce is feedback that
-    // runs alongside it and must never gate the reward flow.
-    action()
-    guard !reduceMotion else { return }
-    completionTask?.cancel()
-    completionTask = Task { @MainActor in
-      withAnimation(.easeOut(duration: 0.1)) {
-        completionScale = 1.04
-      }
-      try? await Task.sleep(for: .milliseconds(100))
-      guard !Task.isCancelled else { return }
-      withAnimation(.easeIn(duration: 0.1)) {
-        completionScale = 1
-      }
-    }
-  }
-
-  private func completeForAccessibility() {
-    guard isEnabled, !isLoading else { return }
-    holdTask?.cancel()
-    isPressing = false
-    progress = 1
-    successFeedbackStep += 1
-    action()
-  }
-
-  private func resetAfterGesture() {
-    holdTask?.cancel()
-    isPressing = false
-    progress = 0
-  }
-
-  private func apply(_ gestureAction: HoldToCompleteGestureState.Action?) {
-    switch gestureAction {
-    case .begin:
-      beginHold()
-    case .cancel:
-      cancelHold()
-    case .complete:
-      complete()
-    case .reset:
-      resetAfterGesture()
-    case nil:
-      break
     }
   }
 }
