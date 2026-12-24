@@ -27,7 +27,7 @@ struct AllDayExerciseBlock: View {
         onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } })
       if expanded {
         if !note.isEmpty {
-          ExerciseCoachNote(note: note, look: group.node == .completed ? .done : .open)
+          ExerciseCoachNote(note: note, highlighted: group.node != .completed)
         }
         if editable, let first = group.rows.first, !first.isStudentAdded {
           let atLimit = group.rows.filter(\.isWarmup).count >= 5
@@ -218,7 +218,7 @@ private struct AllDayExerciseLabel: View {
       .frame(minHeight: 30)
       .padding(.trailing, trailing)
       if !note.isEmpty {
-        ExerciseCoachNote(note: note, look: completed ? .done : .folded)
+        ExerciseCoachNote(note: note, highlighted: false)
           .padding(.vertical, MeetPRSpacing.space1)
       }
       if !expanded { AllDaySummaryValues(summary: summary).padding(.trailing, trailing) }
