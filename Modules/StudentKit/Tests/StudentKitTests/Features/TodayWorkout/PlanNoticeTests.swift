@@ -133,14 +133,4 @@ extension PlanNoticeTests {
     #expect(copy.summary == "A · 1 session added to W1")
     #expect(copy.toast == "Accepted. 1 session added to W1")
   }
-
-  @Test func summaryAloneNeverTurnsAnInsertionIntoATail() {
-    let prior = PlanNotice.Receipt(last: nil, count: 2, throughWeek: 1, updatedAt: nil)
-    let plan = PlanNotice.Plan(
-      id: current, name: "A", status: .current, days: [day(1, 1), day(1, 2), day(1, 3)])
-    let result = PlanNotice.evaluate(
-      record: [current: prior], plans: [plan], hasHistory: true)
-    #expect(result.notice == nil)
-    #expect(result.record[current]?.last == .init(day(1, 3)))
-  }
 }

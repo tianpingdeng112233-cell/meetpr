@@ -40,14 +40,19 @@ final class PlanNoticeSession {
   private(set) var revision = 0
   private var dismissed: PlanNotice.Record = [:]
   private var dismissalDay: Date?
+  // An in-flight handoff can omit plans published before the write.
+  // Keep the cutoff for later refreshes until this binding changes.
+  private var deferredTrainingAt: Date?
   private var consumed = false
   private(set) var ready = false
   private var seenTails: [UUID: PlanNotice.Position] = [:]
-  private var seenUpcoming: [UUID: Int] = [:]
   private var plans: [PlanNotice.Plan] = []
-  private var upcoming: [StudentPlanHandoff.Entry] = []
-  private var source: WorkoutPlanLoad?
-  private var repository: (any StudentPlanRepository)?
+  private struct Version: Hashable {
+    let id: UUID
+    let updatedAt: Date?
+    let count: Int
+  }
+  @ObservationIgnored private var details: [Version: Task<[StudentPlanDay]?, Never>] = [:]
   private var key: String? {
     request.map { "meetpr.planNotice.\($0.studentId).\($0.id)" }
   }
@@ -82,74 +87,96 @@ final class PlanNoticeSession {
     toast = nil
     dismissed = [:]
     dismissalDay = nil
+    deferredTrainingAt = nil
     seenTails = [:]
-    seenUpcoming = [:]
+    for task in details.values { task.cancel() }
+    details = [:]
   }
 
   func invalidate() {
     guard demo == nil else { return }
     ready = false
     plans = []
-    upcoming = []
-    source = nil
-    repository = nil
     presented = nil
     revision += 1
   }
 
   func receive(
     _ load: WorkoutPlanLoad, records: StudentWorkoutLogs, repository: any StudentPlanRepository
-  ) {
+  ) async {
     guard demo == nil, let request, let key, let plan = load.plan, load.isFresh else { return }
+    invalidate()
+    let generation = revision
     let entries = load.entries(for: request)
     guard !entries.isEmpty else { return }
-    guard records.isAuthoritative || store[key] != nil else { return }
+    let saved = store[key]
+    guard records.isAuthoritative || saved != nil || deferredTrainingAt != nil else { return }
     let history =
       request.firstRun?.hasSettledDay == true
       || entries.contains { $0.completedTrainingDays > 0 }
       || records.hasTraining(since: request.respondedAt, studentID: request.studentId)
-    let current = entries.filter { $0.id == plan.cycleID }
-    guard current.allSatisfy({ $0.totalTrainingDays == plan.days.count }) else { return }
-    self.repository = repository
-    source = load
-    upcoming = entries.filter { $0.status == .upcoming && $0.totalTrainingDays > 0 }
-    if upcoming.contains(where: { $0.totalTrainingDays > seenUpcoming[$0.id, default: 0] }) {
-      consumed = false
-    }
-    seenUpcoming = Dictionary(
-      upcoming.map { ($0.id, $0.totalTrainingDays) }, uniquingKeysWith: max)
-    let first = store[key] == nil
-    receive(
-      current.map {
+    var batch: [PlanNotice.Plan] = []
+    for entry in entries where entry.status != .past {
+      let publication = load.publications[entry.id]
+      let days: [StudentPlanDay]
+      if entry.id == plan.cycleID {
+        guard plan.days.count == entry.totalTrainingDays else { return }
+        days = plan.days
+      } else if entry.totalTrainingDays == 0 {
+        days = []
+      } else {
+        if let prior = saved?[entry.id], prior.count == entry.totalTrainingDays,
+          prior.updatedAt == publication?.updatedAt
+        {
+          continue
+        }
+        let version = Version(
+          id: entry.id, updatedAt: publication?.updatedAt, count: entry.totalTrainingDays)
+        guard
+          let fetched = await detail(
+            version, load: load, repository: repository, studentID: request.studentId),
+          revision == generation, !Task.isCancelled
+        else { return }
+        days = fetched
+      }
+      batch.append(
         .init(
-          id: $0.id, name: $0.name, status: .current, days: plan.days,
-          updatedAt: load.publications[$0.id]?.updatedAt)
-      }, hasHistory: history)
-    if first { acceptSummaries(key: key) }
+          id: entry.id, name: entry.name, status: entry.status, days: days,
+          updatedAt: publication?.updatedAt, publishedAt: publication?.publishedAt))
+    }
+    receive(batch, hasHistory: history)
   }
 
-  private func acceptSummaries(key: String) {
-    var record = store[key] ?? [:]
-    for entry in upcoming where !plans.contains(where: { $0.id == entry.id }) {
-      let update = source?.publications[entry.id]?.updatedAt
-      if let known = dismissed[entry.id], known.count == entry.totalTrainingDays,
-        known.updatedAt == update
-      {
-        record[entry.id] = known
-      } else if record[entry.id]?.count != entry.totalTrainingDays
-        || record[entry.id]?.updatedAt != update
-      {
-        record[entry.id] = .init(
-          last: nil, count: entry.totalTrainingDays, throughWeek: entry.weeks, updatedAt: update)
+  // Overlapping refreshes share the same request. Only successful versions are reusable.
+  private func detail(
+    _ version: Version, load: WorkoutPlanLoad, repository: any StudentPlanRepository,
+    studentID: UUID
+  ) async -> [StudentPlanDay]? {
+    if let task = details[version] { return await task.value }
+    let task = Task<[StudentPlanDay]?, Never> {
+      let plan: StudentPlanView?
+      if let backend = repository as? BackendStudentPlanRepository {
+        plan = try? await backend.freshPlan(
+          id: version.id, studentID: studentID, matching: load.publications[version.id])
+      } else {
+        plan = try? await repository.fetchPlan(id: version.id, studentID: studentID)
       }
+      guard let plan, plan.cycleID == version.id, plan.days.count == version.count else {
+        return nil
+      }
+      return plan.days
     }
-    if store[key] != record { store[key] = record }
+    details[version] = task
+    let days = await task.value
+    if days == nil, details[version] == task { details[version] = nil }
+    return days
   }
 
   func receive(_ plans: [PlanNotice.Plan], hasHistory: Bool) {
     guard let key else { return }
     let record = store[key]
-    let result = PlanNotice.evaluate(record: record, plans: plans, hasHistory: hasHistory)
+    let result = PlanNotice.evaluate(
+      record: record, plans: plans, hasHistory: hasHistory, trainedAt: deferredTrainingAt)
     if record != result.record { store[key] = result.record }
     for plan in plans {
       let tail = plan.days.map(PlanNotice.Position.init).max()
@@ -173,50 +200,8 @@ final class PlanNoticeSession {
     }
     guard let key else { return false }
     if consumed || !ready { return true }
-    let generation = revision
-    let record = store[key] ?? [:]
-    var candidate = currentNotice(record)
-    let available = upcoming.filter { entry in
-      guard !plans.contains(where: { $0.id == entry.id }) else { return false }
-      guard let prior = dismissed[entry.id] ?? record[entry.id] else { return true }
-      return prior.count != entry.totalTrainingDays
-        || prior.updatedAt != source?.publications[entry.id]?.updatedAt
-    }
-    let ordered =
-      available.filter { record[$0.id] == nil } + available.filter { record[$0.id] != nil }
-    for entry in ordered {
-      if candidate?.kind == .new || (candidate != nil && record[entry.id] != nil) { break }
-      guard let detail = try? await detail(for: entry),
-        generation == revision, !Task.isCancelled, self.key == key
-      else { return true }
-      if let prior = dismissed[entry.id]?.last,
-        let tail = detail.days.map(PlanNotice.Position.init).max(), tail <= prior
-      {
-        dismissed[entry.id] = .init(
-          last: tail, count: entry.totalTrainingDays, updatedAt: detail.updatedAt)
-      }
-      plans.append(detail)
-      let result = PlanNotice.evaluate(record: store[key], plans: [detail], hasHistory: false)
-      if result.record != store[key] { store[key] = result.record }
-      candidate = currentNotice(result.record)
-    }
-    presented = candidate
+    presented = currentNotice(store[key] ?? [:])
     return presented != nil
-  }
-
-  private func detail(for entry: StudentPlanHandoff.Entry) async throws -> PlanNotice.Plan? {
-    guard let repository, let request else { return nil }
-    let plan: StudentPlanView?
-    if let backend = repository as? BackendStudentPlanRepository {
-      plan = try await backend.freshPlan(id: entry.id, studentID: request.studentId)
-    } else {
-      plan = try await repository.fetchPlan(id: entry.id, studentID: request.studentId)
-    }
-    guard let plan, plan.cycleID == entry.id, plan.days.count == entry.totalTrainingDays
-    else { return nil }
-    return .init(
-      id: entry.id, name: entry.name, status: .upcoming, days: plan.days,
-      updatedAt: source?.publications[entry.id]?.updatedAt)
   }
 
   private func currentNotice(_ record: PlanNotice.Record) -> PlanNotice? {
@@ -252,17 +237,20 @@ final class PlanNoticeSession {
     consumed = true
   }
 
-  func recorded(_ log: StudentSetLog, binding: UUID?) {
+  func recorded(_ log: StudentSetLog, binding: UUID?, at submittedAt: Date? = nil) {
     guard log.filledBy == nil, log.completed || log.failed else { return }
-    acceptAll(studentID: log.studentID, binding: binding)
+    acceptAll(studentID: log.studentID, binding: binding, at: submittedAt ?? log.loggedAt)
   }
 
-  func acceptAll(studentID: UUID, binding: UUID?) {
-    guard binding == request?.id, studentID == request?.studentId, let key, ready else { return }
+  func acceptAll(studentID: UUID, binding: UUID?, at time: Date) {
+    guard binding == request?.id, studentID == request?.studentId, let key else { return }
+    guard ready else {
+      deferredTrainingAt = max(deferredTrainingAt ?? time, time)
+      return
+    }
     let accepted = PlanNotice.evaluate(record: nil, plans: plans, hasHistory: true).record
     let updated = (store[key] ?? [:]).merging(accepted) { _, latest in latest }
     if store[key] != updated { store[key] = updated }
-    acceptSummaries(key: key)
     dismissed = [:]
     dismissalDay = nil
     presented = nil

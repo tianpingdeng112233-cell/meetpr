@@ -96,7 +96,7 @@ extension PlanNoticeSessionTests {
 }
 
 extension PlanNoticeSessionTests {
-  @Test func upcomingDetailsAreLazyAndDoNotChangeTheDay() async throws {
+  @Test func upcomingDetailsLoadOnceBeforePresentationWithoutChangingTheDay() async throws {
     let fixture = HandoffWorkoutFixture()
     let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
     session.connect(studentID: student, request: binding())
@@ -110,7 +110,7 @@ extension PlanNoticeSessionTests {
     let selected = model.currentDay?.id
     await repository.publishNext()
     await model.refreshCurrentPlan(dayID: selected, studentID: student)
-    #expect(await repository.details == 0)
+    #expect(await repository.details == 1)
     #expect(await session.presentIfNeeded(eligible: true))
     #expect(session.presented?.isUpcoming == true)
     session.accept()
@@ -123,12 +123,26 @@ extension PlanNoticeSessionTests {
   }
 }
 
-private actor NoticeRepository: StudentPlanRepository {
+actor NoticeRepository: StudentPlanRepository {
   let fixture: HandoffWorkoutFixture
+  var visible: [Int]?
+  var unavailable = false
+  func publish(_ days: [Int], unavailable: Bool = false) {
+    visible = days
+    published = true
+    self.unavailable = unavailable
+  }
   var extended = false
   func extend() { extended = true }
   private var next: StudentPlanView {
     let plan = fixture.upcoming
+    if let visible {
+      return StudentPlanView(
+        cycleID: plan.cycleID, weekIndex: 1, startDate: plan.startDate,
+        days: visible.map {
+          StudentPlanDay(id: UUID(), dayOfWeek: $0, date: .distantFuture, exercises: [])
+        })
+    }
     guard extended else { return plan }
     let extra = StudentPlanDay(id: UUID(), weekNumber: 3, date: .distantFuture, exercises: [])
     return StudentPlanView(
@@ -167,6 +181,7 @@ private actor NoticeRepository: StudentPlanRepository {
   func fetchCycleDays(studentID: UUID) async throws -> [StudentPlanDay] { fixture.current.days }
   func fetchPlan(id: UUID, studentID: UUID) async throws -> StudentPlanView? {
     details += 1
+    if unavailable { throw URLError(.notConnectedToInternet) }
     return next
   }
 }
@@ -289,7 +304,7 @@ extension PlanNoticeSessionTests {
     #expect(await cold.presentIfNeeded(eligible: true) == false)
     cold.connect(studentID: student, request: binding())
     cold.receive([plan], hasHistory: false)
-    cold.acceptAll(studentID: student, binding: request.id)
+    cold.acceptAll(studentID: student, binding: request.id, at: .distantPast)
     #expect(await cold.presentIfNeeded(eligible: true))
     #expect(cold.presented?.planID == plan.id)
   }
@@ -325,18 +340,18 @@ extension PlanNoticeSessionTests {
     let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
     let request = binding()
     session.connect(studentID: student, request: request)
-    session.receive(
+    await session.receive(
       WorkoutPlanLoad(plan: current, isFresh: false),
       records: .init(planned: [], added: []), repository: repository)
     _ = await session.presentIfNeeded(eligible: true)
     #expect(session.presented == nil)
-    session.receive(
+    await session.receive(
       WorkoutPlanLoad(plan: current),
       records: .init(planned: [], added: [], isAuthoritative: false),
       repository: repository)
     _ = await session.presentIfNeeded(eligible: true)
     #expect(session.presented == nil)
-    session.receive(
+    await session.receive(
       WorkoutPlanLoad(plan: current), records: .init(planned: [], added: []), repository: repository
     )
     let filled = StudentSetLog(
@@ -380,6 +395,6 @@ extension PlanNoticeSessionTests {
     _ = await session.presentIfNeeded(eligible: false)
     await model.refreshCurrentPlan(dayID: model.currentDay?.id, studentID: student)
     #expect(await session.presentIfNeeded(eligible: true) == false)
-    #expect(await repository.details == (byButton ? 2 : 1))
+    #expect(await repository.details == 2)
   }
 }

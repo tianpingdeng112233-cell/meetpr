@@ -24,12 +24,17 @@ struct PlanNotice: Equatable, Sendable {
     let status: StudentPlanHandoff.Status
     let days: [StudentPlanDay]
     var updatedAt: Date?
+    var publishedAt: Date?
+
+    func existed(at time: Date) -> Bool {
+      guard let updatedAt else { return false }
+      return updatedAt <= time && (publishedAt ?? updatedAt) <= time
+    }
   }
 
   struct Receipt: Codable, Equatable, Sendable {
     let last: Position?
     let count: Int
-    var throughWeek: Int?
     let updatedAt: Date?
   }
   typealias Record = [UUID: Receipt]
@@ -43,7 +48,9 @@ struct PlanNotice: Equatable, Sendable {
   let days: [StudentPlanDay]
   let isUpcoming: Bool
 
-  static func evaluate(record: Record?, plans: [Plan], hasHistory: Bool)
+  static func evaluate(
+    record: Record?, plans: [Plan], hasHistory: Bool, trainedAt: Date? = nil
+  )
     -> (notice: PlanNotice?, record: Record)
   {
     var result = record ?? [:]
@@ -52,20 +59,16 @@ struct PlanNotice: Equatable, Sendable {
       let ordered = StudentPlanSequence(days: plan.days).orderedDays
       let receipt = Receipt(
         last: ordered.last.map(Position.init), count: ordered.count, updatedAt: plan.updatedAt)
-      if plan.status == .past || ordered.allSatisfy({ $0.completedAt != nil })
-        || (record == nil && (hasHistory || plan.status != .current))
-      {
+      let silent =
+        (record == nil && (hasHistory || plan.status != .current))
+        || trainedAt.map { plan.existed(at: $0) } == true
+      if silent || plan.status == .past || ordered.allSatisfy({ $0.completedAt != nil }) {
         result[plan.id] = receipt
         continue
       }
       let previous = result[plan.id]
-      // Handoff-only baselines lack the original slots. A newly visible day
-      // beyond the old plan length is provably new. Never infer a tail from
-      // the first N days of the edited plan (middle insertions shift indices).
       let additional = ordered.filter { day in
-        if let last = previous?.last { return last < Position(day) }
-        if let week = previous?.throughWeek { return day.weekNumber > week }
-        return true
+        previous?.last.map { $0 < Position(day) } ?? true
       }
       guard !additional.isEmpty else {
         result[plan.id] = receipt

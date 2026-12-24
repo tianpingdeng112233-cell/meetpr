@@ -48,10 +48,13 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
     }
   }
 
-  func freshPlan(id: UUID, studentID: UUID) async throws -> StudentPlanView? {
+  func freshPlan(id: UUID, studentID: UUID, matching summary: PlanDTO? = nil) async throws
+    -> StudentPlanView?
+  {
     let token = try await session.accessToken()
     let revision = dateWrites.revision
     let detail = try await api.plan(id: id, accessToken: token)
+    if let summary, !detail.plan.matchesNoticeVersion(summary) { return nil }
     let tree = detail.toDomain()
     guard tree.plan.traineeID == studentID else { return nil }
     let exercises = try await exerciseCatalog(accessToken: token)
@@ -211,7 +214,9 @@ extension BackendStudentPlanRepository {
       projection, studentID: studentID, since: revision, current: true)
     let publications = Dictionary(
       response.plans.map { ($0.plan.id, $0.plan) }, uniquingKeysWith: { first, _ in first })
-    return WorkoutPlanLoad(plan: current, publications: publications)
+    return WorkoutPlanLoad(
+      plan: current, isFresh: publications[planID].map(detail.plan.matchesNoticeVersion) == true,
+      publications: publications)
   }
 
   private func exerciseCatalog(accessToken: String) async throws -> [Exercise] {
@@ -333,5 +338,13 @@ extension BackendStudentPlanRepository: WeekDateRepository {
 
   func markWeekDateIntroSeen(studentID: UUID) async throws {
     try await api.markWeekDateIntroSeen(accessToken: weekDateToken(for: studentID))
+  }
+}
+
+extension PlanDTO {
+  fileprivate func matchesNoticeVersion(_ summary: PlanDTO) -> Bool {
+    id == summary.id && traineeID == summary.traineeID && coachID == summary.coachID
+      && status == .published && publishedAt == summary.publishedAt
+      && updatedAt == summary.updatedAt
   }
 }
