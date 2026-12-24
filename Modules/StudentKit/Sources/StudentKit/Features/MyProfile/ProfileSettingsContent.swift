@@ -80,8 +80,8 @@ private struct FinishReminderPreferenceRow: View {
 
   var body: some View {
     Toggle(StudentStrings.localized(.finishReminder), isOn: $enabled)
-      .toggleStyle(.switch)
-      .font(.MeetPR.body(size: MeetPRFontMetrics.size15))
+      .toggleStyle(SettingsToggleStyle())
+      .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .semibold))
       .foregroundStyle(Color.MeetPR.textPrimary)
       .frame(minHeight: MeetPRSpacing.point52)
       .padding(.horizontal, MeetPRSpacing.space4)

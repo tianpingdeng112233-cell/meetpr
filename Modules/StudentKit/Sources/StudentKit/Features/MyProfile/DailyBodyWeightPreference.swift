@@ -24,13 +24,13 @@ struct DailyBodyWeightPreferenceRow: View {
           .foregroundStyle(Color.MeetPR.textSecondary)
       }
     }
-    .toggleStyle(DailyBodyWeightToggleStyle())
+    .toggleStyle(SettingsToggleStyle())
     .padding(MeetPRSpacing.space4)
     .accessibilityIdentifier("settings.dailyBodyWeight")
   }
 }
 
-private struct DailyBodyWeightToggleStyle: ToggleStyle {
+struct SettingsToggleStyle: ToggleStyle {
   func makeBody(configuration: Configuration) -> some View {
     HStack(spacing: MeetPRSpacing.space3) {
       configuration.label
