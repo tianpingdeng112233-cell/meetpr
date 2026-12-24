@@ -6,6 +6,8 @@ import Observation
   let completionGate: WorkoutCompletionGate
   var videoCompletion: VideoCompletionCoordinator?
   let studentID: UUID
+  /// Captured before startup uploads can drain the queue ahead of the first ledger read.
+  let latestRestoredTraining: Date?
   private(set) var records: [PendingSetRecord]
   private(set) var revision = 0
   private(set) var isOffline = false
@@ -30,9 +32,7 @@ import Observation
   init(
     studentID: UUID, storage: any SetSyncStorage,
     now: @escaping @MainActor () -> Date = { Date() },
-    sleep: @escaping @MainActor (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    },
+    sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     send: @escaping @MainActor (PendingSetRecord) async throws -> SetSyncReceipt
   ) throws {
     completionGate = try WorkoutCompletionGate(studentID: studentID, storage: storage)
@@ -41,9 +41,16 @@ import Observation
     self.send = send
     self.sleep = sleep
     self.now = now
-    records =
-      try storage.read(account: studentID, name: "sets")
-      .map { try JSONDecoder().decode([PendingSetRecord].self, from: $0) } ?? []
+    let data = try storage.read(account: studentID, name: "sets")
+    let rows = try data.map { try JSONDecoder().decode([PendingSetRecord].self, from: $0) } ?? []
+    records = rows
+    let lastSet = rows.lazy.filter {
+      $0.studentID == studentID && $0.isPending && !$0.deleting && $0.draft.filledBy == nil
+    }.map {
+      StudentSetLog.resolvedLoggedAt(serverLoggedAt: $0.recordedAt, loggedDate: $0.loggedDate)
+    }.max()
+    let lastCompletion = completionGate.pendingDays.map(completionGate.requestedAt).max()
+    latestRestoredTraining = [lastSet, lastCompletion].compactMap { $0 }.max()
     try pruneReceipts()
   }
 

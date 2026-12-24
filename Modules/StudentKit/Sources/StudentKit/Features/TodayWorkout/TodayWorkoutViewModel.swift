@@ -772,8 +772,10 @@ public final class TodayWorkoutViewModel {
     guard !Task.isCancelled, let planNotices, planNotices.request?.studentId == studentID,
       source.isFresh, case .loaded = state
     else { return }
+    let restored = setSyncQueue?.studentID == studentID ? setSyncQueue?.latestRestoredTraining : nil
     await planNotices.receive(
-      source, records: planLogsSnapshot?.noticeHistory, repository: plans)
+      source, records: planLogsSnapshot?.noticeHistory, restoredTraining: restored,
+      repository: plans)
   }
 
   private func apply(_ snapshot: LoadedDaySnapshot) {

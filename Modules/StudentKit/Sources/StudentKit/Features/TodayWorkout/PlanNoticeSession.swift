@@ -107,7 +107,8 @@ final class PlanNoticeSession {
   }
 
   func receive(
-    _ load: WorkoutPlanLoad, records: StudentWorkoutLogs?, repository: any StudentPlanRepository
+    _ load: WorkoutPlanLoad, records: StudentWorkoutLogs?, restoredTraining: Date? = nil,
+    repository: any StudentPlanRepository
   ) async {
     guard demo == nil, let request, let key, let plan = load.plan, load.isFresh else { return }
     invalidate()
@@ -120,7 +121,9 @@ final class PlanNoticeSession {
     let history =
       request.firstRun?.hasSettledDay == true
       || entries.contains { $0.completedTrainingDays > 0 }
-      || records?.hasTraining(since: request.respondedAt, studentID: request.studentId) == true
+      || records?.hasTraining(
+        since: request.respondedAt, studentID: request.studentId, restored: restoredTraining)
+        == true
     var batch: [PlanNotice.Plan] = []
     for entry in entries where entry.status != .past {
       let publication = load.publications[entry.id]
@@ -277,9 +280,10 @@ final class PlanNoticeSession {
 }
 
 extension StudentWorkoutLogs {
-  fileprivate func hasTraining(since start: Date?, studentID: UUID) -> Bool {
+  fileprivate func hasTraining(since start: Date?, studentID: UUID, restored: Date?) -> Bool {
     guard let start else { return false }
     let firstDay = WorkoutDatePolicy.deviceCalendar.startOfDay(for: start)
+    if let restored, restored >= firstDay { return true }
     return planned.contains {
       $0.studentID == studentID && $0.loggedAt >= firstDay && $0.filledBy == nil
     } || added.contains { $0.studentID == studentID && $0.loggedAt >= firstDay }

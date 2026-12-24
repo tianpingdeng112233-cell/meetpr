@@ -1,5 +1,6 @@
 import CoreModels
 import Foundation
+import RepositoryContracts
 import Testing
 
 @testable import StudentKit
@@ -277,5 +278,101 @@ extension PlanNoticeSessionTests {
     await model.returnToCurrentPlan()
     #expect(model.planProjection?.cycleID == second.cycleID)
     #expect(!model.browsingPastPlan && !model.isPreviewingPlan)
+  }
+}
+
+extension PlanNoticeSessionTests {
+  @Test(arguments: ["edited", "checked", "before", "deleting", "filled", "draft", "uploaded"])
+  func restoredSetsCountFromBindingDayOnly(kind: String) async throws {
+    let fixture = HandoffWorkoutFixture()
+    let day = try #require(fixture.current.days.last)
+    let storage = MemorySetSyncStorage()
+    let previous = try SetSyncQueue(studentID: student, storage: storage) {
+      .planned($0.plannedLog)
+    }
+    let midnight = WorkoutDatePolicy.deviceCalendar.startOfDay(
+      for: Date(timeIntervalSince1970: 864000))
+    let recorded = midnight.addingTimeInterval(kind == "before" ? -1 : 12 * 3600)
+    var draft = try #require(TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: []).first)
+    draft.actualWeight = 65
+    draft.completed = kind == "checked" || kind == "filled"
+    if kind == "filled" { draft.filledBy = "hold" }
+    if kind == "deleting" { draft.loggedSetID = UUID() }
+    if kind == "draft" {
+      try previous.storeDraft(dayID: day.id, trainingDate: day.date, draft: draft)
+    } else {
+      try previous.enqueue(
+        dayID: day.id, trainingDate: day.date, draft: draft, recordedAt: recorded,
+        deleting: kind == "deleting")
+    }
+    let restored = try SetSyncQueue(studentID: student, storage: storage) {
+      .planned($0.plannedLog)
+    }
+    #expect(restored.pendingCount == (kind == "draft" ? 0 : 1))
+    if kind == "uploaded" {
+      await restored.drain()
+      #expect(restored.pendingCount == 0)
+    }
+    try await verifyRestoredHistory(
+      fixture, queue: restored, boundAt: midnight.addingTimeInterval(18 * 3600),
+      silent: ["edited", "checked", "uploaded"].contains(kind))
+  }
+
+  @Test(arguments: ["pending", "uploaded", "before"])
+  func restoredCompletionCountsEvenIfUploadedBeforeNotice(kind: String) async throws {
+    let fixture = HandoffWorkoutFixture()
+    let day = try #require(fixture.current.days.last)
+    let storage = MemorySetSyncStorage()
+    let previous = try SetSyncQueue(studentID: student, storage: storage) {
+      .planned($0.plannedLog)
+    }
+    try previous.completionGate.request(dayID: day.id)
+    let restored = try SetSyncQueue(studentID: student, storage: storage) {
+      .planned($0.plannedLog)
+    }
+    let gate = restored.completionGate
+    #expect(gate.pendingDays == [day.id])
+    let midnight = WorkoutDatePolicy.deviceCalendar.startOfDay(for: gate.requestedAt(dayID: day.id))
+    if kind == "uploaded" {
+      _ = try await gate.completeIfReady(dayID: day.id, setsSynced: true, videosDelivered: true) {
+        PlanDayCompletion(
+          id: UUID(), dayID: day.id, studentID: student, source: "manual", completedAt: .now)
+      }
+      #expect(gate.pendingDays.isEmpty)
+    }
+    try await verifyRestoredHistory(
+      fixture, queue: restored, boundAt: midnight.addingTimeInterval(kind == "before" ? 172800 : 0),
+      silent: kind != "before")
+  }
+
+  private func verifyRestoredHistory(
+    _ fixture: HandoffWorkoutFixture, queue: SetSyncQueue, boundAt: Date, silent: Bool
+  ) async throws {
+    let repository = NoticeRepository(fixture: fixture)
+    await repository.clearCompletions()
+    let request = BindRequest(
+      id: UUID(), studentId: student, coachId: coach, status: .accepted,
+      submittedAt: boundAt, respondedAt: boundAt, expiredAt: .distantFuture)
+    let store = PlanNoticeStore(defaults: nil)
+    let session = PlanNoticeSession(store: store)
+    session.connect(studentID: student, request: request)
+    let model = TodayWorkoutViewModel(
+      plans: repository, logs: InMemoryStudentTrainingLogRepository(completeHistory: true),
+      setSyncQueue: queue)
+    model.planNotices = session
+    let day = try #require(fixture.current.days.last)
+    await model.load(dayID: day.id, studentID: student)
+    await model.refreshCurrentPlan(dayID: day.id, studentID: student)
+    #expect(session.ready)
+    _ = await session.presentIfNeeded(eligible: true)
+    let record = try #require(store["meetpr.planNotice.\(student).\(request.id)"])
+    let id = fixture.current.cycleID
+    if silent {
+      #expect(session.presented == nil)
+      #expect(record[id]?.last == PlanNotice.Position(day))
+    } else {
+      #expect(session.presented?.planID == id)
+      #expect(record[id] == nil)
+    }
   }
 }
