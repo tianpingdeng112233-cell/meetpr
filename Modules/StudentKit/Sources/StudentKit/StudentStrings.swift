@@ -46,6 +46,22 @@ enum StudentStrings {
     static let exerciseCoach = Key("student.exerciseCoach")
     static let setResultProgress = Key(
       "student.setResultProgress", one: "student.setResultProgress.one", countIndex: 1)
+    static let noticeNew = Key("student.planNotice.new")
+    static let noticeExtension = Key("student.planNotice.extension")
+    static let noticeCount = Key(
+      "student.planNotice.count", one: "student.planNotice.count.one", countIndex: 1)
+    static let noticeWhole = Key(
+      "student.planNotice.whole", one: "student.planNotice.whole.one", countIndex: 1)
+    static let noticePartial = Key(
+      "student.planNotice.partial", one: "student.planNotice.partial.one", countIndex: 1)
+    static let noticeMore = Key("student.planNotice.more")
+    static let noticeHint = Key("student.planNotice.hint")
+    static let noticeAccept = Key("student.planNotice.accept")
+    static let noticeAccepted = Key("student.planNotice.accepted")
+    static let noticeAdded = Key("student.planNotice.added")
+    static let noticePartialAccepted = Key(
+      "student.planNotice.partialAccepted", one: "student.planNotice.partialAccepted.one",
+      countIndex: 1)
     static let weekDatesTitle = Key("student.weekDates.title")
     static let weekDatesDetail = Key("student.weekDates.detail")
     static let weekDatesOk = Key("student.weekDates.ok")
@@ -1664,7 +1680,8 @@ enum StudentStrings {
   static func replacing(
     _ key: Key,
     values: [String],
-    locale: Locale = .current
+    locale: Locale = .current,
+    explicitLanguage: Bool = false
   ) -> String {
     let localizedKey: Key
     if isEnglish(locale),
@@ -1677,7 +1694,10 @@ enum StudentStrings {
       localizedKey = key
     }
 
-    return values.enumerated().reduce(localized(localizedKey, locale: locale)) { result, pair in
+    let template =
+      explicitLanguage
+      ? localizedInLanguage(localizedKey, locale: locale) : localized(localizedKey, locale: locale)
+    return values.enumerated().reduce(template) { result, pair in
       result.replacing("{\(pair.offset)}", with: pair.element)
     }
   }

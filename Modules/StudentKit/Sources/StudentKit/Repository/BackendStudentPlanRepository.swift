@@ -11,7 +11,7 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
   private var catalog: [UUID: Exercise] = [:]
   private var catalogRefreshTask: Task<[Exercise], any Error>?
   private var dateWrites = WeekDateWrites()
-  private var planRefreshTasks: [UUID: Task<StudentPlanView?, any Error>] = [:]
+  private var planRefreshTasks: [UUID: Task<WorkoutPlanLoad, any Error>] = [:]
 
   public init(
     api: APIClient,
@@ -38,17 +38,7 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
 
   public func fetchPlan(id: UUID, studentID: UUID) async throws -> StudentPlanView? {
     do {
-      let token = try await session.accessToken()
-      let revision = dateWrites.revision
-      let detail = try await api.plan(id: id, accessToken: token)
-      let tree = detail.toDomain()
-      guard tree.plan.traineeID == studentID else { return nil }
-      let exercises = try await exerciseCatalog(accessToken: token)
-      var plan = StudentPlanProjection.project(tree: tree, catalog: exercises, weekIndex: 1)
-      plan.dateWindow = detail.dateWindow
-      plan.actualCompletionDateEnabled = detail.actualCompletionDateEnabled
-      plan.handoff = await cache.loadPlan(studentID: studentID)?.handoff
-      return try await cacheProjection(plan, studentID: studentID, since: revision, current: false)
+      return try await freshPlan(id: id, studentID: studentID)
     } catch {
       if error.isTaskCancellation { throw error }
       if error is URLError, let cached = await cache.loadPlan(id: id, studentID: studentID) {
@@ -56,6 +46,20 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
       }
       throw error
     }
+  }
+
+  func freshPlan(id: UUID, studentID: UUID) async throws -> StudentPlanView? {
+    let token = try await session.accessToken()
+    let revision = dateWrites.revision
+    let detail = try await api.plan(id: id, accessToken: token)
+    let tree = detail.toDomain()
+    guard tree.plan.traineeID == studentID else { return nil }
+    let exercises = try await exerciseCatalog(accessToken: token)
+    var plan = StudentPlanProjection.project(tree: tree, catalog: exercises, weekIndex: 1)
+    plan.dateWindow = detail.dateWindow
+    plan.actualCompletionDateEnabled = detail.actualCompletionDateEnabled
+    plan.handoff = await cache.loadPlan(studentID: studentID)?.handoff
+    return try await cacheProjection(plan, studentID: studentID, since: revision, current: false)
   }
 
   public func fetchPlan(containing dayID: UUID, studentID: UUID) async throws -> StudentPlanView? {
@@ -75,17 +79,24 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
   }
 
   public func fetchCurrentPlan(studentID: UUID) async throws -> StudentPlanView? {
+    try await workoutPlan(studentID: studentID, allowCache: true).plan
+  }
+
+  func workoutPlan(studentID: UUID, allowCache: Bool) async throws -> WorkoutPlanLoad {
     do {
-      return try await refreshCurrentPlan(studentID: studentID)
+      return try await refreshCurrentPlanFromBackend(studentID: studentID)
     } catch {
-      if error.isTaskCancellation { throw error }
-      if let cached = await cache.loadPlan(studentID: studentID) { return cached }
+      if allowCache, !error.isTaskCancellation,
+        let cached = await cache.loadPlan(studentID: studentID)
+      {
+        return WorkoutPlanLoad(plan: cached, isFresh: false)
+      }
       throw error
     }
   }
 
   public func refreshCurrentPlan(studentID: UUID) async throws -> StudentPlanView? {
-    try await refreshCurrentPlanFromBackend(studentID: studentID)
+    try await refreshCurrentPlanFromBackend(studentID: studentID).plan
   }
 
   public func fetchDay(studentID: UUID, dayID: UUID) async throws -> StudentPlanDay? {
@@ -159,14 +170,15 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
       studentID: studentID
     )
   }
+}
 
-  @discardableResult
-  private func refreshCurrentPlanFromBackend(studentID: UUID) async throws -> StudentPlanView? {
+extension BackendStudentPlanRepository {
+  private func refreshCurrentPlanFromBackend(studentID: UUID) async throws -> WorkoutPlanLoad {
     if let task = planRefreshTasks[studentID] {
       return try await task.value
     }
-    let task: Task<StudentPlanView?, any Error> = Task { [weak self] in
-      guard let self else { return nil }
+    let task: Task<WorkoutPlanLoad, any Error> = Task { [weak self] in
+      guard let self else { throw CancellationError() }
       return try await self.performPlanRefresh(studentID: studentID)
     }
     planRefreshTasks[studentID] = task
@@ -174,13 +186,13 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
     return try await task.value
   }
 
-  private func performPlanRefresh(studentID: UUID) async throws -> StudentPlanView? {
+  private func performPlanRefresh(studentID: UUID) async throws -> WorkoutPlanLoad {
     let token = try await session.accessToken()
     let response = try await api.planHandoff(studentID: studentID, accessToken: token)
     let planID = response.currentPlanID
     guard let planID else {
       await cache.removePlan(studentID: studentID)
-      return nil
+      return WorkoutPlanLoad(plan: nil)
     }
 
     let revision = dateWrites.revision
@@ -195,8 +207,11 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
     projection.dateWindow = detail.dateWindow
     projection.actualCompletionDateEnabled = detail.actualCompletionDateEnabled
     projection.handoff = response.handoff
-    return try await cacheProjection(
+    let current = try await cacheProjection(
       projection, studentID: studentID, since: revision, current: true)
+    let publications = Dictionary(
+      response.plans.map { ($0.plan.id, $0.plan) }, uniquingKeysWith: { first, _ in first })
+    return WorkoutPlanLoad(plan: current, publications: publications)
   }
 
   private func exerciseCatalog(accessToken: String) async throws -> [Exercise] {

@@ -21,6 +21,7 @@ public struct StudentRootView: View {
   @State private var meetResults: MeetResultStore
   @State private var weightEntry: BodyWeightEntryModel
   @State private var finishConfirmation = FinishConfirmationPresentation()
+  @State private var planNotices: PlanNoticeSession
   @State private var weekDates: WeekDateSession
   @State private var workoutKeypad = WorkoutKeypadSession()
   @State private var profileNavigationActive = false
@@ -124,6 +125,8 @@ public struct StudentRootView: View {
     self.profileCoach = activeCoach
     self.studentID = studentID
     self.plans = plans
+    let demo = plans is InMemoryStudentPlanRepository ? PlanNoticeDemo.selected : nil
+    _planNotices = State(initialValue: PlanNoticeSession(demo: demo))
     _weekDates = State(initialValue: WeekDateSession(studentID: studentID, plans: plans))
     self.logs = logs
     self.e1rm = e1rm
@@ -227,7 +230,9 @@ public struct StudentRootView: View {
       self._notifications = State(initialValue: nil)
     }
   }
+}
 
+extension StudentRootView {
   public var body: some View {
     studentTabs
       .overlay(alignment: .bottom) {
@@ -237,9 +242,14 @@ public struct StudentRootView: View {
             .allowsHitTesting(false)
         }
       }
-      .accessibilityHidden(weekDates.showIntro)
+      .allowsHitTesting(planNotices.presented == nil)
+      .accessibilityHidden(weekDates.showIntro || planNotices.presented != nil)
       .overlay {
-        if weekDates.showIntro {
+        if let notice = planNotices.presented {
+          PlanNoticeView(
+            copy: PlanNoticeText(notice, coach: planNotices.request?.coachDisplayName),
+            close: { planNotices.dismiss() }, accept: planNotices.accept)
+        } else if weekDates.showIntro {
           WeekDateIntro(onDismiss: weekDates.acknowledgeIntro)
         }
       }
@@ -316,6 +326,7 @@ extension StudentRootView {
           onOpenCoach: { if notifications != nil { selectedTab = .coach } }
         )
         .environment(weekDates)
+        .environment(planNotices)
         .environment(finishConfirmation)
         .environment(workoutKeypad)
         .environment(meetResults)

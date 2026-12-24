@@ -43,6 +43,7 @@ public final class TodayWorkoutViewModel {
     let cycleID: UUID
     let publishedAt: Date?
     var logs: [StudentSetLog]
+    let isAuthoritative: Bool
     var lastReconciliation: (generation: Int, date: Date)?
   }
 
@@ -76,6 +77,7 @@ public final class TodayWorkoutViewModel {
   var accessoryVideosLoaded = false
   private(set) var accessorySavingIDs: Set<UUID> = []
   private(set) var accessoryBatchInFlight = false
+  @ObservationIgnored weak var planNotices: PlanNoticeSession?
   @ObservationIgnored var telemetry = WorkoutTelemetry()
   let restRing: RestRingSession
   private var lastRestSetID: UUID?
@@ -210,9 +212,11 @@ public final class TodayWorkoutViewModel {
     preservingSelectionFor conflictPlan: UUID? = nil, isSafe: @escaping () -> Bool = { true }
   ) async {
     guard canBrowsePlan, isSafe(), handoffIsSynced, let studentID = currentStudentID else { return }
+    planNotices?.invalidate()
     let canApply = navigationGuard { isSafe() && self.handoffIsSynced }
     do {
-      let plan = try await plans.refreshCurrentPlan(studentID: studentID)
+      let source = try await WorkoutPlanLoad.read(from: plans, studentID: studentID)
+      let plan = source.plan
       guard canApply() else { return }
       if let conflictPlan, let plan, plan.cycleID == conflictPlan,
         let currentDay, plan.days.contains(where: { $0.id == currentDay.id })
@@ -226,6 +230,7 @@ public final class TodayWorkoutViewModel {
           generation: loadGeneration, recordingGeneration: recordingGeneration,
           allowsCycleChange: true, isSafe: canApply)
       else { return }
+      receivePlanNotices(source, studentID: studentID)
       browsingPastPlan = false
       if !isPreviewingPlan { handoffCurrentPlan = nil }
       if conflictPlan != nil { weekDates?.selectionRevision += 1 }
@@ -376,6 +381,7 @@ public final class TodayWorkoutViewModel {
       swipeHint.cancel()
       lastRestSetID = nil
     }
+    planNotices?.invalidate()
     prepareForLoad(studentID: studentID)
     editedDraftFields = [:]
     beginPlanLoad()
@@ -444,6 +450,7 @@ public final class TodayWorkoutViewModel {
 
   func refreshCurrentPlan(dayID: UUID?, studentID: UUID) async {
     guard !browsingPastPlan else { return }
+    planNotices?.invalidate()
     currentStudentID = studentID
     let ringSettings = restTimerSettings.ringSettings(for: studentID)
     restRing.configure(student: studentID, settings: ringSettings) { [restTimerSettings] settings in
@@ -454,15 +461,17 @@ public final class TodayWorkoutViewModel {
     let startingRecordingGeneration = recordingGeneration
 
     do {
-      let refreshedPlan = try await plans.refreshCurrentPlan(studentID: studentID)
-      try await applyPlan(
-        refreshedPlan,
+      let source = try await WorkoutPlanLoad.read(from: plans, studentID: studentID)
+      if try await applyPlan(
+        source.plan,
         dayID: dayID,
         studentID: studentID,
         generation: generation,
         recordingGeneration: startingRecordingGeneration,
         onlyIfChanged: true
-      )
+      ) {
+        receivePlanNotices(source, studentID: studentID)
+      }
     } catch {
       // Automatic refresh is best-effort. Keep the usable workout and any
       // in-progress input instead of replacing it with an error surface.
@@ -474,7 +483,9 @@ public final class TodayWorkoutViewModel {
     studentID: UUID,
     at date: Date
   ) async {
-    guard planRefreshThrottle.refreshWhenReturning(at: date) == .full else { return }
+    let needsNoticeSource = planNotices?.request != nil && planNotices?.ready == false
+    guard planRefreshThrottle.refreshWhenReturning(at: date) == .full || needsNoticeSource
+    else { return }
     await refreshCurrentPlan(dayID: dayID, studentID: studentID)
   }
 
@@ -514,10 +525,11 @@ public final class TodayWorkoutViewModel {
     isInitialLoad: Bool
   ) async {
     do {
-      let (fetchedPlan, profile) = try await fetchPlanAndProfile(
-        preloadedPlan: nil,
-        studentID: studentID
-      )
+      async let profile = fetchOnboardingProfile(studentID: studentID)
+      let source = try await WorkoutPlanLoad.read(
+        from: plans, studentID: studentID, allowCache: true)
+      let fetchedPlan = source.plan
+      let loadedProfile = await profile
       guard canApplyLoad(generation, recordingGeneration: recordingGeneration) else {
         return
       }
@@ -527,10 +539,13 @@ public final class TodayWorkoutViewModel {
       } else {
         plan = fetchedPlan
       }
-      onboardingProfile = profile
-      try await applyPlan(
+      onboardingProfile = loadedProfile
+      if try await applyPlan(
         plan, dayID: dayID, studentID: studentID, generation: generation,
-        recordingGeneration: recordingGeneration)
+        recordingGeneration: recordingGeneration), plan?.cycleID == fetchedPlan?.cycleID
+      {
+        receivePlanNotices(source, studentID: studentID)
+      }
     } catch {
       handleLoadError(
         error,
@@ -549,7 +564,7 @@ public final class TodayWorkoutViewModel {
     recordingGeneration: Int
   ) async {
     let isInitialLoad = state == .loading
-    async let refreshedPlanTask = plans.refreshCurrentPlan(studentID: studentID)
+    async let refreshedPlanTask = WorkoutPlanLoad.read(from: plans, studentID: studentID)
     async let profileTask = fetchOnboardingProfile(studentID: studentID)
 
     // A live onboarding reader is required for registered-1RM percentage
@@ -585,16 +600,16 @@ public final class TodayWorkoutViewModel {
     onboardingProfile = profile
 
     do {
-      let refreshedPlan = try await refreshedPlanTask
-      guard refreshedPlan != preloadedPlan else { return }
-      try await applyPlan(
-        refreshedPlan,
-        dayID: dayID,
-        studentID: studentID,
-        generation: generation,
-        recordingGeneration: recordingGeneration,
-        onlyIfChanged: true
-      )
+      let source = try await refreshedPlanTask
+      guard canApplyLoad(generation, recordingGeneration: recordingGeneration) else { return }
+      if source.plan != preloadedPlan {
+        guard
+          try await applyPlan(
+            source.plan, dayID: dayID, studentID: studentID, generation: generation,
+            recordingGeneration: recordingGeneration, onlyIfChanged: true)
+        else { return }
+      }
+      receivePlanNotices(source, studentID: studentID)
     } catch {
       // The handed-off snapshot is already usable. A best-effort refresh must
       // not replace it with loading or error UI.
@@ -729,17 +744,16 @@ public final class TodayWorkoutViewModel {
     planContext = nextPlanContext
   }
 
-  private func fetchPlanAndProfile(
-    preloadedPlan: StudentPlanView?,
-    studentID: UUID
-  ) async throws -> (StudentPlanView?, OnboardingProfile?) {
-    async let profileTask = fetchOnboardingProfile(studentID: studentID)
-    async let planTask = Self.fetchPlan(
-      preloadedPlan: preloadedPlan,
-      from: plans,
-      studentID: studentID
-    )
-    return try await (planTask, profileTask)
+  private func receivePlanNotices(_ source: WorkoutPlanLoad, studentID: UUID) {
+    guard !Task.isCancelled, let planNotices, planNotices.request?.studentId == studentID,
+      source.isFresh, case .loaded = state
+    else { return }
+    let records =
+      addedHistorySnapshot
+      ?? StudentWorkoutLogs(
+        planned: planLogsSnapshot?.logs ?? [], added: addedLogs,
+        isAuthoritative: planLogsSnapshot?.isAuthoritative == true)
+    planNotices.receive(source, records: records, repository: plans)
   }
 
   private func apply(_ snapshot: LoadedDaySnapshot) {
@@ -828,17 +842,6 @@ public final class TodayWorkoutViewModel {
     } else {
       state = .error(Self.loadErrorMessage(for: error))
     }
-  }
-
-  private static func fetchPlan(
-    preloadedPlan: StudentPlanView?,
-    from plans: any StudentPlanRepository,
-    studentID: UUID
-  ) async throws -> StudentPlanView? {
-    if let preloadedPlan {
-      return preloadedPlan
-    }
-    return try await plans.fetchCurrentPlan(studentID: studentID)
   }
 
   /// Going offline must not drop the unit and registered 1RMs already on screen.
@@ -1354,6 +1357,7 @@ public final class TodayWorkoutViewModel {
     isCompletionMutationInFlight = true
     defer { isCompletionMutationInFlight = false }
     actionErrorMessage = nil
+    let binding = planNotices?.request?.id
     let requestedAt = now()
     guard presentsCelebration else {
       return await performDayCompletion(
@@ -1364,6 +1368,7 @@ public final class TodayWorkoutViewModel {
     if let fill { displayFilledRows(dayID: day.id, at: requestedAt, overrides: fill) }
     do {
       if try await deferForPendingDelivery(day, at: requestedAt) {
+        planNotices?.acceptAll(studentID: studentID, binding: binding)
         completionPhase = .celebration
         return true
       }
@@ -1381,6 +1386,7 @@ public final class TodayWorkoutViewModel {
       updatesPlanDays: false)
     let succeeded = await performDayCompletion(
       day, studentID: studentID, presentsCelebration: presentsCelebration, fill: fill)
+    if succeeded { planNotices?.acceptAll(studentID: studentID, binding: binding) }
     if !succeeded, fill != nil, let originalRows, currentDay?.id == day.id {
       restoreUnconfirmedFill(day: day, originals: originalRows)
     }
@@ -1597,6 +1603,7 @@ public final class TodayWorkoutViewModel {
     guard let studentID = currentStudentID, let day = currentDay else {
       return .partialFailure(writtenCount: 0, failedIndex: 0)
     }
+    let binding = planNotices?.request?.id
     beginQuickLog(day: day, plan: plan)
     actionErrorMessage = nil
     recordingGeneration += 1
@@ -1618,6 +1625,7 @@ public final class TodayWorkoutViewModel {
       }
       do {
         let persisted = try await logs.recordSet(entry.log)
+        planNotices?.recorded(persisted, binding: binding)
         telemetry.backfilled(entry.draft, log: persisted, operation: operation)
         quickLogWrittenSlots.insert(slot)
         mergePersistedLog(persisted)
@@ -1908,9 +1916,11 @@ public final class TodayWorkoutViewModel {
     let registeredOneRMKg = onboardingProfile?.registeredOneRMKg(for: family)
 
     do {
+      let binding = planNotices?.request?.id
       let previouslyCompleted = drafts[rowIndex].completed
       let recorder = telemetry.capture()
       let persisted = try await logs.recordSet(log)
+      planNotices?.recorded(persisted, binding: binding)
       telemetry.logged(draft, completed: completed, failed: failed, recorder: recorder)
       mergePersistedLog(persisted)
       await repairChangedSetHistory(draft, setID: persisted.id, studentID: studentID)
@@ -2169,9 +2179,11 @@ public final class TodayWorkoutViewModel {
       return planLogsSnapshot.logs
     }
     let fetched: [StudentSetLog]
+    var isAuthoritative = true
     if let repository = logs as? any StudentAddedLogRepository {
       let all = try await repository.fetchAllLogs(
         studentID: studentID, in: Self.planRange(for: plan, now: now()))
+      isAuthoritative = all.isAuthoritative
       fetched = all.planned
       addedLogs = all.added
     } else {
@@ -2181,7 +2193,7 @@ public final class TodayWorkoutViewModel {
     planLogsSnapshot = PlanLogsSnapshot(
       cycleID: plan.cycleID,
       publishedAt: plan.publishedAt,
-      logs: fetched
+      logs: fetched, isAuthoritative: isAuthoritative
     )
     return fetched
   }
@@ -2617,7 +2629,11 @@ extension TodayWorkoutViewModel {
       reps: draft.actualReps ?? 0, rpe: draft.actualRPE, actualRIR: draft.actualRIR,
       completed: completed)
     do {
+      let binding = planNotices?.request?.id
       let saved = try await repository.recordAddedSet(log)
+      if saved.completed || saved.failed {
+        planNotices?.acceptAll(studentID: studentID, binding: binding)
+      }
       addedDatePins[day.id, default: [:]][draft.exerciseID] = pinned
       applyAddedRecord(saved, dayID: day.id, draftID: draft.id)
       await refreshCompletion(for: day.id, studentID: studentID)
@@ -2879,6 +2895,9 @@ extension TodayWorkoutViewModel {
       // enqueue publishes/wakes its worker only after the atomic disk write.
       actionErrorMessage = Self.recordingErrorMessage(for: error)
       return false
+    }
+    if completed || failed {
+      planNotices?.acceptAll(studentID: setSyncQueue.studentID, binding: planNotices?.request?.id)
     }
     telemetry.logged(
       drafts[rowIndex], completed: completed, failed: failed, recorder: telemetry.capture())
