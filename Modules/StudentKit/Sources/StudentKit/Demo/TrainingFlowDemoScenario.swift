@@ -66,12 +66,19 @@ enum TrainingFlowDemoScenario {
       let reps: Int
       let weight: Decimal?
       let rpe: Decimal
+      var note: String?
     }
     let slots = [
-      Slot(name: "竞技卧推", english: "Competition Bench Press", sets: 4, reps: 3, weight: nil, rpe: 8),
-      Slot(name: "暂停卧推", english: "Paused Bench Press", sets: 3, reps: 5, weight: 82.5, rpe: 7),
+      Slot(
+        name: "竞技卧推", english: "Competition Bench Press", sets: 4, reps: 3, weight: nil, rpe: 8,
+        note: "脚跟踩稳，杠铃在胸口停稳再推。"),
+      Slot(
+        name: "暂停卧推", english: "Paused Bench Press", sets: 3, reps: 5, weight: 82.5, rpe: 7,
+        note: "下放两秒，胸口停满一秒再推。今天要是觉得重，就减 2.5 kg，先保证动作。"),
       Slot(name: "杠铃划船", english: "Barbell Row", sets: 4, reps: 8, weight: 70, rpe: 8),
-      Slot(name: "绳索面拉", english: "Cable Face Pull", sets: 3, reps: 15, weight: 12.5, rpe: 8),
+      Slot(
+        name: "绳索面拉", english: "Cable Face Pull", sets: 3, reps: 15, weight: 12.5, rpe: 8,
+        note: "手肘抬到肩高，慢慢放回。"),
     ]
     return slots.enumerated().map { index, slot in
       let exercise = Exercise(
@@ -85,7 +92,7 @@ enum TrainingFlowDemoScenario {
           PrescribedSet(
             id: identifier(100 + index * 10 + number), setIndex: number, weightKg: slot.weight,
             loadMode: slot.weight == nil ? .rpe : .fixedWeight, reps: slot.reps, rpe: slot.rpe)
-        }, notes: index == 0 ? "脚跟踩稳，杠铃在胸口停稳再推。" : nil)
+        }, notes: slot.note)
     }
   }
 

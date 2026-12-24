@@ -25,10 +25,9 @@ struct AllDayExerciseBlock: View {
         editable: editable, writing: viewModel?.allDayWriting == true,
         onExpand: onExpand,
         onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } })
+      // Athletes missed notes hidden inside a collapsed exercise.
+      if !note.isEmpty { ExerciseCoachNote(note: note) }
       if expanded {
-        if !note.isEmpty {
-          ExerciseCoachNote(note: note)
-        }
         if editable, let first = group.rows.first, !first.isStudentAdded {
           let atLimit = group.rows.filter(\.isWarmup).count >= 5
           HStack {

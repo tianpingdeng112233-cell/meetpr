@@ -22,13 +22,14 @@ import ViewInspector
 }
 
 @MainActor
-@Test func expandedCoachNoteShowsAllLines() throws {
+@Test(arguments: [true, false])
+func coachNoteShowsAllLines(expanded: Bool) throws {
   let day = StudentAddedTestPlan.unsettledDemo().days[0]
   let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
   let group = try #require(AllDayExercise.build(drafts: drafts, collapsed: []).first)
   let note = "第一行提醒\n第二行保持节奏\n第三行完整说明"
   let block = AllDayExerciseBlock(
-    group: group, note: note, expanded: true, hidesName: false, viewModel: nil,
+    group: group, note: note, expanded: expanded, hidesName: false, viewModel: nil,
     editable: false, onExpand: {}, onVideo: { _ in }, onNote: { _ in }, onRemove: {})
   let inspected = try block.inspect()
   _ = try inspected.find(text: StudentStrings.localized(.exerciseCoach))
