@@ -102,7 +102,7 @@ extension PlanNoticeSessionTests {
     session.connect(studentID: student, request: binding())
     let repository = NoticeRepository(fixture: fixture)
     let model = TodayWorkoutViewModel(
-      plans: repository, logs: InMemoryStudentTrainingLogRepository())
+      plans: repository, logs: InMemoryStudentTrainingLogRepository(completeHistory: true))
     model.planNotices = session
     await model.load(dayID: nil, studentID: student)
     #expect(await session.presentIfNeeded(eligible: true) == false)
@@ -153,11 +153,9 @@ actor NoticeRepository: StudentPlanRepository {
   var details = 0
   var cleared = false
   func clearCompletions() { cleared = true }
-
   init(fixture: HandoffWorkoutFixture) {
     self.fixture = fixture
   }
-
   func publishNext() { published = true }
   func fetchCurrentPlan(studentID: UUID) async throws -> StudentPlanView? {
     var plan = fixture.current
@@ -232,7 +230,7 @@ extension PlanNoticeSessionTests {
     session.connect(studentID: student, request: request)
     let repository = NoticeRepository(fixture: fixture)
     let model = TodayWorkoutViewModel(
-      plans: repository, logs: InMemoryStudentTrainingLogRepository())
+      plans: repository, logs: InMemoryStudentTrainingLogRepository(completeHistory: true))
     model.planNotices = session
     await model.load(dayID: nil, studentID: student)
     await repository.publishNext()
@@ -320,7 +318,8 @@ extension PlanNoticeSessionTests {
     let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
     session.connect(studentID: student, request: binding())
     let model = TodayWorkoutViewModel(
-      plans: repository, logs: InMemoryStudentTrainingLogRepository(seed: [log]))
+      plans: repository,
+      logs: InMemoryStudentTrainingLogRepository(seed: [log], completeHistory: true))
     model.planNotices = session
     await repository.clearCompletions()
     await model.load(dayID: day.id, studentID: student)
@@ -342,17 +341,18 @@ extension PlanNoticeSessionTests {
     session.connect(studentID: student, request: request)
     await session.receive(
       WorkoutPlanLoad(plan: current, isFresh: false),
-      records: .init(planned: [], added: []), repository: repository)
+      records: .init(planned: [], added: [], isCompleteLedger: true), repository: repository)
     _ = await session.presentIfNeeded(eligible: true)
     #expect(session.presented == nil)
     await session.receive(
       WorkoutPlanLoad(plan: current),
-      records: .init(planned: [], added: [], isAuthoritative: false),
+      records: .init(planned: [], added: [], isAuthoritative: false, isCompleteLedger: true),
       repository: repository)
     _ = await session.presentIfNeeded(eligible: true)
     #expect(session.presented == nil)
     await session.receive(
-      WorkoutPlanLoad(plan: current), records: .init(planned: [], added: []), repository: repository
+      WorkoutPlanLoad(plan: current),
+      records: .init(planned: [], added: [], isCompleteLedger: true), repository: repository
     )
     let filled = StudentSetLog(
       id: UUID(), studentID: student, planExerciseID: UUID(), setIndex: 0, loggedAt: .now,
@@ -371,7 +371,7 @@ extension PlanNoticeSessionTests {
     let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
     session.connect(studentID: student, request: binding())
     let model = TodayWorkoutViewModel(
-      plans: repository, logs: InMemoryStudentTrainingLogRepository())
+      plans: repository, logs: InMemoryStudentTrainingLogRepository(completeHistory: true))
     model.planNotices = session
     await model.load(dayID: nil, studentID: student)
     await repository.publishNext()

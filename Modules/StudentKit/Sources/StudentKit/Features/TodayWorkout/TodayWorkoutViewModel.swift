@@ -43,7 +43,7 @@ public final class TodayWorkoutViewModel {
     let cycleID: UUID
     let publishedAt: Date?
     var logs: [StudentSetLog]
-    let isAuthoritative: Bool
+    var noticeHistory: StudentWorkoutLogs?
     var lastReconciliation: (generation: Int, date: Date)?
   }
 
@@ -230,7 +230,6 @@ public final class TodayWorkoutViewModel {
           generation: loadGeneration, recordingGeneration: recordingGeneration,
           allowsCycleChange: true, isSafe: canApply)
       else { return }
-      browsingPastPlan = false
       if !isPreviewingPlan { handoffCurrentPlan = nil }
       if conflictPlan != nil { weekDates?.selectionRevision += 1 }
       await receivePlanNotices(source, studentID: studentID)
@@ -239,12 +238,13 @@ public final class TodayWorkoutViewModel {
     }
   }
 
-  private(set) var browsingPastPlan = false
   private(set) var defaultDayID: UUID?
   private var handoffCurrentPlan: StudentPlanView?
-  var isPreviewingPlan: Bool {
-    handoff?.plans.first { $0.id == planProjection?.cycleID }?.status == .upcoming
+  private var displayedPlanStatus: StudentPlanHandoff.Status? {
+    handoff?.plans.first { $0.id == planProjection?.cycleID }?.status
   }
+  var browsingPastPlan: Bool { displayedPlanStatus == .past }
+  var isPreviewingPlan: Bool { displayedPlanStatus == .upcoming }
   var weekDates: WeekDateSession?
   var displayedPlan: StudentPlanView? {
     guard let planProjection, !isPreviewingPlan, !browsingPastPlan else { return planProjection }
@@ -292,7 +292,6 @@ public final class TodayWorkoutViewModel {
           allowsCycleChange: true, isSafe: canApply)
       else { return }
       editedDraftFields.removeAll()
-      browsingPastPlan = entry.status == .past
       handoffCurrentPlan = current
     } catch {
       if canApply() { actionErrorMessage = Self.loadErrorMessage(for: error) }
@@ -331,7 +330,6 @@ public final class TodayWorkoutViewModel {
       allowsCycleChange: true,
       isSafe: { canApply() && (self.handoffIsSynced || plan?.cycleID == cachedCurrent?.cycleID) })
     guard applied == true else { return }
-    browsingPastPlan = false
     if !isPreviewingPlan { handoffCurrentPlan = nil }
   }
 
@@ -343,7 +341,6 @@ public final class TodayWorkoutViewModel {
     planDays = []
     planContext = nil
     handoffCurrentPlan = nil
-    browsingPastPlan = false
     state = .idle
   }
 
@@ -462,6 +459,15 @@ public final class TodayWorkoutViewModel {
 
     do {
       let source = try await WorkoutPlanLoad.read(from: plans, studentID: studentID)
+      // A foreground refresh may announce the next cycle, but only a safe entry switches it.
+      if let displayed = planProjection, let fresh = source.plan,
+        displayed.cycleID != fresh.cycleID
+      {
+        if canApplyLoad(generation, recordingGeneration: startingRecordingGeneration) {
+          await receivePlanNotices(source, studentID: studentID)
+        }
+        return
+      }
       if try await applyPlan(
         source.plan,
         dayID: dayID,
@@ -668,6 +674,7 @@ public final class TodayWorkoutViewModel {
     rememberDefaultDay(usesDefaultDay, selection: selection, activePlan: activePlan)
     planProjection = plan
     planDays = plan.days
+    planLogsSnapshot?.noticeHistory = snapshot.ledger?.records
     addedHistorySnapshot = snapshot.ledger?.records ?? addedHistorySnapshot
     let refreshed = present(snapshot, onlyIfChanged: onlyIfChanged, context: nextPlanContext)
     // Publish the rows first. The revision guard still prevents an edit during
@@ -748,12 +755,8 @@ public final class TodayWorkoutViewModel {
     guard !Task.isCancelled, let planNotices, planNotices.request?.studentId == studentID,
       source.isFresh, case .loaded = state
     else { return }
-    let records =
-      addedHistorySnapshot
-      ?? StudentWorkoutLogs(
-        planned: planLogsSnapshot?.logs ?? [], added: addedLogs,
-        isAuthoritative: planLogsSnapshot?.isAuthoritative == true)
-    await planNotices.receive(source, records: records, repository: plans)
+    await planNotices.receive(
+      source, records: planLogsSnapshot?.noticeHistory, repository: plans)
   }
 
   private func apply(_ snapshot: LoadedDaySnapshot) {
@@ -1626,7 +1629,7 @@ public final class TodayWorkoutViewModel {
       }
       do {
         let persisted = try await logs.recordSet(entry.log)
-        planNotices?.recorded(persisted, binding: binding, at: submittedAt)
+        planNotices?.recorded(persisted, binding: binding, at: submittedAt, replacing: entry.draft)
         telemetry.backfilled(entry.draft, log: persisted, operation: operation)
         quickLogWrittenSlots.insert(slot)
         mergePersistedLog(persisted)
@@ -1846,7 +1849,6 @@ public final class TodayWorkoutViewModel {
         entry.status == .past
       {
         planProjection?.handoff = handoff
-        browsingPastPlan = true
         handoffCurrentPlan = refreshed
       }
       completedDay = fallback
@@ -1921,7 +1923,7 @@ public final class TodayWorkoutViewModel {
       let previouslyCompleted = drafts[rowIndex].completed
       let recorder = telemetry.capture()
       let persisted = try await logs.recordSet(log)
-      planNotices?.recorded(persisted, binding: binding, at: log.loggedAt)
+      planNotices?.recorded(persisted, binding: binding, at: log.loggedAt, replacing: draft)
       telemetry.logged(draft, completed: completed, failed: failed, recorder: recorder)
       mergePersistedLog(persisted)
       await repairChangedSetHistory(draft, setID: persisted.id, studentID: studentID)
@@ -2180,11 +2182,9 @@ public final class TodayWorkoutViewModel {
       return planLogsSnapshot.logs
     }
     let fetched: [StudentSetLog]
-    var isAuthoritative = true
     if let repository = logs as? any StudentAddedLogRepository {
       let all = try await repository.fetchAllLogs(
         studentID: studentID, in: Self.planRange(for: plan, now: now()))
-      isAuthoritative = all.isAuthoritative
       fetched = all.planned
       addedLogs = all.added
     } else {
@@ -2194,7 +2194,7 @@ public final class TodayWorkoutViewModel {
     planLogsSnapshot = PlanLogsSnapshot(
       cycleID: plan.cycleID,
       publishedAt: plan.publishedAt,
-      logs: fetched, isAuthoritative: isAuthoritative
+      logs: fetched
     )
     return fetched
   }
@@ -2632,7 +2632,7 @@ extension TodayWorkoutViewModel {
     do {
       let binding = planNotices?.request?.id
       let saved = try await repository.recordAddedSet(log)
-      if saved.completed || saved.failed {
+      if draft.needsTrainingResult && (saved.completed || saved.failed) {
         planNotices?.acceptAll(studentID: studentID, binding: binding, at: log.loggedAt)
       }
       addedDatePins[day.id, default: [:]][draft.exerciseID] = pinned
@@ -2898,7 +2898,7 @@ extension TodayWorkoutViewModel {
       actionErrorMessage = Self.recordingErrorMessage(for: error)
       return false
     }
-    if completed || failed {
+    if drafts[rowIndex].needsTrainingResult && (completed || failed) {
       planNotices?.acceptAll(
         studentID: setSyncQueue.studentID, binding: planNotices?.request?.id, at: recordedAt)
     }
@@ -3076,13 +3076,9 @@ extension TodayWorkoutViewModel {
       groups.compactMap { id, rows in
         let checked = exerciseChecks[day.id]?[id]
         if checked == false && canWrite(day) { return nil }
-        if day.completedAt != nil { return id }
-        let progress = TrainingSetProgress(rows)
-        if progress.total > 0 { return progress.remaining == 0 ? id : nil }
-        let added = rows.filter { $0.isStudentAdded && !$0.isWarmup }
-        if checked == true { return id }
-        return !added.isEmpty && added.allSatisfy { !$0.needsTrainingResult && $0.hasSavedRecord }
-          ? id : nil
+        let work = rows.filter { !$0.isWarmup && !$0.isBlankAddedRow }
+        if work.isEmpty { return checked == true ? id : nil }
+        return work.allSatisfy { !$0.needsTrainingResult && $0.hasSavedRecord } ? id : nil
       })
   }
 

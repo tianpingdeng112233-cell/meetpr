@@ -12,7 +12,7 @@ extension PlanNoticeSessionTests {
     let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
     session.connect(studentID: student, request: binding())
     let model = TodayWorkoutViewModel(
-      plans: repository, logs: InMemoryStudentTrainingLogRepository())
+      plans: repository, logs: InMemoryStudentTrainingLogRepository(completeHistory: true))
     model.planNotices = session
     await repository.publish([1, last])
     await model.load(dayID: nil, studentID: student)
@@ -36,7 +36,7 @@ extension PlanNoticeSessionTests {
     let key = "meetpr.planNotice.\(student).\(request.id)"
     session.connect(studentID: student, request: request)
     let model = TodayWorkoutViewModel(
-      plans: repository, logs: InMemoryStudentTrainingLogRepository())
+      plans: repository, logs: InMemoryStudentTrainingLogRepository(completeHistory: true))
     model.planNotices = session
     await repository.publish([1, 2], unavailable: true)
     await model.load(dayID: nil, studentID: student)
@@ -83,7 +83,7 @@ extension PlanNoticeSessionTests {
       publications: [
         current: publication(current, updated: 10), next: publication(next, updated: 11),
       ])
-    let records = StudentWorkoutLogs(planned: [log], added: [])
+    let records = StudentWorkoutLogs(planned: [log], added: [], isCompleteLedger: true)
     await repository.publish([1, 2], unavailable: true)
     await session.receive(load, records: records, repository: repository)
     #expect(session.presented == nil)
@@ -116,7 +116,8 @@ extension PlanNoticeSessionTests {
           publications: [
             current: publication(current, updated: 1),
             next: publication(next, updated: Double(version)),
-          ]), records: .init(planned: [], added: []), repository: repository)
+          ]), records: .init(planned: [], added: [], isCompleteLedger: true), repository: repository
+      )
       _ = await session.presentIfNeeded(eligible: true)
       #expect(await repository.details == version)
       #expect(session.presented?.days.map(\.dayOfWeek) == (version == 1 ? nil : [3]))
@@ -233,5 +234,163 @@ extension PlanNoticeSessionTests {
     _ = await session.presentIfNeeded(eligible: true)
     #expect(session.presented?.kind == .extended)
     #expect(session.presented?.days == [added])
+  }
+}
+
+extension PlanNoticeSessionTests {
+  @Test(arguments: ["edited", "backfilled", "added", "filled", "before"])
+  func bindingHistoryCountsAnyStudentLogOnTheBindingDate(kind: String) async throws {
+    let repository = NoticeRepository(fixture: HandoffWorkoutFixture())
+    await repository.clearCompletions()
+    let current = try #require(try await repository.fetchCurrentPlan(studentID: student))
+    let midnight = WorkoutDatePolicy.deviceCalendar.startOfDay(
+      for: Date(timeIntervalSince1970: 864000))
+    let request = BindRequest(
+      id: UUID(), studentId: student, coachId: coach, status: .accepted,
+      submittedAt: midnight, respondedAt: midnight.addingTimeInterval(18 * 3600),
+      expiredAt: .distantFuture)
+    let time = midnight.addingTimeInterval(kind == "before" ? -1 : kind == "edited" ? 70000 : 43200)
+    let log = StudentSetLog(
+      id: UUID(), studentID: student, planExerciseID: UUID(), setIndex: 0, loggedAt: time,
+      weightKg: 60, reps: 3, completed: kind != "edited", filledBy: kind == "filled" ? "hold" : nil)
+    let added = StudentAddedSetLog(
+      id: UUID(), studentID: student, exerciseID: UUID(), setIndex: 0,
+      loggedAt: time, weightKg: 60, reps: 3, completed: false)
+    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
+    session.connect(studentID: student, request: request)
+    await session.receive(
+      WorkoutPlanLoad(plan: current),
+      records: .init(
+        planned: kind == "added" ? [] : [log], added: kind == "added" ? [added] : [],
+        isCompleteLedger: true), repository: repository)
+    #expect(session.ready)
+    _ = await session.presentIfNeeded(eligible: true)
+    #expect((session.presented != nil) == (kind == "filled" || kind == "before"))
+  }
+
+  @Test func incompleteLedgerCannotInitializeEvenAfterDeferredTraining() async throws {
+    let repository = NoticeRepository(fixture: HandoffWorkoutFixture())
+    await repository.clearCompletions()
+    let current = try #require(try await repository.fetchCurrentPlan(studentID: student))
+    let store = PlanNoticeStore(defaults: nil)
+    let session = PlanNoticeSession(store: store)
+    let request = binding()
+    session.connect(studentID: student, request: request)
+    let key = "meetpr.planNotice.\(student).\(request.id)"
+    for available in [true, false] {
+      if !available {
+        session.acceptAll(studentID: student, binding: request.id, at: .now)
+      }
+      await session.receive(
+        WorkoutPlanLoad(plan: current),
+        records: .init(
+          planned: [], added: [], isAuthoritative: available, isCompleteLedger: !available),
+        repository: repository)
+      _ = await session.presentIfNeeded(eligible: true)
+      #expect(!session.ready)
+      #expect(session.presented == nil)
+      #expect(store[key] == nil)
+    }
+    await session.receive(
+      WorkoutPlanLoad(plan: current),
+      records: .init(planned: [], added: [], isCompleteLedger: true), repository: repository)
+    #expect(session.ready)
+  }
+}
+
+extension PlanNoticeSessionTests {
+  @Test func firstSilentReceiptClearsOfflineTimeAcrossRelaunch() async {
+    let store = PlanNoticeStore(defaults: nil)
+    let request = binding()
+    let time = Date(timeIntervalSince1970: 10)
+    let key = "meetpr.planNotice.\(student).\(request.id)"
+    let offline = PlanNoticeSession(store: store)
+    offline.connect(studentID: student, request: request)
+    offline.acceptAll(studentID: student, binding: request.id, at: time)
+    #expect(store[state: key].trainedAt == time)
+    let cold = PlanNoticeSession(store: store)
+    cold.connect(studentID: student, request: request)
+    let day = StudentPlanDay(id: UUID(), date: time, exercises: [])
+    let current = PlanNotice.Plan(
+      id: UUID(), name: "Current", status: .current, days: [day], updatedAt: time)
+    cold.receive([current], hasHistory: true)
+    #expect(store[key]?[current.id]?.last == PlanNotice.Position(day))
+    #expect(store[state: key].trainedAt == nil)
+    let reopened = PlanNoticeSession(store: store)
+    reopened.connect(studentID: student, request: request)
+    let unseen = PlanNotice.Plan(
+      id: UUID(), name: "Unseen", status: .upcoming, days: [day], updatedAt: time)
+    reopened.receive([current, unseen], hasHistory: true)
+    _ = await reopened.presentIfNeeded(eligible: true)
+    #expect(reopened.presented?.planID == unseen.id)
+  }
+
+  @Test func offlineResultSurvivesRelaunchAndIsConsumedOnce() async throws {
+    let name = "PlanNoticeTests-\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let request = binding()
+    let time = Date(timeIntervalSince1970: 10)
+    let day = StudentPlanDay(id: UUID(), date: time, exercises: [])
+    let pending = PlanNotice.Plan(
+      id: UUID(), name: "Pending", status: .current, days: [day], updatedAt: time)
+    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: defaults))
+    session.connect(studentID: student, request: request)
+    session.receive([pending], hasHistory: false)
+    session.invalidate()
+    let log = StudentSetLog(
+      id: UUID(), studentID: student, planExerciseID: UUID(), setIndex: 0, loggedAt: time,
+      weightKg: 60, reps: 1, completed: true)
+    session.recorded(log, binding: request.id)
+    let cold = PlanNoticeSession(store: PlanNoticeStore(defaults: defaults))
+    cold.connect(studentID: student, request: request)
+    let later = PlanNotice.Plan(
+      id: UUID(), name: "Later", status: .upcoming, days: [day],
+      updatedAt: time.addingTimeInterval(1))
+    cold.receive([pending, later], hasHistory: true)
+    _ = await cold.presentIfNeeded(eligible: true)
+    #expect(cold.presented?.planID == later.id)
+    cold.accept()
+    let reopened = PlanNoticeSession(store: PlanNoticeStore(defaults: defaults))
+    reopened.connect(studentID: student, request: request)
+    reopened.receive([pending, later], hasHistory: true)
+    _ = await reopened.presentIfNeeded(eligible: true)
+    #expect(reopened.presented == nil)
+    let unseen = PlanNotice.Plan(
+      id: UUID(), name: "Unseen", status: .upcoming, days: [day], updatedAt: time)
+    reopened.receive([pending, later, unseen], hasHistory: true)
+    _ = await reopened.presentIfNeeded(eligible: true)
+    #expect(reopened.presented?.planID == unseen.id)
+  }
+}
+
+extension PlanNoticeSessionTests {
+  @Test(arguments: [false, true])
+  func editingSavedNumbersDoesNotAcceptPendingPlans(queued: Bool) async throws {
+    let plan = StudentAddedTestPlan.unsettledDemo()
+    let queue = try SetSyncQueue(
+      studentID: student, storage: MemorySetSyncStorage()
+    ) { .planned($0.plannedLog) }
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(
+        store: TestStudentPlanStore(seed: [student: plan])),
+      logs: InMemoryStudentTrainingLogRepository(), setSyncQueue: queued ? queue : nil)
+    let day = plan.days[3]
+    await model.load(dayID: day.id, studentID: student)
+    #expect(await model.commitSet(rowIndex: 0))
+    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
+    session.connect(studentID: student, request: binding())
+    let pending = PlanNotice.Plan(id: UUID(), name: "Plan", status: .current, days: [day])
+    session.receive([pending], hasHistory: false)
+    model.planNotices = session
+    model.updateWeight(rowIndex: 0, weight: 65)
+    model.updateReps(rowIndex: 0, reps: 4)
+    model.updateRPE(rowIndex: 0, rpe: 8)
+    #expect(await model.saveAllDayRow(rowIndex: 0))
+    _ = await session.presentIfNeeded(eligible: true)
+    #expect(session.presented?.planID == pending.id)
+    #expect(await model.commitSet(rowIndex: 1, failed: true))
+    #expect(session.presented == nil)
+    #expect(await session.presentIfNeeded(eligible: true) == false)
   }
 }

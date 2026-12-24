@@ -5,28 +5,38 @@ import RepositoryContracts
 
 @MainActor
 final class PlanNoticeStore {
+  struct State: Codable, Equatable {
+    var record: PlanNotice.Record?
+    var trainedAt: Date?
+  }
+
   private let defaults: UserDefaults?
-  private var memory: [String: PlanNotice.Record] = [:]
+  private var memory: [String: State] = [:]
 
   init(defaults: UserDefaults?) {
     self.defaults = defaults
   }
 
-  subscript(key: String) -> PlanNotice.Record? {
+  subscript(state key: String) -> State {
     get {
-      guard let defaults else { return memory[key] }
-      guard let data = defaults.data(forKey: key) else { return nil }
-      return try? JSONDecoder().decode(PlanNotice.Record.self, from: data)
+      guard let defaults else { return memory[key] ?? State() }
+      guard let data = defaults.data(forKey: key) else { return State() }
+      return (try? JSONDecoder().decode(State.self, from: data)) ?? State()
     }
     set {
       guard let defaults else {
         memory[key] = newValue
         return
       }
-      if let newValue, let data = try? JSONEncoder().encode(newValue) {
+      if let data = try? JSONEncoder().encode(newValue) {
         defaults.set(data, forKey: key)
       }
     }
+  }
+
+  subscript(key: String) -> PlanNotice.Record? {
+    get { self[state: key].record }
+    set { self[state: key].record = newValue }
   }
 }
 
@@ -40,10 +50,8 @@ final class PlanNoticeSession {
   private(set) var revision = 0
   private var dismissed: PlanNotice.Record = [:]
   private var dismissalDay: Date?
-  // An in-flight handoff can omit plans published before the write.
-  // Keep the cutoff for later refreshes until this binding changes.
-  private var deferredTrainingAt: Date?
   private var consumed = false
+  private var handoffTrainingAt: Date?
   private(set) var ready = false
   private var seenTails: [UUID: PlanNotice.Position] = [:]
   private var plans: [PlanNotice.Plan] = []
@@ -87,7 +95,6 @@ final class PlanNoticeSession {
     toast = nil
     dismissed = [:]
     dismissalDay = nil
-    deferredTrainingAt = nil
     seenTails = [:]
     for task in details.values { task.cancel() }
     details = [:]
@@ -95,6 +102,7 @@ final class PlanNoticeSession {
 
   func invalidate() {
     guard demo == nil else { return }
+    handoffTrainingAt = nil
     ready = false
     plans = []
     presented = nil
@@ -102,7 +110,7 @@ final class PlanNoticeSession {
   }
 
   func receive(
-    _ load: WorkoutPlanLoad, records: StudentWorkoutLogs, repository: any StudentPlanRepository
+    _ load: WorkoutPlanLoad, records: StudentWorkoutLogs?, repository: any StudentPlanRepository
   ) async {
     guard demo == nil, let request, let key, let plan = load.plan, load.isFresh else { return }
     invalidate()
@@ -110,11 +118,12 @@ final class PlanNoticeSession {
     let entries = load.entries(for: request)
     guard !entries.isEmpty else { return }
     let saved = store[key]
-    guard records.isAuthoritative || saved != nil || deferredTrainingAt != nil else { return }
+    guard saved != nil || (records?.isAuthoritative == true && records?.isCompleteLedger == true)
+    else { return }
     let history =
       request.firstRun?.hasSettledDay == true
       || entries.contains { $0.completedTrainingDays > 0 }
-      || records.hasTraining(since: request.respondedAt, studentID: request.studentId)
+      || records?.hasTraining(since: request.respondedAt, studentID: request.studentId) == true
     var batch: [PlanNotice.Plan] = []
     for entry in entries where entry.status != .past {
       let publication = load.publications[entry.id]
@@ -174,10 +183,15 @@ final class PlanNoticeSession {
 
   func receive(_ plans: [PlanNotice.Plan], hasHistory: Bool) {
     guard let key else { return }
-    let record = store[key]
+    let saved = store[state: key]
     let result = PlanNotice.evaluate(
-      record: record, plans: plans, hasHistory: hasHistory, trainedAt: deferredTrainingAt)
-    if record != result.record { store[key] = result.record }
+      record: saved.record, plans: plans, hasHistory: hasHistory,
+      trainedAt: saved.trainedAt ?? handoffTrainingAt)
+    // A3 may seed the current plan before the rest of this handoff arrives.
+    // Keep its cutoff only for that handoff, never across a refresh or relaunch.
+    handoffTrainingAt = saved.record == nil && hasHistory ? saved.trainedAt : nil
+    let updated = PlanNoticeStore.State(record: result.record)
+    if updated != saved { store[state: key] = updated }
     for plan in plans {
       let tail = plan.days.map(PlanNotice.Position.init).max()
       if let tail, seenTails[plan.id].map({ $0 < tail }) ?? true { consumed = false }
@@ -237,20 +251,28 @@ final class PlanNoticeSession {
     consumed = true
   }
 
-  func recorded(_ log: StudentSetLog, binding: UUID?, at submittedAt: Date? = nil) {
-    guard log.filledBy == nil, log.completed || log.failed else { return }
+  func recorded(
+    _ log: StudentSetLog, binding: UUID?, at submittedAt: Date? = nil,
+    replacing row: TodayWorkoutSetRowDraft? = nil
+  ) {
+    guard row?.needsTrainingResult != false, log.filledBy == nil, log.completed || log.failed
+    else { return }
     acceptAll(studentID: log.studentID, binding: binding, at: submittedAt ?? log.loggedAt)
   }
 
   func acceptAll(studentID: UUID, binding: UUID?, at time: Date) {
     guard binding == request?.id, studentID == request?.studentId, let key else { return }
     guard ready else {
-      deferredTrainingAt = max(deferredTrainingAt ?? time, time)
+      var saved = store[state: key]
+      saved.trainedAt = max(saved.trainedAt ?? time, time)
+      store[state: key] = saved
       return
     }
+    handoffTrainingAt = nil
     let accepted = PlanNotice.evaluate(record: nil, plans: plans, hasHistory: true).record
     let updated = (store[key] ?? [:]).merging(accepted) { _, latest in latest }
-    if store[key] != updated { store[key] = updated }
+    let acceptedState = PlanNoticeStore.State(record: updated)
+    if store[state: key] != acceptedState { store[state: key] = acceptedState }
     dismissed = [:]
     dismissalDay = nil
     presented = nil
@@ -263,12 +285,9 @@ final class PlanNoticeSession {
 extension StudentWorkoutLogs {
   fileprivate func hasTraining(since start: Date?, studentID: UUID) -> Bool {
     guard let start else { return false }
+    let firstDay = WorkoutDatePolicy.deviceCalendar.startOfDay(for: start)
     return planned.contains {
-      $0.studentID == studentID && $0.loggedAt >= start && $0.filledBy == nil
-        && ($0.completed || $0.failed)
-    }
-      || added.contains {
-        $0.studentID == studentID && $0.loggedAt >= start && ($0.completed || $0.failed)
-      }
+      $0.studentID == studentID && $0.loggedAt >= firstDay && $0.filledBy == nil
+    } || added.contains { $0.studentID == studentID && $0.loggedAt >= firstDay }
   }
 }

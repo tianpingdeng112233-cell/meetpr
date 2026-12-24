@@ -1,3 +1,5 @@
+import Foundation
+
 struct TrainingCompletionAvailability: Equatable, Sendable {
   let button: Bool
   let pill: Bool
@@ -11,6 +13,11 @@ enum TrainingCompletionDockContent: Equatable, Sendable {
 }
 
 extension TodayWorkoutPresentation {
+  func reviewDayID(for dock: TrainingCompletionDockContent) -> UUID? {
+    guard case .completed = dock else { return nil }
+    return day.id
+  }
+
   func completionDock(
     dayState: TodayWorkoutDayState, showingHistory: Bool, waitingForVideos: Bool = false
   ) -> TrainingCompletionDockContent {

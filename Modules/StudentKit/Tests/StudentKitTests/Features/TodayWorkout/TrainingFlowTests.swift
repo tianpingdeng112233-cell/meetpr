@@ -108,6 +108,22 @@ import Testing
         == .none)
   }
 
+  @Test func reviewImpressionFollowsVisibleDockBeforeProjectionGetsCompletionTime() {
+    let presentation = makeFixture().presentation()
+    let dock = presentation.completionDock(
+      dayState: .completed(canUndo: false), showingHistory: false)
+    #expect(presentation.day.completedAt == nil)
+    #expect(dock == .completed(showsUndo: false))
+    let sample = EventSample()
+    let telemetry = ReviewTelemetry { _ in sample.recorder }
+    if let day = presentation.reviewDayID(for: dock) {
+      telemetry.record(.shown, entry: .dock, day: day, student: UUID())
+    }
+    #expect(sample.props("review").map { $0["plan_day_id"] } == [.id(presentation.day.id)])
+    #expect(presentation.reviewDayID(for: .finishToday) == nil)
+    #expect(presentation.reviewDayID(for: .none) == nil)
+  }
+
   @Test func completionAlwaysDocksForEditableDay() {
     var fixture = makeFixture()
     for index in fixture.drafts.indices { fixture.drafts[index].completed = true }

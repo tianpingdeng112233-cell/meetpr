@@ -35,6 +35,8 @@ import ViewInspector
   let text = try inspected.find(viewWithAccessibilityIdentifier: "allDay.coachNote").text()
   #expect(try text.lineLimit() == nil)
   #expect(try text.string().contains("第三行完整说明"))
+  let coach = StudentStrings.localized(.exerciseCoach)
+  #expect(try text.string() == "\(coach)\u{2003}\u{2003}\(note)")
 }
 
 @MainActor

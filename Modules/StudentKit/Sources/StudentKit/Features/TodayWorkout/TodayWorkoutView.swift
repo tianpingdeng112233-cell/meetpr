@@ -467,7 +467,7 @@ public struct TodayWorkoutView: View {
             }
             .onChange(
               of: isVisible && viewModel.completionPhase == nil && !workoutModalIsPresented
-                && presentation.day.completedAt != nil ? presentation.day.id : nil,
+                ? presentation.reviewDayID(for: dockContent) : nil,
               initial: true
             ) { _, day in
               if let day {

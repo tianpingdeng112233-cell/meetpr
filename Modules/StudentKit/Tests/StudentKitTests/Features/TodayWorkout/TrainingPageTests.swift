@@ -206,3 +206,26 @@ import ViewInspector
     #expect(TrainingSetProgress(model.allDaySheet[0].rows).fraction == 1)
   }
 }
+
+extension TrainingPageTests {
+  @Test func exerciseCheckSavesExtraSetAfterPrescribedRowsAndAdvances() async throws {
+    let model = makeModel()
+    await model.load(dayID: plan.days[3].id, studentID: student)
+    model.enterTrainingPage()
+    let first = try #require(model.allDaySheet.first)
+    let next = try #require(model.allDaySheet.dropFirst().first)
+    for row in first.rows {
+      let index = try #require(model.currentDrafts?.firstIndex { $0.id == row.id })
+      #expect(await model.commitSet(rowIndex: index))
+    }
+    model.addExtraSet(exerciseID: first.id, copyLastVisible: true)
+    let expanded = try #require(model.allDaySheet.first)
+    #expect(expanded.rows.last?.isExtra == true)
+    #expect(TrainingSetProgress(expanded.rows).remaining == 0)
+    #expect(expanded.node != .completed)
+    #expect(await model.toggleAllDayExercise(first.id))
+    let saved = try #require(model.allDaySheet.first?.rows.last)
+    #expect(saved.hasSavedRecord && saved.completed)
+    #expect(model.expandedAllDayExerciseID == next.id)
+  }
+}

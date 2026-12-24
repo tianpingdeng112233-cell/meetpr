@@ -6,7 +6,12 @@ public actor InMemoryStudentTrainingLogRepository: StudentTrainingLogRepository 
   private var addedLogs: [StudentAddedSetLog]
   private var logsByStudentID: [UUID: [StudentSetLog]]
 
-  public init(seed: [StudentSetLog] = [], added: [StudentAddedSetLog] = []) {
+  private let completeHistory: Bool
+
+  public init(
+    seed: [StudentSetLog] = [], added: [StudentAddedSetLog] = [], completeHistory: Bool = false
+  ) {
+    self.completeHistory = completeHistory
     self.addedLogs = added
     self.logsByStudentID = Dictionary(grouping: seed, by: \.studentID)
   }
@@ -88,7 +93,8 @@ extension InMemoryStudentTrainingLogRepository: StudentAddedLogRepository {
   ) async throws -> StudentWorkoutLogs {
     StudentWorkoutLogs(
       planned: try await fetchLogs(studentID: studentID, in: range),
-      added: addedLogs.filter { $0.studentID == studentID && range.contains($0.loggedAt) })
+      added: addedLogs.filter { $0.studentID == studentID && range.contains($0.loggedAt) },
+      isCompleteLedger: completeHistory && range.lowerBound <= Date(timeIntervalSince1970: 0))
   }
 
   public func recordAddedSet(_ log: StudentAddedSetLog) async throws -> StudentAddedSetLog {
