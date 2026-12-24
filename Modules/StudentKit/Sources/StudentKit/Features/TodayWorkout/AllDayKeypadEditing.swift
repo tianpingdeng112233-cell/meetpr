@@ -58,7 +58,8 @@ extension WorkoutKeypadSession {
       cells: cells,
       at: .init(rowID: draft.id, field: field),
       onChange: { cell, text in if let text { save(cell, text) } },
-      allowsEmptyWeight: false, allowsBackgroundInteraction: true,
+      allowsEmptyWeight: viewModel.allDayWeightRange(for: draft) != nil,
+      allowsBackgroundInteraction: true,
       onCommit: { cell, text in
         save(cell, text)
         guard cell.rowID == draft.id, dayID == viewModel.currentDay?.id else { return }
@@ -67,5 +68,33 @@ extension WorkoutKeypadSession {
           field: cell.field, day: dayID)
       })
     configureAllDayActions(draft: draft, viewModel: viewModel)
+  }
+}
+
+struct AllDayWeightHint {
+  let weight: String?
+  let title: String?
+  let effort: String?
+  let spokenWeight: String?
+
+  init(draft: TodayWorkoutSetRowDraft, range: ClosedRange<Double>, unit: UnitPreference) {
+    if case .rpeRange(let low, let high) = draft.prescribed.intensity {
+      effort = StudentFormatting.decimal(low) + "–" + StudentFormatting.decimal(high)
+    } else {
+      effort = nil
+    }
+    guard draft.actualWeight == nil else {
+      weight = nil
+      title = nil
+      spokenWeight = nil
+      return
+    }
+    let lower = StudentFormatting.decimal(Decimal(range.lowerBound))
+    let upper = StudentFormatting.decimal(Decimal(range.upperBound))
+    weight = lower + "–" + upper + " " + UnitDisplay.weightUnitSuffix(unit)
+    let target = effort ?? StudentFormatting.decimal(draft.prescribed.rpe)
+    title = StudentStrings.replacing(.suggestedRPE, values: [target])
+    spokenWeight = StudentStrings.replacing(
+      unit == .kg ? .suggestedKilograms : .suggestedPounds, values: [lower, upper])
   }
 }

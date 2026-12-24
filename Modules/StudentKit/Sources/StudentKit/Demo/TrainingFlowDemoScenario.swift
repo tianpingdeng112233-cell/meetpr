@@ -6,6 +6,7 @@ enum TrainingFlowDemoScenario {
   static var enabled: Bool {
     ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--spec090-") }
   }
+  static var usesWeightRange: Bool { has("rpe-weight-range") }
   static var usesPounds: Bool { has("lb") }
 
   static func configure(_ plan: StudentPlanView) -> StudentPlanView {
@@ -14,6 +15,7 @@ enum TrainingFlowDemoScenario {
       let accessory = plan.days[3].exercises.first(where: { $0.exercise.isAccessory })
     else { return plan }
     let days = plan.days.enumerated().map { index, day in
+      if usesWeightRange, index == 1 { return weightRangeHistoryDay(day) }
       guard index == 2 else { return day }
       let templates = [main.exercise, accessory.exercise, accessory.exercise]
       var exercises = templates.enumerated().map { exerciseIndex, exercise in
@@ -26,6 +28,7 @@ enum TrainingFlowDemoScenario {
           }, notes: main.notes)
       }
       if has("top-set-drop") { exercises[0] = topSetDropExercise(date: day.date) }
+      if usesWeightRange { exercises = weightRangeExercises(date: day.date) }
       if has("reference-set") { exercises = referenceSetExercises(date: day.date) }
       return StudentPlanDay(
         id: day.id, weekNumber: day.weekNumber, dayOfWeek: day.dayOfWeek,
@@ -34,6 +37,81 @@ enum TrainingFlowDemoScenario {
     return StudentPlanView(
       cycleID: plan.cycleID, weekIndex: plan.weekIndex, startDate: plan.startDate,
       endDate: plan.endDate, planKind: plan.planKind, publishedAt: plan.publishedAt, days: days)
+  }
+
+  private struct RangeSource {
+    let family: LiftFamily
+    let weight: Int
+    let estimate: Double
+  }
+
+  private static let rangeSources = [
+    RangeSource(family: .bench, weight: 115, estimate: 133.3),
+    RangeSource(family: .deadlift, weight: 183, estimate: 212),
+  ]
+
+  static func weightRangeExercises(date: Date) -> [StudentPlanExercise] {
+    func slot(
+      _ order: Int, _ name: String, _ english: String, family: LiftFamily,
+      intensity: PrescribedIntensity, count: Int = 3, reps: Int = 5, weight: Decimal? = nil,
+      variation: Bool = false
+    ) -> StudentPlanExercise {
+      let exercise = Exercise(
+        id: identifier(1330 + order), name: name, nameEn: english,
+        exerciseType: variation ? .mainLiftVariation : .mainLift, mainLiftFamily: family,
+        isCompetitionLift: !variation, muscleGroups: [], equipment: [.barbell], createdAt: date)
+      let mode: PlanLoadMode
+      if weight != nil {
+        mode = .fixedWeight
+      } else if case .rpeRange = intensity {
+        mode = .rpeRange
+      } else {
+        mode = .rpe
+      }
+      let sets = (0..<count).map { index in
+        PrescribedSet(
+          id: identifier(100 + order * 10 + index), setIndex: index, weightKg: weight,
+          intensity: intensity, loadMode: mode, reps: reps)
+      }
+      return StudentPlanExercise(
+        id: identifier(10 + order), exercise: exercise, sequenceIndex: order, prescribedSets: sets)
+    }
+    return [
+      slot(0, "竞技卧推", "Competition Bench", family: .bench, intensity: .rpe(8), count: 4, reps: 3),
+      slot(
+        1, "传统硬拉", "Conventional Deadlift", family: .deadlift, intensity: .rpeRange(7, 8), reps: 3),
+      slot(2, "竞技深蹲", "Competition Squat", family: .squat, intensity: .rpe(8), weight: 140),
+      slot(3, "暂停卧推", "Paused Bench", family: .bench, intensity: .rpe(7), variation: true),
+    ]
+  }
+
+  // First launch replays logs. Seed the same two lifts for that path and for later launches.
+  static func weightRangeHistoryDay(_ day: StudentPlanDay) -> StudentPlanDay {
+    let slots = weightRangeExercises(date: day.date)
+    let exercises = zip(slots, rangeSources).map { slot, source in
+      let index = slot.sequenceIndex
+      return StudentPlanExercise(
+        id: identifier(1360 + index), exercise: slot.exercise, sequenceIndex: index,
+        prescribedSets: [
+          PrescribedSet(
+            id: identifier(1350 + index), setIndex: 0, weightKg: Decimal(source.weight),
+            reps: 3, rpe: 8)
+        ])
+    }
+    return StudentPlanDay(
+      id: day.id, weekNumber: day.weekNumber, dayOfWeek: day.dayOfWeek,
+      sortOrder: day.sortOrder, date: day.date, completedAt: day.completedAt,
+      completionSource: day.completionSource, exercises: exercises)
+  }
+
+  static func rangeHistory(studentID: UUID) -> [E1RMHistoryPoint] {
+    rangeSources.enumerated().map { index, source in
+      E1RMHistoryPoint(
+        id: identifier(1340 + index), studentId: studentID, exerciseId: identifier(1330 + index),
+        family: source.family, setLogId: identifier(1350 + index),
+        computedAt: Date().addingTimeInterval(-86_400), e1RMKg: source.estimate,
+        sourceWeightKg: Double(source.weight), sourceReps: 3, sourceRPE: 8)
+    }
   }
 
   static func referenceSetExercises(date: Date) -> [StudentPlanExercise] {

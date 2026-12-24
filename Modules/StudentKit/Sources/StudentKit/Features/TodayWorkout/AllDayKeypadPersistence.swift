@@ -8,10 +8,11 @@ extension TodayWorkoutViewModel {
     cell: WorkoutKeypadCell, text: String, dayID: UUID?, unit: UnitPreference
   ) {
     let input = NumberPadTextInput(value: text, field: cell.field)
-    guard input.isValid, !text.isEmpty || (cell.field != .reps && cell.field != .weight),
+    guard input.isValid, !text.isEmpty || cell.field != .reps,
       currentDay?.id == dayID,
       let index = currentDrafts?.firstIndex(where: { $0.id == cell.rowID }),
       let draft = currentDrafts?[index],
+      !text.isEmpty || cell.field != .weight || allDayWeightRange(for: draft) != nil,
       applyAllDayInput(input, draft: draft, index: index, unit: unit)
     else { return }
     Task {

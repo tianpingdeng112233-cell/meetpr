@@ -25,6 +25,19 @@ struct WorkoutKeypadCell: Identifiable, Sendable {
     }
   }
 
+  var inlineTitle: String {
+    field == .weight ? fieldTitle + " " + (unit ?? "kg") : fieldTitle
+  }
+
+  func placeholder(_ suggestion: AllDayWeightHint?, value: String?) -> String? {
+    guard value?.isEmpty != false else { return nil }
+    switch field {
+    case .weight: return suggestion?.weight
+    case .rpe: return suggestion?.effort
+    case .reps, .rir: return nil
+    }
+  }
+
   var context: String {
     StudentStrings.replacing(
       isWarmup ? .warmupContext : .keypadContext,
