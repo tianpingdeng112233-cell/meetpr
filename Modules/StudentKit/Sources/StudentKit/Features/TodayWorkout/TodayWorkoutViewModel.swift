@@ -260,7 +260,11 @@ public final class TodayWorkoutViewModel {
   }
   private var pagingHandoff: StudentPlanHandoff?
   var handoff: StudentPlanHandoff? {
-    pagingHandoff ?? planProjection?.handoff ?? handoffCurrentPlan?.handoff
+    // A write can enter or leave the queue after the foreground refresh.
+    if let pagingHandoff, browsingPastPlan || isPreviewingPlan || handoffIsSynced {
+      return pagingHandoff
+    }
+    return planProjection?.handoff ?? handoffCurrentPlan?.handoff
   }
 
   func canReloadWeekDates(for planID: UUID) -> Bool {
@@ -303,7 +307,7 @@ public final class TodayWorkoutViewModel {
           allowsCycleChange: true, isSafe: canApply)
       else { return }
       editedDraftFields.removeAll()
-      handoffCurrentPlan = current
+      handoffCurrentPlan = entry.status == .current && handoffIsSynced ? nil : current
     } catch {
       if canApply() { actionErrorMessage = Self.loadErrorMessage(for: error) }
     }
@@ -477,7 +481,7 @@ public final class TodayWorkoutViewModel {
         guard source.isFresh, !Task.isCancelled,
           canApplyLoad(generation, recordingGeneration: startingRecordingGeneration)
         else { return }
-        if browsing, let list = fresh.handoff { pagingHandoff = list }
+        if let list = fresh.handoff { pagingHandoff = list }
         await receivePlanNotices(source, studentID: studentID)
         return
       }

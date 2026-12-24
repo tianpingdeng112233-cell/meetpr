@@ -179,3 +179,103 @@ extension PlanNoticeSessionTests {
     return HandoffWorkoutRepository(current: first, upcoming: second)
   }
 }
+
+extension HandoffWorkoutRepository {
+  fileprivate func publishAfterFinishingCurrent() {
+    current = upcoming
+    current.handoff = StudentPlanHandoff(
+      currentPlanID: upcoming.cycleID,
+      plans: [
+        .init(
+          id: original.cycleID, name: "A", weeks: 1, completedTrainingDays: 1,
+          totalTrainingDays: 1, status: .past),
+        .init(
+          id: upcoming.cycleID, name: "B", weeks: 5, completedTrainingDays: 0,
+          totalTrainingDays: upcoming.days.count, status: .current),
+      ])
+  }
+}
+
+extension PlanNoticeSessionTests {
+  @Test(arguments: ["none", "beforeRefresh", "afterAccept"])
+  func acceptedNextCyclePagesFromFinishedCurrentWithoutSwitchingEarly(pending: String) async throws
+  {
+    let now = Date()
+    let day = StudentAddedTestPlan.unsettledDemo().days[0].replacingCompletion(
+      completedAt: now, source: "manual")
+    let first = finishedPlan(day)
+    let second = HandoffWorkoutFixture().upcoming
+    let repository = HandoffWorkoutRepository(current: first, upcoming: second)
+    let queue = try SetSyncQueue(studentID: student, storage: MemorySetSyncStorage()) {
+      .planned($0.plannedLog)
+    }
+    let model = TodayWorkoutViewModel(
+      plans: repository, logs: InMemoryStudentTrainingLogRepository(completeHistory: true),
+      setSyncQueue: queue)
+    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
+    session.connect(studentID: student, request: binding())
+    model.planNotices = session
+    await model.load(dayID: day.id, studentID: student)
+    #expect(model.adjacentPlan(forward: true) == nil)
+    if pending == "beforeRefresh" { #expect(await model.commitSet(rowIndex: 0)) }
+    let displayed = model.displayedPlan
+    let selected = model.currentDay
+    #expect(!model.pastDayIsReadOnly && model.canWrite(day))
+    #expect(FlexibleTrainingDay.canUndo(day.id, days: model.planDays, now: now))
+    session.invalidate()
+    await repository.publishAfterFinishingCurrent()
+    session.returnFromBackground(now: now)
+    await model.refreshCurrentPlanIfAllowed(dayID: day.id, studentID: student, at: now)
+    _ = await session.presentIfNeeded(eligible: true)
+    #expect(session.presented?.planID == second.cycleID)
+    session.accept()
+    #expect(model.displayedPlan == displayed)
+    #expect(model.currentDay == selected)
+    #expect(!model.browsingPastPlan && !model.pastDayIsReadOnly && model.canWrite(day))
+    #expect(FlexibleTrainingDay.canUndo(day.id, days: model.planDays, now: now))
+    if pending == "afterAccept" { #expect(await model.commitSet(rowIndex: 0)) }
+    if pending != "none" {
+      #expect(queue.pendingCount == 1)
+      #expect(model.handoff?.currentPlanID == first.cycleID)
+      await model.enterTraining()
+      #expect(model.currentDay == selected)
+      await model.browseAdjacentPlan(forward: true)
+      #expect(model.planProjection?.cycleID == first.cycleID)
+      await model.returnToCurrentPlan()
+      #expect(model.planProjection?.cycleID == first.cycleID)
+      #expect(model.currentDay?.id == day.id)
+      await queue.drain()
+      #expect(queue.pendingCount == 0)
+    }
+    try await verifyPagingToPublishedCycle(model, second: second, oldDay: day, queue: queue)
+  }
+
+  private func finishedPlan(_ day: StudentPlanDay) -> StudentPlanView {
+    let id = UUID()
+    let entry = StudentPlanHandoff.Entry(
+      id: id, name: "A", weeks: 1, completedTrainingDays: 1, totalTrainingDays: 1, status: .current)
+    return StudentPlanView(
+      cycleID: id, handoff: .init(currentPlanID: id, plans: [entry]),
+      weekIndex: 1, startDate: day.date, days: [day])
+  }
+
+  private func verifyPagingToPublishedCycle(
+    _ model: TodayWorkoutViewModel, second: StudentPlanView, oldDay: StudentPlanDay,
+    queue: SetSyncQueue
+  ) async throws {
+    #expect(model.adjacentPlan(forward: true)?.id == second.cycleID)
+    await model.browseAdjacentPlan(forward: true)
+    try #require(model.planProjection?.cycleID == second.cycleID)
+    #expect(model.currentDay?.id == second.days.first?.id)
+    #expect(!model.isPreviewingPlan && !model.browsingPastPlan)
+    #expect(await model.commitSet(rowIndex: 0))
+    #expect(queue.pendingCount == 1)
+    await model.browseAdjacentPlan(forward: false)
+    #expect(model.currentDay?.id == oldDay.id)
+    // A day finished today stays correctable today, also after its cycle ends.
+    #expect(model.browsingPastPlan && !model.pastDayIsReadOnly && model.canWrite(oldDay))
+    await model.returnToCurrentPlan()
+    #expect(model.planProjection?.cycleID == second.cycleID)
+    #expect(!model.browsingPastPlan && !model.isPreviewingPlan)
+  }
+}
