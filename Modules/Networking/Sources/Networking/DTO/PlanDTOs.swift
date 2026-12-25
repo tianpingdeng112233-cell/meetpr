@@ -203,6 +203,7 @@ public struct PlanExerciseDTO: Codable, Equatable, Sendable {
   public let isMainLift: Bool
   public let sortOrder: Int
   public let notes: String?
+  public let tempo: ExerciseTempo?
   public let sets: [PlanSetDTO]
 
   public init(
@@ -213,7 +214,8 @@ public struct PlanExerciseDTO: Codable, Equatable, Sendable {
     isMainLift: Bool,
     sortOrder: Int,
     notes: String? = nil,
-    sets: [PlanSetDTO] = []
+    sets: [PlanSetDTO] = [],
+    tempo: ExerciseTempo? = nil
   ) {
     self.id = id
     self.rowKey = rowKey
@@ -223,6 +225,40 @@ public struct PlanExerciseDTO: Codable, Equatable, Sendable {
     self.sortOrder = sortOrder
     self.notes = notes
     self.sets = sets
+    self.tempo = tempo
+  }
+
+  public init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    let tempo = try? ExerciseTempo(
+      phases: values.decode([ExerciseTempo.Phase].self, forKey: .tempo),
+      label: values.decode(String.self, forKey: .tempoLabel),
+      text: values.decodeIfPresent(String.self, forKey: .tempoText))
+    try self.init(
+      id: values.decode(UUID.self, forKey: .id),
+      rowKey: values.decodeIfPresent(UUID.self, forKey: .rowKey),
+      planDayID: values.decode(UUID.self, forKey: .planDayID),
+      exerciseID: values.decode(UUID.self, forKey: .exerciseID),
+      isMainLift: values.decode(Bool.self, forKey: .isMainLift),
+      sortOrder: values.decode(Int.self, forKey: .sortOrder),
+      notes: values.decodeIfPresent(String.self, forKey: .notes),
+      sets: values.decode([PlanSetDTO].self, forKey: .sets),
+      tempo: tempo)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(id, forKey: .id)
+    try values.encodeIfPresent(rowKey, forKey: .rowKey)
+    try values.encode(planDayID, forKey: .planDayID)
+    try values.encode(exerciseID, forKey: .exerciseID)
+    try values.encode(isMainLift, forKey: .isMainLift)
+    try values.encode(sortOrder, forKey: .sortOrder)
+    try values.encodeIfPresent(notes, forKey: .notes)
+    try values.encode(sets, forKey: .sets)
+    try values.encodeIfPresent(tempo?.phases, forKey: .tempo)
+    try values.encodeIfPresent(tempo?.label, forKey: .tempoLabel)
+    try values.encodeIfPresent(tempo?.text, forKey: .tempoText)
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -233,6 +269,6 @@ public struct PlanExerciseDTO: Codable, Equatable, Sendable {
     case isMainLift
     case sortOrder
     case notes
-    case sets
+    case sets, tempo, tempoLabel, tempoText
   }
 }

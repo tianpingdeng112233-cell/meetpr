@@ -73,6 +73,7 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
     let reference: String
     let cardSubtitle: String
     let note: String
+    var tempo: ExerciseTempo?
     let rows: [Row]
 
     var allRecorded: Bool {
@@ -296,7 +297,7 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
           outcomes: suggestionOutcomes,
           topSetTarget: topSetTarget
         ) ?? reference,
-        note: CoachNoteDisplay.text(exercise.notes) ?? "",
+        note: CoachNoteDisplay.text(exercise.notes) ?? "", tempo: exercise.tempo,
         rows: rows
       )
     }

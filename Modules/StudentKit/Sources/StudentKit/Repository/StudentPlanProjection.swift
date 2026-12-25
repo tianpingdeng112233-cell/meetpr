@@ -74,7 +74,7 @@ enum StudentPlanProjection {
               let position = planExercise.rowKey == nil ? set.setNumber - 1 : index
               return prescribedSet(set, position: position, isAccessory: exercise.isAccessory)
             },
-          notes: planExercise.notes
+          notes: planExercise.notes, tempo: planExercise.tempo
         )
       }
     return StudentPlanDay(

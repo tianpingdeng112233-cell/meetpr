@@ -88,6 +88,10 @@ struct CalendarMove: Identifiable, Sendable {
   var completedCount: Int { sets.filter { $0.completed && !$0.failed && !$0.assumed }.count }
   var done: Bool { !sets.isEmpty && completedCount == sets.count }
 
+  init(entry: StudentPlanExercise, sets: [CalendarSet]) {
+    self.init(id: entry.id, exercise: entry.exercise, note: entry.historyNote(), sets: sets)
+  }
+
   init(id: UUID, exercise: Exercise?, note: String? = nil, sets: [CalendarSet]) {
     self.id = id
     name =

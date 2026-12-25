@@ -85,7 +85,8 @@ extension PlanExerciseDTO {
       exerciseID: exerciseID,
       isMainLift: isMainLift,
       sortOrder: sortOrder,
-      notes: notes
+      notes: notes,
+      tempo: tempo
     )
   }
 }

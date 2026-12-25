@@ -82,6 +82,7 @@ struct QuickLogSheet: View {
           ForEach(orderedExercises) { item in
             QuickLogExerciseCard(
               sequenceNumber: item.sequenceNumber,
+              tempo: TempoPresentation(item.exercise.tempo),
               rows: rows(for: item.exercise.id),
               activeRowID: activeCell?.rowID,
               activeField: activeCell?.field,
@@ -456,6 +457,7 @@ private struct QuickLogFooter: View {
 @available(iOS 17.0, macOS 14.0, *)
 private struct QuickLogExerciseCard: View {
   let sequenceNumber: Int
+  let tempo: TempoPresentation?
   let rows: [QuickLogPlan.Row]
   let activeRowID: UUID?
   let activeField: QuickLogField?
@@ -473,7 +475,7 @@ private struct QuickLogExerciseCard: View {
         action: onRestore,
         label: {
           QuickLogCollapsedExerciseRow(
-            displayName: displayName,
+            displayName: displayName, tempo: tempo,
             sequenceNumber: sequenceNumber,
             setCount: rows.count
           )
@@ -489,6 +491,7 @@ private struct QuickLogExerciseCard: View {
           includedCount: includedCount,
           setCount: rows.count
         )
+        if let tempo { ExerciseTempoRow(tempo: tempo, highlighted: true) }
         QuickLogColumnHeaders(
           effortLabel: rows.first(where: { $0.draft.loggedSetID == nil })?.effortMode.label ?? rows
             .first?.effortMode.label ?? "RPE",
@@ -700,27 +703,31 @@ private struct QuickLogSetRow: View {
 @available(iOS 17.0, macOS 14.0, *)
 private struct QuickLogCollapsedExerciseRow: View {
   let displayName: String
+  let tempo: TempoPresentation?
   let sequenceNumber: Int
   let setCount: Int
 
   var body: some View {
-    HStack(spacing: MeetPRSpacing.point10) {
-      Text("\(sequenceNumber)")
-        .font(.MeetPR.mono(size: MeetPRFontMetrics.size11, weight: .bold))
-        .foregroundStyle(Color.MeetPR.textFaint)
-        .frame(width: MeetPRSpacing.point22, height: MeetPRSpacing.point22)
-        .background(Color.MeetPR.bgStack, in: .rect(cornerRadius: MeetPRRadius.micro))
-      Text(displayName)
-        .font(.MeetPR.body(size: MeetPRFontMetrics.size16, weight: .bold))
-        .foregroundStyle(Color.MeetPR.textFaint)
-        .strikethrough()
-      Spacer()
-      Text(StudentStrings.replacing(.quickLog013, values: ["\(setCount)"]))
-        .font(.MeetPR.mono(size: MeetPRFontMetrics.size12, weight: .semibold))
-        .foregroundStyle(Color.MeetPR.textFaint)
-      Image(systemName: "circle")
-        .font(.system(size: MeetPRSpacing.point26))
-        .foregroundStyle(Color.MeetPR.borderStrong)
+    VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
+      HStack(spacing: MeetPRSpacing.point10) {
+        Text("\(sequenceNumber)")
+          .font(.MeetPR.mono(size: MeetPRFontMetrics.size11, weight: .bold))
+          .foregroundStyle(Color.MeetPR.textFaint)
+          .frame(width: MeetPRSpacing.point22, height: MeetPRSpacing.point22)
+          .background(Color.MeetPR.bgStack, in: .rect(cornerRadius: MeetPRRadius.micro))
+        Text(displayName)
+          .font(.MeetPR.body(size: MeetPRFontMetrics.size16, weight: .bold))
+          .foregroundStyle(Color.MeetPR.textFaint)
+          .strikethrough()
+        Spacer()
+        Text(StudentStrings.replacing(.quickLog013, values: ["\(setCount)"]))
+          .font(.MeetPR.mono(size: MeetPRFontMetrics.size12, weight: .semibold))
+          .foregroundStyle(Color.MeetPR.textFaint)
+        Image(systemName: "circle")
+          .font(.system(size: MeetPRSpacing.point26))
+          .foregroundStyle(Color.MeetPR.borderStrong)
+      }
+      if let tempo { ExerciseTempoRow(tempo: tempo, highlighted: false) }
     }
     .padding(.horizontal, MeetPRSpacing.space4)
     .padding(.vertical, MeetPRSpacing.point14)

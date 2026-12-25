@@ -15,6 +15,7 @@
 - 修复自己加的动作断网重开后消失、再加会盖掉原来那组（[#614](https://github.com/tianpingdeng112233-cell/meetpr/pull/614)，P1，防丢数据）。**待补验**：真机断网重开。[实装记录](docs/journal/2026-12-25-added-log-cache.md)
 - 训练途中的视频回看改成全屏（[#616](https://github.com/tianpingdeng112233-cell/meetpr/pull/616)，spec 136，P1）：状态、更换、删除、重试都在底栏；删除已送达的视频会同时从服务器删掉。**待补验**：真机；真账号删除后教练端看不到；VoiceOver。[实装记录](docs/journal/2026-12-25-136-ios.md)
 - 没做完的组可以以后补（[#607](https://github.com/tianpingdeng112233-cell/meetpr/pull/607)，spec 135，P1）：点「完成今日训练」多一个「以后补」，没打勾的组留空，周条显示还剩几组，以后随时点回那天补，日期记实际练的那天；勾选框改为「以后都默认全部完成」，升级后所有人先恢复为会问。**待补验**：真机；老学员从 54 覆盖升级后第一屏；飞行模式点「以后补」再联网；视频没传完时点「以后补」；VoiceOver。**两端包都发出后**请 David 在 SAE 打开 `SILENT_COMPLETION_LEAVES_OPEN`，打开前「没点完成就练下一节」仍会补满上一节。[实装记录](docs/journal/2026-12-25-135-ios.md)
+- 动作名下显示节奏（[#618](https://github.com/tianpingdeng112233-cell/meetpr/pull/618)，spec 138，P1）：教练在网页给节奏、离心、暂停动作填的节奏，学员在训练页动作名下看到灰色胶囊加一句话，如 `3-1-0` 控制下降3秒，底部暂停1秒，站起；历史页在教练备注前显示。旧 App 继续在教练备注第一行看到。**待补验**：真机覆盖升级、VoiceOver 实读。[实装记录](docs/journal/2026-12-25-138-ios.md)
 
 ## 在途（未落线，落线后挪到上一节）
 
