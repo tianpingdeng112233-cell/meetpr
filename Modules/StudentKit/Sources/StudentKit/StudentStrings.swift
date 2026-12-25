@@ -1529,6 +1529,11 @@ enum StudentStrings {
       "student.uploadFailureNotifier.copy002",
       one: "student.uploadFailureNotifier.copy002.one"
     )
+    static let replayTitle = Key("student.videoReplay.title")
+    static let replayLocal = Key("student.videoReplay.local")
+    static let replayDeleteTitle = Key("student.videoReplay.deleteTitle")
+    static let replayDeleteDelivered = Key("student.videoReplay.deleteDelivered")
+    static let replayDeleteSending = Key("student.videoReplay.deleteSending")
     static let videoAttachmentSection001 = Key("student.videoAttachmentSection.copy001")
     static let videoAttachmentSection002 = Key("student.videoAttachmentSection.copy002")
     static let videoAttachmentSection003 = Key("student.videoAttachmentSection.copy003")

@@ -81,7 +81,7 @@ public enum VideoUploadEvent: Equatable, Sendable {
   /// `progress` is 0...1 across the part uploads; nil when unchanged.
   case updated(VideoAttachment, progress: Double?)
   case removed(setLogID: UUID, attachmentID: UUID)
-  case deliveredVideoRemoved(UUID)
+  case deliveredVideoRemoved(UUID, fromReplay: Bool = false)
   case retryUnavailable(
     setLogID: UUID, attachmentID: UUID, reason: VideoRetryUnavailableReason)
 }
@@ -128,6 +128,7 @@ public protocol VideoUploadService: Sendable {
   ) async throws
   func complete(attachmentID: UUID, parts: [UploadPartETagDTO]) async throws -> AttachmentDTO
   func abort(attachmentID: UUID) async throws
+  func deleteDelivered(attachmentID: UUID, studentID: UUID) async throws
   var backgroundEvents: AsyncStream<BackgroundVideoUploadEvent> { get }
   func isBackgroundWakeActive() async -> Bool
   func pendingPartNumbers(recordID: UUID, generation: Int) async -> Set<Int>

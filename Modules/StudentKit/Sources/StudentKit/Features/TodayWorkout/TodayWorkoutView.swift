@@ -73,7 +73,6 @@ public struct TodayWorkoutView: View {
   @State private var permissionPrompt = PermissionNoticePrompt()
   @State private var pendingDirectCameraTarget: DirectCameraTarget?
   @State private var preparingVideoSetID: UUID?
-  @State private var retryTargetSetLogID: UUID?
   @State private var showingReadinessSheet = false
   @State private var noteVisit: MessageVisit?
   @State private var exerciseNoteSent = false
@@ -446,7 +445,7 @@ public struct TodayWorkoutView: View {
               onShowReview: {
                 ReviewTelemetry.shared.record(
                   .open, entry: .dock, day: presentation.day.id, student: studentID)
-                viewModel.completionPhase = .review
+                viewModel.showReview(of: presentation.day.id)
               },
               isUndoDisabled: viewModel.isCompletionMutationInFlight
                 || viewModel.setSyncQueue?.completionGate.pendingDays.contains(presentation.day.id)
@@ -489,7 +488,9 @@ public struct TodayWorkoutView: View {
   private var visibleCompletion: Binding<WorkoutCompletionFlowPhase?> {
     Binding(
       get: {
-        guard !confirmationOnScreen else { return nil }
+        guard !confirmationOnScreen, editing?.attachment == nil,
+          viewModel.completionDayID == currentDay?.id
+        else { return nil }
         if viewModel.completionPhase == .celebration && !reduceMotion && !rewardReady { return nil }
         return viewModel.completionPhase
       },
@@ -587,25 +588,6 @@ public struct TodayWorkoutView: View {
         }
       } message: {
         Text(VideoPrivacyCopy.consentBody)
-      }
-      .confirmationDialog(
-        StudentStrings.localized(.todayWorkoutView004),
-        isPresented: retryDialogPresented,
-        titleVisibility: .visible
-      ) {
-        Button(StudentStrings.localized(.todayWorkoutView005)) {
-          if let setLogID = retryTargetSetLogID {
-            Task { await videoViewModel.retry(setLogID: setLogID) }
-          }
-        }
-        Button(StudentStrings.localized(.todayWorkoutView006), role: .destructive) {
-          if let setLogID = retryTargetSetLogID {
-            Task { await videoViewModel.remove(setLogID: setLogID) }
-          }
-        }
-        Button(StudentStrings.localized(.todayWorkoutView007), role: .cancel) {}
-      } message: {
-        Text(StudentStrings.localized(.todayWorkoutView008))
       }
       .alert(StudentStrings.localized(.todayWorkoutView009), isPresented: videoRetryErrorPresented)
     {
@@ -706,7 +688,7 @@ public struct TodayWorkoutView: View {
         guard newDayID != viewModel.currentDay?.id else { return }
         viewModel.prepareForWorkoutSelection(dayID: newDayID, studentID: studentID)
         viewModel.setSyncCompletion?.reset()
-        editing = nil
+        if editing?.attachment == nil { editing = nil }
         started = false
         collapsedExercises = [:]
         Task {
@@ -748,7 +730,7 @@ public struct TodayWorkoutView: View {
         openUploadFailureDestination()
       }
       .onChange(of: planRevision) { _, _ in
-        editing = nil
+        if editing?.attachment == nil { editing = nil }
         Task { if safeHandoffBoundary { await loadWorkout(for: selectedDayID) } }
       }
       .onChange(of: planProjectionUpdate) { _, plan in
@@ -803,7 +785,7 @@ public struct TodayWorkoutView: View {
 
   @ViewBuilder
   func completionFlow(phase: WorkoutCompletionFlowPhase) -> some View {
-    if let workout = currentWorkout {
+    if let workout = currentWorkout, workout.day.id == viewModel.completionDayID {
       let presentation = WorkoutCompletionPresentation(
         day: workout.day,
         drafts: workout.drafts,
@@ -818,6 +800,8 @@ public struct TodayWorkoutView: View {
         studentID: studentID, dayID: workout.day.id,
         initialPhase: phase,
         onFinish: {
+          guard viewModel.completionDayID == workout.day.id, currentDay?.id == workout.day.id
+          else { return }
           viewModel.completionPhase = nil
           let waitingForVideos =
             viewModel.setSyncQueue?.completionGate.videoWait(dayID: workout.day.id) != nil
@@ -1016,12 +1000,7 @@ public struct TodayWorkoutView: View {
   private func openEditor(_ row: TodayWorkoutPresentation.Row) {
     guard isEditable else { return }
     editing = EditingTarget(
-      id: row.id,
-      rowIndex: row.stableIndex,
-      draft: row.draft,
-      setNumber: row.record.index,
-      scrollToVideo: false
-    )
+      id: row.id, draft: row.draft, trainingDate: selectedTrainingDate, attachment: nil)
   }
 
   private func openQuickLog() {
@@ -1068,8 +1047,8 @@ public struct TodayWorkoutView: View {
   private func setEntry(for target: EditingTarget) -> some View {
     AllDayVideoSheet(
       draft: target.draft, viewModel: viewModel, studentID: studentID,
-      trainingDate: selectedTrainingDate, videoViewModel: videoViewModel)
-
+      trainingDate: target.trainingDate, dayID: target.dayID, videoViewModel: videoViewModel,
+      attachment: target.attachment, notifications: notifications)
   }
 
   private func openVideoAction(_ row: TodayWorkoutPresentation.Row) {
@@ -1081,20 +1060,13 @@ public struct TodayWorkoutView: View {
     case .camera:
       beginDirectCamera(for: row.draft)
     case .details:
-      editing = EditingTarget(
-        id: row.id,
-        rowIndex: row.stableIndex,
-        draft: row.draft,
-        setNumber: row.record.index,
-        scrollToVideo: true
-      )
-    case .retry:
-      if videoRowState(for: row.draft)?.attachment.pendingDraftID != nil {
+      let attachment = videoAttachment(for: row.draft)
+      var transaction = Transaction()
+      transaction.disablesAnimations = reduceMotion && attachment != nil
+      withTransaction(transaction) {
         editing = EditingTarget(
-          id: row.id, rowIndex: row.stableIndex, draft: row.draft,
-          setNumber: row.record.index, scrollToVideo: true)
-      } else {
-        retryTargetSetLogID = row.draft.loggedSetID
+          id: row.id, draft: row.draft, trainingDate: selectedTrainingDate,
+          dayID: currentDay?.id, attachment: attachment)
       }
     }
   }
@@ -1170,19 +1142,22 @@ public struct TodayWorkoutView: View {
     }
   }
 
-  private func videoRowState(
+  private func videoAttachment(
     for draft: TodayWorkoutViewModel.SetRowDraft
-  ) -> VideoAttachmentViewModel.RowState? {
+  ) -> VideoAttachment? {
     videoViewModel.pendingRowState(
-      draftID: draft.id, trainingDate: selectedTrainingDate, slot: draft.pendingVideoSlot)
-      ?? draft.loggedSetID.flatMap { videoViewModel.rowStates[$0] }
+      draftID: draft.id, trainingDate: selectedTrainingDate, slot: draft.pendingVideoSlot)?
+      .attachment
+      ?? draft.loggedSetID.flatMap { videoViewModel.rowStates[$0]?.attachment }
+      ?? VideoDeliveryPresentation.attachment(
+        for: draft, trainingDate: selectedTrainingDate, in: replay.local)
   }
 
   private func videoIndicatorStatus(
     for draft: TodayWorkoutViewModel.SetRowDraft
   ) -> VideoAttachment.Status? {
     if preparingVideoSetID == draft.id { return .pending }
-    guard let attachment = videoRowState(for: draft)?.attachment else { return nil }
+    guard let attachment = videoAttachment(for: draft) else { return nil }
     return VideoDeliveryPresentation.hasFailure(attachment) ? .failed : attachment.status
   }
 
@@ -1318,13 +1293,6 @@ public struct TodayWorkoutView: View {
     )
   }
 
-  private var retryDialogPresented: Binding<Bool> {
-    Binding(
-      get: { retryTargetSetLogID != nil },
-      set: { if !$0 { retryTargetSetLogID = nil } }
-    )
-  }
-
   private var videoRetryErrorPresented: Binding<Bool> {
     Binding(
       get: { videoViewModel.retryErrorMessage != nil },
@@ -1425,7 +1393,7 @@ public struct TodayWorkoutView: View {
     {
       return true
     }
-    return isPreparingSetRefPicker || setRefEntryErrorMessage != nil || retryTargetSetLogID != nil
+    return isPreparingSetRefPicker || setRefEntryErrorMessage != nil
       || viewModel.actionErrorMessage != nil || videoViewModel.retryErrorMessage != nil
   }
 
@@ -1559,10 +1527,10 @@ enum TodayWorkoutTitleResolver {
 @available(iOS 17.0, macOS 14.0, *)
 private struct EditingTarget: Identifiable {
   let id: UUID
-  let rowIndex: Int
   let draft: TodayWorkoutViewModel.SetRowDraft
-  let setNumber: Int
-  let scrollToVideo: Bool
+  let trainingDate: Date
+  var dayID: UUID?
+  let attachment: VideoAttachment?
 }
 
 @available(iOS 17.0, macOS 14.0, *)

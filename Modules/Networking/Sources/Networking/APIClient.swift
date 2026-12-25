@@ -130,14 +130,7 @@ public final class APIClient: Sendable {
     accessToken: String,
     as responseType: Response.Type = Response.self
   ) async throws -> Response {
-    var request = URLRequest(url: url(path: path))
-    request.httpMethod = "POST"
-    authorize(&request, accessToken: accessToken)
-    request.httpBody = try MeetPRCodec.encoder.encode(body)
-    request.setValue("application/json", forHTTPHeaderField: "content-type")
-    request.setValue("application/json", forHTTPHeaderField: "accept")
-
-    let data = try await perform(request, unauthorizedAccessToken: accessToken)
+    let data = try await postResponse(path: path, body: body, accessToken: accessToken).data
     return try MeetPRCodec.decoder.decode(responseType, from: data)
   }
 
@@ -160,6 +153,12 @@ public final class APIClient: Sendable {
     body: Request,
     accessToken: String
   ) async throws {
+    _ = try await postResponse(path: path, body: body, accessToken: accessToken)
+  }
+
+  func postResponse<Request: Encodable>(
+    path: String, body: Request, accessToken: String
+  ) async throws -> APIResponse {
     var request = URLRequest(url: url(path: path))
     request.httpMethod = "POST"
     authorize(&request, accessToken: accessToken)
@@ -167,7 +166,7 @@ public final class APIClient: Sendable {
     request.setValue("application/json", forHTTPHeaderField: "content-type")
     request.setValue("application/json", forHTTPHeaderField: "accept")
 
-    _ = try await perform(request, unauthorizedAccessToken: accessToken)
+    return try await performResponse(request, unauthorizedAccessToken: accessToken)
   }
 
   public func patchNoContent(path: String, accessToken: String) async throws {
@@ -352,11 +351,16 @@ extension APIClient {
   public func deleteNoContent(
     path: String, queryItems: [URLQueryItem] = [], accessToken: String
   ) async throws {
+    _ = try await deleteResponse(path: path, queryItems: queryItems, accessToken: accessToken)
+  }
+
+  func deleteResponse(
+    path: String, queryItems: [URLQueryItem] = [], accessToken: String
+  ) async throws -> APIResponse {
     var request = URLRequest(url: url(path: path, queryItems: queryItems))
     request.httpMethod = "DELETE"
     authorize(&request, accessToken: accessToken)
-
-    _ = try await perform(request, unauthorizedAccessToken: accessToken)
+    return try await performResponse(request, unauthorizedAccessToken: accessToken)
   }
 
   public func delete<Response: Decodable>(

@@ -5,7 +5,6 @@ import SwiftUI
 enum SetVideoButtonDestination: Equatable, Sendable {
   case camera
   case details
-  case retry
 
   static func resolve(
     for status: VideoAttachment.Status?,
@@ -14,9 +13,7 @@ enum SetVideoButtonDestination: Equatable, Sendable {
     switch status {
     case .none:
       cameraAvailable ? .camera : .details
-    case .failed:
-      .retry
-    case .pending, .uploading, .uploaded:
+    case .pending, .uploading, .uploaded, .failed:
       .details
     }
   }

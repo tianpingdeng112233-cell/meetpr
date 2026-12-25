@@ -23,6 +23,24 @@ public final class VideoAttachmentViewModel {
   private(set) var lastErrorDraftID: UUID?
   public private(set) var retryErrorMessage: String?
   var missingAttachment: VideoAttachment?
+  private(set) var busyReplays: Set<UUID> = []
+  private(set) var deletedReplays: Set<UUID> = []
+  /// Shared like the busy state: the page that asked for a deletion may already be closed.
+  private(set) var failedReplayDeletions: Set<UUID> = []
+
+  func beginReplayAction(_ id: UUID) -> Bool {
+    guard !deletedReplays.contains(id), busyReplays.insert(id).inserted else { return false }
+    failedReplayDeletions.remove(id)
+    return true
+  }
+
+  func clearReplayFailure(_ id: UUID) {
+    failedReplayDeletions.remove(id)
+  }
+
+  func endReplayAction(_ id: UUID) {
+    busyReplays.remove(id)
+  }
 
   weak var workoutForRetries: TodayWorkoutViewModel?
   let manager: VideoUploadManager
@@ -177,17 +195,50 @@ public final class VideoAttachmentViewModel {
     await manager.retry(attachmentID: record.id)
   }
 
-  public func remove(setLogID: UUID) async {
-    guard let state = rowStates[setLogID] else { return }
-    await manager.remove(attachmentID: state.attachment.id)
+  @discardableResult
+  public func remove(setLogID: UUID, confirmedReplayID: UUID? = nil) async -> Bool {
+    guard let state = rowStates[setLogID] else { return false }
+    let id = confirmedReplayID ?? state.attachment.id
+    guard state.attachment.id == id else { return false }
+    if confirmedReplayID != nil, !beginReplayAction(id) { return false }
+    defer { if confirmedReplayID != nil { endReplayAction(id) } }
+    guard
+      await manager.remove(
+        attachmentID: id, waitsForPendingBinding: true, fromReplay: confirmedReplayID != nil)
+    else {
+      if confirmedReplayID != nil { failedReplayDeletions.insert(id) }
+      return false
+    }
+    if confirmedReplayID != nil { deletedReplays.insert(id) }
+    apply(.removed(setLogID: setLogID, attachmentID: id))
+    return true
+  }
+
+  func replayRow(
+    draftID: UUID, trainingDate: Date, slot: VideoAttachment.SetSlot?, setID: UUID?,
+    attachmentID: UUID?
+  ) -> RowState? {
+    if let pending = pendingRowState(draftID: draftID, trainingDate: trainingDate, slot: slot) {
+      return pending
+    }
+    if let attachmentID,
+      let bound = rowStates.values.first(where: {
+        $0.attachment.id == attachmentID
+      })
+    {
+      return bound
+    }
+    return setID.flatMap { rowStates[$0] }
   }
 
   public func clearRetryError() {
     retryErrorMessage = nil
   }
 
-  func playbackSource(attachmentID: UUID) async throws -> VideoAttachmentPlaybackSource? {
-    return try await manager.playbackSource(attachmentID: attachmentID)
+  func playbackSource(attachmentID: UUID, trainingReplay: Bool = false) async throws
+    -> VideoAttachmentPlaybackSource?
+  {
+    try await manager.playbackSource(attachmentID: attachmentID, trainingReplay: trainingReplay)
   }
 
   func freshRemotePlaybackURL(attachmentID: UUID) async throws -> URL {
