@@ -10,6 +10,8 @@
 
 - 修复训练页「加动作」被底部「完成今日训练」按钮盖住、滑不出来的问题（[#603](https://github.com/tianpingdeng112233-cell/meetpr/pull/603)，P1，来自 TestFlight 反馈）。[实装记录](docs/journal/2026-12-25-training-dock-inset-ios.md)
 - 自重动作两端写法统一（[#613](https://github.com/tianpingdeng112233-cell/meetpr/pull/613)，spec 137，P1）：每组写「自重」，旁边有「＋ kg」可填额外负重；不填直接打勾，收起后仍写「自重」，不再变成「—」；各组加得不同写「自重+5/10」。[实装记录](docs/journal/2026-12-25-137-ios.md)
+- 训练页真机反馈修复（[#608](https://github.com/tianpingdeng112233-cell/meetpr/pull/608)，spec 134，P1）：一个动作逐组勾完约 0.6 秒后自动收起，展开下一个没练完的；点绿勾只展开或收起，不再出现「4/4 却没完成」。[实装记录](docs/journal/2026-12-25-134-ios-3.md)
+- 修复自己加的动作断网重开后消失、再加会盖掉原来那组（P1，防丢数据）。**待补验**：真机断网重开。[实装记录](docs/journal/2026-12-25-added-log-cache.md)
 
 ## 在途（未落线，落线后挪到上一节）
 
