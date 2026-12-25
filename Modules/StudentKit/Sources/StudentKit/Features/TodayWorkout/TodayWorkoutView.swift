@@ -488,7 +488,9 @@ public struct TodayWorkoutView: View {
   private var visibleCompletion: Binding<WorkoutCompletionFlowPhase?> {
     Binding(
       get: {
-        guard !confirmationOnScreen, editing?.attachment == nil else { return nil }
+        guard !confirmationOnScreen, editing?.attachment == nil,
+          viewModel.completionDayID == currentDay?.id
+        else { return nil }
         if viewModel.completionPhase == .celebration && !reduceMotion && !rewardReady { return nil }
         return viewModel.completionPhase
       },
@@ -783,7 +785,7 @@ public struct TodayWorkoutView: View {
 
   @ViewBuilder
   func completionFlow(phase: WorkoutCompletionFlowPhase) -> some View {
-    if let workout = currentWorkout {
+    if let workout = currentWorkout, workout.day.id == viewModel.completionDayID {
       let presentation = WorkoutCompletionPresentation(
         day: workout.day,
         drafts: workout.drafts,
@@ -798,6 +800,9 @@ public struct TodayWorkoutView: View {
         studentID: studentID, dayID: workout.day.id,
         initialPhase: phase,
         onFinish: {
+          guard viewModel.completionDayID == workout.day.id,
+            viewModel.currentDay?.id == workout.day.id
+          else { return }
           viewModel.completionPhase = nil
           let waitingForVideos =
             viewModel.setSyncQueue?.completionGate.videoWait(dayID: workout.day.id) != nil
@@ -1043,7 +1048,7 @@ public struct TodayWorkoutView: View {
   private func setEntry(for target: EditingTarget) -> some View {
     AllDayVideoSheet(
       draft: target.draft, viewModel: viewModel, studentID: studentID,
-      trainingDate: target.trainingDate, videoViewModel: videoViewModel,
+      trainingDate: target.trainingDate, dayID: target.dayID, videoViewModel: videoViewModel,
       attachment: target.attachment, notifications: notifications)
   }
 
@@ -1062,7 +1067,7 @@ public struct TodayWorkoutView: View {
       withTransaction(transaction) {
         editing = EditingTarget(
           id: row.id, draft: row.draft, trainingDate: selectedTrainingDate,
-          attachment: attachment)
+          dayID: currentDay?.id, attachment: attachment)
       }
     }
   }
@@ -1525,6 +1530,7 @@ private struct EditingTarget: Identifiable {
   let id: UUID
   let draft: TodayWorkoutViewModel.SetRowDraft
   let trainingDate: Date
+  var dayID: UUID?
   let attachment: VideoAttachment?
 }
 

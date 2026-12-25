@@ -9,10 +9,11 @@ struct AllDayVideoSheet: View {
   let viewModel: TodayWorkoutViewModel
   let studentID: UUID
   let trainingDate: Date
+  var dayID: UUID?
   let videoViewModel: VideoAttachmentViewModel
   let attachment: VideoAttachment?
   let notifications: StudentNotificationsCoordinator?
-  @State private var playback = SetEntryVideoPlayer()
+  @State var playback = SetEntryVideoPlayer(preservesPlaybackIntentOnFailure: true)
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -27,8 +28,8 @@ struct AllDayVideoSheet: View {
 
   private var currentBadge: VideoBadgeInfo { (currentDraft ?? draft).videoBadge }
 
-  private var canEdit: Bool {
-    guard let day = viewModel.currentDay, currentDraft != nil,
+  var canEdit: Bool {
+    guard let day = viewModel.currentDay, day.id == dayID, currentDraft != nil,
       !viewModel.pastDayIsReadOnly, viewModel.canWrite(day)
     else { return false }
     return notifications == nil || notifications?.activeCoach != nil
@@ -37,7 +38,7 @@ struct AllDayVideoSheet: View {
   var body: some View {
     if let attachment {
       TimelineView(.periodic(from: .now, by: 60)) { _ in
-        section(replay: .init(attachment: attachment, canEdit: canEdit, close: close))
+        section(replay: .init(attachment: attachment, canEdit: { canEdit }, close: close))
       }
       .preferredColorScheme(.dark)
     } else {

@@ -3,7 +3,7 @@ import Foundation
 
 struct VideoReplayContext {
   let attachment: VideoAttachment
-  let canEdit: Bool
+  let canEdit: @MainActor () -> Bool
   let close: () -> Void
 }
 

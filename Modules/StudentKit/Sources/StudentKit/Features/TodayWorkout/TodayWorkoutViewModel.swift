@@ -115,7 +115,10 @@ public final class TodayWorkoutViewModel {
   }
   public private(set) var completionRevision = 0
   private var confirmingDayID: UUID?
-  var completionPhase: WorkoutCompletionFlowPhase?
+  private(set) var completionDayID: UUID?
+  var completionPhase: WorkoutCompletionFlowPhase? {
+    didSet { completionDayID = completionPhase == nil ? nil : currentDay?.id }
+  }
   private(set) var isCompletionSending = false
 
   private var studentDraftCache: [UUID: [SetRowDraft]] = [:]
@@ -326,6 +329,7 @@ public final class TodayWorkoutViewModel {
     guard currentStudentID != studentID || (dayID != nil && dayID != currentDay?.id) else {
       return
     }
+    completionPhase = nil
     cancelExerciseAdvance()
     swipeHint.cancel()
     lastRestSetID = nil
@@ -1420,7 +1424,7 @@ public final class TodayWorkoutViewModel {
     do {
       if try await deferForPendingDelivery(day, at: requestedAt) {
         planNotices?.acceptAll(studentID: studentID, binding: binding)
-        completionPhase = .celebration
+        if currentDay?.id == day.id { completionPhase = .celebration }
         return true
       }
     } catch {
@@ -1431,10 +1435,7 @@ public final class TodayWorkoutViewModel {
       return false
     }
     isCompletionSending = true
-    completionPhase = .celebration
-    replaceCurrentDay(
-      day.replacingCompletion(completedAt: requestedAt, source: fill == nil ? "auto" : "manual"),
-      updatesPlanDays: false)
+    presentCompletion(for: day, at: requestedAt, source: fill == nil ? "auto" : "manual")
     let succeeded = await performDayCompletion(
       day, studentID: studentID, presentsCelebration: presentsCelebration, fill: fill)
     if succeeded { planNotices?.acceptAll(studentID: studentID, binding: binding) }
@@ -1442,6 +1443,13 @@ public final class TodayWorkoutViewModel {
       restoreUnconfirmedFill(day: day, originals: originalRows)
     }
     return succeeded
+  }
+
+  private func presentCompletion(for day: StudentPlanDay, at date: Date, source: String) {
+    guard currentDay?.id == day.id else { return }
+    completionPhase = .celebration
+    replaceCurrentDay(
+      day.replacingCompletion(completedAt: date, source: source), updatesPlanDays: false)
   }
 
   private func deferForPendingDelivery(_ day: StudentPlanDay, at date: Date) async throws -> Bool {
@@ -1452,7 +1460,7 @@ public final class TodayWorkoutViewModel {
         dayID: day.id, trainingDate: day.scheduledDate, startedAt: date,
         scope: currentDay?.id == day.id ? currentDrafts.map(WorkoutVideoScope.init) : nil) == true
     else { return false }
-    restorePendingCompletion(for: day)
+    if currentDay?.id == day.id { restorePendingCompletion(for: day) }
     return true
   }
 
@@ -1521,8 +1529,10 @@ public final class TodayWorkoutViewModel {
           fill: fill)
       else {
         isCompletionSending = false
-        completionPhase = nil
-        replaceCurrentDay(day, updatesPlanDays: false)
+        if currentDay?.id == day.id {
+          completionPhase = nil
+          replaceCurrentDay(day, updatesPlanDays: false)
+        }
         return false
       }
       isCompletionSending = false
@@ -1549,8 +1559,8 @@ public final class TodayWorkoutViewModel {
     }
     if presentsCelebration {
       isCompletionSending = false
-      completionPhase = nil
       if let visibleDay = currentDay, visibleDay.id == day.id {
+        completionPhase = nil
         replaceCurrentDay(
           visibleDay.replacingCompletion(
             completedAt: day.completedAt, source: day.completionSource

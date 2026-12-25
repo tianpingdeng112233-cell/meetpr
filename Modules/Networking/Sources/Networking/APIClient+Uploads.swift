@@ -41,6 +41,13 @@ extension APIClient {
     try await deleteResponse(path: "/uploads/\(attachmentID.uuidString)", accessToken: accessToken)
   }
 
+  @discardableResult
+  public func reconcileUpload(attachmentID: UUID, accessToken: String) async throws -> APIResponse {
+    try await postResponse(
+      path: "/uploads/\(attachmentID.uuidString)/reconcile", body: EmptyWireBody(),
+      accessToken: accessToken)
+  }
+
   /// `GET /uploads/:id/url` → short-lived presigned GET URL for playback.
   public func attachmentURL(
     attachmentID: UUID,

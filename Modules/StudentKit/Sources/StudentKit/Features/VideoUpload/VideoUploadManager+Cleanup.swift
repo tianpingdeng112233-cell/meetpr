@@ -41,6 +41,18 @@ extension VideoUploadManager {
     // Mark intent before waiting: an in-flight bind must stop publishing or
     // uploading, then deletion runs after its last repository write settles.
     if waitsForPendingBinding { await pendingSetMutation?.value }
+    let removed = await removeAfterBinding(
+      attachmentID: attachmentID, replacing: replacing, fromReplay: fromReplay)
+    // The removal marker may have suppressed the upload's final event after its save.
+    if fromReplay, !removed, let latest = try? await repository.fetch(id: attachmentID) {
+      broadcast(.updated(latest, progress: nil))
+    }
+    return removed
+  }
+
+  private func removeAfterBinding(
+    attachmentID: UUID, replacing: Bool, fromReplay: Bool
+  ) async -> Bool {
     // Check the persisted state after binding, before even changing the local generation.
     var deletedRemoteID: UUID?
     if fromReplay {

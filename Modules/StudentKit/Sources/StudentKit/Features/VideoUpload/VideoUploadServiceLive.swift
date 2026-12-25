@@ -101,6 +101,17 @@ public struct BackendVideoUploadService: VideoUploadService, VideoUploadByteRepo
     do {
       let response = try await api.deleteUpload(attachmentID: attachmentID, accessToken: token)
       guard response.statusCode == 204 else { throw APIError.invalidResponse }
+    } catch APIError.httpStatus(409, let data) {
+      struct Conflict: Decodable {
+        let error: String
+        let status: String
+      }
+      guard let conflict = try? JSONDecoder().decode(Conflict.self, from: data),
+        conflict.error == "UPLOAD_INVALID_STATE", conflict.status == "deleting",
+        await isCurrentStudent(studentID)
+      else { throw APIError.httpStatus(409, data) }
+      let response = try await api.reconcileUpload(attachmentID: attachmentID, accessToken: token)
+      guard response.statusCode == 204 else { throw APIError.invalidResponse }
     } catch APIError.httpStatus(404, _) {
       // An ownership mismatch also returns 404. Recheck the account before local cleanup.
     }

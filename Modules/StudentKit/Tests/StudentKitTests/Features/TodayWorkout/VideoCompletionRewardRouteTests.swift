@@ -1,4 +1,6 @@
+import CoreModels
 import Foundation
+import RepositoryContracts
 import SwiftUI
 import Testing
 import ViewInspector
@@ -6,6 +8,34 @@ import ViewInspector
 @testable import StudentKit
 
 @Suite @MainActor struct VideoCompletionRewardRouteTests {
+  @Test func deferredRewardCannotPresentOrMarkAnotherDay() async throws {
+    let student = UUID()
+    let plan = StudentAddedTestPlan.unsettledDemo()
+    let first = plan.days[0]
+    let next = plan.days[1]
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let view = TodayWorkoutView(
+      studentID: student, plans: plans, logs: InMemoryStudentTrainingLogRepository(),
+      planHandoff: TodayWorkoutPlanHandoff(plan: plan, dayID: first.id, existingLogs: []))
+    let state = try #require(
+      Mirror(reflecting: view).descendant("_viewModel") as? State<TodayWorkoutViewModel>)
+    let model = state.wrappedValue
+    await model.load(dayID: first.id, studentID: student)
+    model.completionPhase = .celebration
+    await model.load(dayID: first.id, studentID: student)
+    #expect(model.completionPhase == .celebration)
+    await model.load(dayID: next.id, studentID: student)
+    try #require(model.currentDay?.id == next.id)
+    #expect(model.completionPhase == nil)
+    let flows = try view.completionFlow(phase: .celebration).inspect()
+      .findAll(WorkoutCompletionFlowView.self)
+    #expect(flows.isEmpty)
+    try flows.first?.actualView().onFinish()
+    #expect(
+      !UserDefaultsSessionReviewStore().didCompleteReview(
+        studentId: student, date: next.scheduledDate))
+  }
+
   @Test(arguments: [true, false])
   func actualRewardCloseCallbackKeepsWaitingDayAndPreservesOrdinaryNavigation(waiting: Bool)
     async throws
@@ -53,4 +83,64 @@ import ViewInspector
       #expect(visibleDay.id == day.id)
     }
   }
+}
+
+extension VideoCompletionRewardRouteTests {
+  @Test func delayedVideoCheckDoesNotSwapTheNewDayBackForItsReward() async throws {
+    let student = UUID()
+    let plan = StudentAddedTestPlan.unsettledDemo()
+    let day = plan.days[0]
+    let next = plan.days[1]
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let queue = try SetSyncQueue(studentID: student, storage: MemorySetSyncStorage()) {
+      .planned($0.plannedLog)
+    }
+    let repository = DeferredVideoCheck()
+    let manager = VideoUploadManager(
+      service: MockVideoUploadService(), exporter: MockVideoExporter(), repository: repository,
+      filesDirectory: URL.temporaryDirectory.appending(path: UUID().uuidString))
+    queue.videoCompletion = VideoCompletionCoordinator(queue: queue, plans: plans, videos: manager)
+    defer { queue.videoCompletion?.stop() }
+    let workout = TodayWorkoutViewModel(
+      plans: plans, logs: InMemoryStudentTrainingLogRepository(), setSyncQueue: queue)
+    await workout.load(dayID: day.id, studentID: student)
+    let completion = Task { await workout.completeCurrentDay() }
+    try await waitUntilOnMain { await repository.waiting }
+    await workout.load(dayID: next.id, studentID: student)
+    try #require(workout.currentDay?.id == next.id)
+    await repository.resume(
+      VideoAttachment(
+        id: UUID(), setLogID: UUID(), studentID: student, status: .pending,
+        contentType: "video/mp4", durationSeconds: 1, sizeBytes: 1,
+        recordedAt: .now, trainingDate: day.scheduledDate))
+    #expect(await completion.value)
+    #expect(queue.completionGate.pendingDays.contains(day.id))
+    #expect(workout.currentDay?.id == next.id)
+    #expect(workout.completionPhase == nil)
+  }
+}
+
+private actor DeferredVideoCheck: VideoAttachmentRepository {
+  private var record: VideoAttachment?
+  private var pending: CheckedContinuation<[VideoAttachment], Never>?
+  var waiting: Bool { pending != nil }
+
+  func resume(_ video: VideoAttachment) {
+    record = video
+    pending?.resume(returning: [video])
+    pending = nil
+  }
+
+  func fetchAll(studentID: UUID) async -> [VideoAttachment] {
+    if let record { return [record] }
+    return await withCheckedContinuation { pending = $0 }
+  }
+  func save(_ attachment: VideoAttachment) {}
+  func persistUploadedPart(_ part: VideoUploadedPart, recordID: UUID, expectedUploadGeneration: Int)
+    -> VideoAttachment?
+  { nil }
+  func fetch(id: UUID) -> VideoAttachment? { nil }
+  func fetch(setLogID: UUID) -> [VideoAttachment] { [] }
+  func delete(id: UUID) {}
+  func playbackURL(for attachment: VideoAttachment) -> URL? { nil }
 }

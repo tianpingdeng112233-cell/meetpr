@@ -326,11 +326,7 @@ func cleanupChatAttachment(
           return
         }
         do {
-          try await apiClient.postNoContent(
-            path: "/uploads/\(attachmentID.uuidString)/reconcile",
-            body: EmptyWireBody(),
-            accessToken: accessToken
-          )
+          try await apiClient.reconcileUpload(attachmentID: attachmentID, accessToken: accessToken)
         } catch {
           chatCleanupLogger.warning(
             "chat attachment reconcile failed, possible orphan: \(attachmentID, privacy: .public)"

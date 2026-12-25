@@ -24,6 +24,7 @@ struct CompletedVideoReplayView: View {
           VStack(spacing: 0) {
             SetEntryVideoPlayerView(
               playback: playback, badge: request.badge, trainingReplay: true,
+              replaySource: { _ in try await model.freshURL(for: request.video) },
               playbackMessage: errorMessage
                 ?? (playback.hasError && automaticallyRetried && !isRefreshing
                   ? StudentStrings.localized(.videoAttachmentSection004) : nil),

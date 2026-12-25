@@ -23,6 +23,16 @@ public final class VideoAttachmentViewModel {
   private(set) var lastErrorDraftID: UUID?
   public private(set) var retryErrorMessage: String?
   var missingAttachment: VideoAttachment?
+  private(set) var busyReplays: Set<UUID> = []
+  private(set) var deletedReplays: Set<UUID> = []
+
+  func beginReplayAction(_ id: UUID) -> Bool {
+    !deletedReplays.contains(id) && busyReplays.insert(id).inserted
+  }
+
+  func endReplayAction(_ id: UUID) {
+    busyReplays.remove(id)
+  }
 
   weak var workoutForRetries: TodayWorkoutViewModel?
   let manager: VideoUploadManager
@@ -178,13 +188,17 @@ public final class VideoAttachmentViewModel {
   }
 
   @discardableResult
-  public func remove(setLogID: UUID, fromReplay: Bool = false) async -> Bool {
+  public func remove(setLogID: UUID, confirmedReplayID: UUID? = nil) async -> Bool {
     guard let state = rowStates[setLogID] else { return false }
-    let id = state.attachment.id
+    let id = confirmedReplayID ?? state.attachment.id
+    guard state.attachment.id == id else { return false }
+    if confirmedReplayID != nil, !beginReplayAction(id) { return false }
+    defer { if confirmedReplayID != nil { endReplayAction(id) } }
     guard
       await manager.remove(
-        attachmentID: id, waitsForPendingBinding: true, fromReplay: fromReplay)
+        attachmentID: id, waitsForPendingBinding: true, fromReplay: confirmedReplayID != nil)
     else { return false }
+    if confirmedReplayID != nil { deletedReplays.insert(id) }
     apply(.removed(setLogID: setLogID, attachmentID: id))
     return true
   }
@@ -210,8 +224,10 @@ public final class VideoAttachmentViewModel {
     retryErrorMessage = nil
   }
 
-  func playbackSource(attachmentID: UUID) async throws -> VideoAttachmentPlaybackSource? {
-    return try await manager.playbackSource(attachmentID: attachmentID)
+  func playbackSource(attachmentID: UUID, trainingReplay: Bool = false) async throws
+    -> VideoAttachmentPlaybackSource?
+  {
+    try await manager.playbackSource(attachmentID: attachmentID, trainingReplay: trainingReplay)
   }
 
   func freshRemotePlaybackURL(attachmentID: UUID) async throws -> URL {

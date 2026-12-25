@@ -228,6 +228,59 @@ struct AllDayVideoReplayTests {
 
 }
 
+extension AllDayVideoReplayTests {
+  @Test func editableCompletedDayUsesOriginalReplayOnlyForServerVideo() async throws {
+    let student = StudentDemoSeed.studentID
+    let day = StudentAddedTestPlan.unsettledDemo().days[0]
+    var draft = try #require(TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: []).first)
+    let setID = UUID()
+    draft.loggedSetID = setID
+    let video = StudentVideo(
+      id: UUID(), setLogID: setID, planExerciseID: nil, contentType: "video/mp4",
+      sizeBytes: 100, filename: nil, createdAt: .now, loggedAt: nil)
+    let harness = VideoUploadHarness()
+    let replay = CompletedVideoReplayModel(
+      services: VideoUploadServices(
+        manager: harness.manager, replayRepository: ReplayRepository(videos: [video])),
+      feedback: nil)
+    await replay.load(studentID: student)
+    var opened = false
+    let uploads = VideoAttachmentViewModel(manager: harness.manager)
+    let camera = AllDaySetVideoButton(
+      draft: draft, trainingDate: day.scheduledDate, editable: true, dayCompleted: true,
+      uploads: uploads, replay: replay, onEditVideo: { opened = true })
+    try camera.inspect().find(ViewType.Button.self).tap()
+    #expect(replay.selected?.duringTraining == false)
+    #expect(!opened)
+    uploads.apply(
+      .updated(
+        VideoAttachment(
+          id: UUID(), setLogID: setID, studentID: student, remoteAttachmentID: video.id,
+          status: .uploaded, contentType: "video/mp4", durationSeconds: 1,
+          sizeBytes: 100, recordedAt: .now), progress: 1))
+    try camera.inspect().find(ViewType.Button.self).tap()
+    #expect(opened)
+  }
+
+  @Test func trainingServerReplayRefreshesAlbumURLAfterPermission() async throws {
+    let replay = CompletedVideoReplayModel(
+      services: VideoUploadServices(
+        manager: VideoUploadHarness().manager, replayRepository: ReplayRepository(videos: [])),
+      feedback: nil)
+    let day = StudentAddedTestPlan.unsettledDemo().days[0]
+    let draft = try #require(TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: []).first)
+    replay.open(.remote(UUID()), badge: draft.videoBadge, duringTraining: true)
+    let request = try #require(replay.selected)
+    let player = try CompletedVideoReplayView(model: replay, request: request).inspect()
+      .find(SetEntryVideoPlayerView.self).actualView()
+    let old = URL(filePath: "/old.mov")
+    player.playback.load(attachmentID: request.id, source: .remote(old))
+    defer { player.playback.stop() }
+    let resolve = player.albumSource(attachmentID: request.id, original: old)
+    #expect(try await resolve() == URL(filePath: "/unused-test-video.mp4"))
+  }
+}
+
 private struct ReplayRepository: StudentReplayVideoRepository {
   let videos: [StudentVideo]
   func fetchVideos(studentID: UUID) async throws -> [StudentVideo] { videos }

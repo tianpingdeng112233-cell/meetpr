@@ -13,12 +13,13 @@ enum VideoAttachmentPlaybackSource: Equatable, Sendable {
 
   @MainActor
   func retryURL(
-    attachmentID: UUID,
+    attachmentID: UUID, trainingReplay: Bool = false,
     refreshRemoteURL: @MainActor (UUID) async throws -> URL
   ) async throws -> URL {
     switch self {
     case .local(let url):
       guard FileManager.default.fileExists(atPath: url.path) else {
+        guard trainingReplay else { throw VideoAttachmentPlaybackError.unavailable }
         return try await refreshRemoteURL(attachmentID)
       }
       return url

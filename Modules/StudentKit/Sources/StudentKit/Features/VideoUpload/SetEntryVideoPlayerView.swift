@@ -10,7 +10,7 @@ struct SetEntryVideoPlayerView: View {
   var isInline = false
   var readOnly = false
   var trainingReplay = false
-  var replaySources: VideoAttachmentViewModel?
+  var replaySource: (@MainActor (UUID) async throws -> URL?)?
   var playbackMessage: String?
   var showsPlaybackError = true
   var onClose: (() -> Void)?
@@ -85,20 +85,22 @@ struct SetEntryVideoPlayerView: View {
       let asset = playback.player?.currentItem?.asset as? AVURLAsset
     else { return nil }
     return VideoBadgeSaveButton(isExporting: albumExport.isExporting) {
-      if let replaySources, let id = playback.attachmentID, asset.url.isFileURL,
-        !FileManager.default.fileExists(atPath: asset.url.path)
-      {
-        Task {
-          let refreshed = try? await replaySources.playbackSource(attachmentID: id)
-          guard id == playback.attachmentID else { return }
-          albumExport.start(sourceURL: refreshed?.url ?? asset.url, badge: badge)
-        }
+      if replaySource != nil, let id = playback.attachmentID {
+        albumExport.start(badge: badge, source: albumSource(attachmentID: id, original: asset.url))
       } else {
         albumExport.start(sourceURL: asset.url, badge: badge)
       }
     }
   }
 
+  func albumSource(attachmentID: UUID, original: URL) -> @MainActor () async throws -> URL {
+    { [playback, replaySource] in
+      guard playback.attachmentID == attachmentID else { throw CancellationError() }
+      let source = try await replaySource?(attachmentID)
+      guard playback.attachmentID == attachmentID else { throw CancellationError() }
+      return source ?? original
+    }
+  }
 }
 
 private struct SetEntryVideoStage: View {

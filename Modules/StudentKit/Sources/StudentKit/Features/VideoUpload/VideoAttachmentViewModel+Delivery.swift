@@ -41,7 +41,7 @@ extension VideoAttachmentViewModel {
   func restoreMissingVideo(_ record: VideoAttachment, sourceURL: URL) async -> Bool {
     do {
       try await manager.replaceMissingSource(attachmentID: record.id, sourceURL: sourceURL)
-      missingAttachment = nil
+      if missingAttachment?.id == record.id { missingAttachment = nil }
       clearProcessingFailure()
       return true
     } catch {

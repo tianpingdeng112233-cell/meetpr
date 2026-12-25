@@ -110,11 +110,14 @@ final class SetEntryVideoPlayer {
     }
   }
 
-  func retry(refreshRemoteURL: @MainActor (UUID) async throws -> URL) async {
+  func retry(
+    trainingReplay: Bool = false, refreshRemoteURL: @MainActor (UUID) async throws -> URL
+  ) async {
     guard let attachmentID, let source else { return }
     do {
       let url = try await source.retryURL(
-        attachmentID: attachmentID, refreshRemoteURL: refreshRemoteURL)
+        attachmentID: attachmentID, trainingReplay: trainingReplay,
+        refreshRemoteURL: refreshRemoteURL)
       guard self.attachmentID == attachmentID else { return }
       hasError = false
       player?.replaceCurrentItem(with: AVPlayerItem(url: url))

@@ -11,23 +11,23 @@ private enum ReplayColor {
 struct VideoReplayPanel<Stage: View>: View {
   let content: VideoReplayContent
   let attachmentID: UUID
-  let canEdit: Bool
+  let canEdit: @MainActor () -> Bool
   let busy: Bool
   @Binding var confirmation: UUID?
   let pause: () -> Void
   let replace: () -> Void
   let retry: () -> Void
-  let delete: () -> Void
+  let delete: (UUID) -> Void
   @ViewBuilder let stage: () -> Stage
 
-  private var confirming: Bool { canEdit && confirmation == attachmentID }
+  private var confirming: Bool { canEdit() && confirmation == attachmentID }
 
   var body: some View {
     ZStack {
       VStack(spacing: 0) {
         stage()
-        VideoReplayBar(content: content, canEdit: canEdit) { action in
-          guard !busy, canEdit else { return }
+        VideoReplayBar(content: content, canEdit: canEdit()) { action in
+          guard !busy, canEdit() else { return }
           pause()
           switch action {
           case .retry: retry()
@@ -45,14 +45,15 @@ struct VideoReplayPanel<Stage: View>: View {
         VideoReplayDeletion(
           delivered: content.delivered, cancel: { confirmation = nil },
           confirm: {
-            guard confirming, !busy else { return }
+            guard confirmation == attachmentID else { return }
             confirmation = nil
-            delete()
+            guard canEdit(), !busy else { return }
+            delete(attachmentID)
           })
       }
     }
     .onChange(of: attachmentID) { confirmation = nil }
-    .onChange(of: canEdit) { confirmation = nil }
+    .onChange(of: canEdit()) { confirmation = nil }
     .onChange(of: content.actions) { _, _ in
       AccessibilityNotification.Announcement(content.title).post()
     }

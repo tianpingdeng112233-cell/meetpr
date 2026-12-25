@@ -2,6 +2,7 @@ import CoreModels
 import Foundation
 import Networking
 import Testing
+import ViewInspector
 
 @testable import StudentKit
 
@@ -49,6 +50,45 @@ struct VideoReplayDeletionTests {
     await fixture.server.respond(with: status, code: code)
     try await fixture.expectRetainedAfterFailure()
     #expect(await fixture.server.requests.map(\.httpMethod) == ["DELETE"])
+  }
+
+  @Test(arguments: [204, 404, 502, 202])
+  func deletingConflictRequiresConfirmedReconciliation(status: Int) async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    await fixture.server.conflict(state: "deleting", reconcile: status)
+    if status == 204 {
+      #expect(await fixture.delete())
+      #expect(try await fixture.repository.fetch(id: fixture.record.id) == nil)
+    } else {
+      try await fixture.expectRetainedAfterFailure()
+    }
+    let requests = await fixture.server.requests
+    #expect(requests.map(\.httpMethod) == ["DELETE", "POST"])
+    #expect(requests.last?.url?.path.hasSuffix("/uploads/\(fixture.remoteID)/reconcile") == true)
+  }
+
+  @Test func completingConflictDoesNotAttemptReconciliation() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    await fixture.server.conflict(state: "completing", reconcile: 204)
+    try await fixture.expectRetainedAfterFailure()
+    #expect(await fixture.server.requests.count == 1)
+  }
+
+  @Test func failedDeleteRepublishesPersistedDelivery() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let observer = VideoAttachmentViewModel(manager: fixture.model.manager)
+    await observer.start(studentID: fixture.record.studentID)
+    var sending = fixture.record
+    sending.status = .uploading
+    observer.apply(.updated(sending, progress: 0.8))
+    await fixture.server.respond(with: 502)
+    #expect(await !fixture.delete())
+    try await waitUntilOnMain(timeoutMilliseconds: 1000) {
+      observer.rowStates[sending.setLogID]?.attachment.status == .uploaded
+    }
   }
 
   @Test func differentAccountNeverSendsTheRequest() async throws {
@@ -158,6 +198,15 @@ private actor ReplayServer: SessionStateReader {
     switchDuringRequest = switchAccount
   }
 
+  private var state = ""
+  private var reconciliation = 204
+
+  func conflict(state: String, reconcile: Int) {
+    respond(with: 409, code: "UPLOAD_INVALID_STATE")
+    self.state = state
+    reconciliation = reconcile
+  }
+
   func switchAccount() { studentID = UUID() }
 
   func accessToken() -> String { "student-token" }
@@ -172,7 +221,14 @@ private actor ReplayServer: SessionStateReader {
     requests.append(request)
     if switchDuringRequest { switchAccount() }
     guard let status else { throw URLError(.notConnectedToInternet) }
-    let data = code.isEmpty ? Data() : Data(#"{"error":"\#(code)"}"#.utf8)
+    if request.url?.lastPathComponent == "reconcile" {
+      return APIResponse(data: Data(), statusCode: reconciliation)
+    }
+    let body =
+      state.isEmpty
+      ? #"{"error":"\#(code)"}"#
+      : #"{"error":"\#(code)","status":"\#(state)"}"#
+    let data = code.isEmpty ? Data() : Data(body.utf8)
     return APIResponse(data: data, statusCode: status)
   }
 }
@@ -215,7 +271,7 @@ private struct Fixture {
   }
 
   func delete() async -> Bool {
-    await model.remove(setLogID: record.setLogID, fromReplay: true)
+    await model.remove(setLogID: record.setLogID, confirmedReplayID: record.id)
   }
 
   func expectRetainedAfterFailure() async throws {
@@ -227,5 +283,103 @@ private struct Fixture {
 
   func cleanUp() {
     try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+  }
+}
+
+extension VideoReplayDeletionTests {
+  @Test func staleConfirmationCannotDeleteReplacement() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let previous = VideoAttachment(
+      id: UUID(), setLogID: fixture.record.setLogID, studentID: fixture.record.studentID,
+      status: .failed, contentType: "video/mp4", durationSeconds: 2, sizeBytes: 2,
+      recordedAt: .distantPast)
+    let model = VideoAttachmentViewModel(manager: fixture.model.manager)
+    model.apply(.updated(previous, progress: 0))
+    let confirmed = try #require(model.rowStates[previous.setLogID]?.attachment.id)
+    model.apply(.updated(fixture.record, progress: 1))
+    let removed = await model.remove(setLogID: previous.setLogID, confirmedReplayID: confirmed)
+    #expect(model.rowStates[previous.setLogID]?.attachment == fixture.record)
+    #expect(!removed)
+    #expect(await fixture.server.requests.isEmpty)
+    #expect(try await fixture.repository.fetch(id: fixture.record.id) == fixture.record)
+  }
+
+  @Test func reopenedReplaySharesBusyStateAndClosesAfterDeletion() async throws {
+    let fixture = try Fixture(status: .uploading)
+    defer { fixture.cleanUp() }
+    let service = MockVideoUploadService()
+    await service.suspendNextCancelParts()
+    let model = VideoAttachmentViewModel(
+      manager: VideoUploadManager(
+        service: service, exporter: MockVideoExporter(), repository: fixture.repository,
+        filesDirectory: fixture.file.deletingLastPathComponent()))
+    let record = fixture.record
+    model.apply(.updated(record, progress: 0))
+    let deleting = Task {
+      await model.remove(setLogID: record.setLogID, confirmedReplayID: record.id)
+    }
+    try await waitUntilOnMain { await service.suspendedCancelPartsCount == 1 }
+    var closed = false
+    let reopened = section(model, record: record) { closed = true }
+    ViewHosting.host(view: reopened)
+    defer { ViewHosting.expel() }
+    let panel = try reopened.inspect().find(VideoReplayPanel<SetEntryVideoPlayerView>.self)
+    #expect(try panel.actualView().busy)
+    #expect(!model.beginReplayAction(record.id))
+    #expect(!closed)
+    await service.releaseCancelParts()
+    #expect(await deleting.value)
+    try await waitUntilOnMain { closed }
+  }
+
+  @Test func metadataFailureThenNotFoundClearsLocalRecordAndClosesReplay() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let record = fixture.record
+    let root = fixture.file.deletingLastPathComponent()
+    let storage = root.appending(path: "metadata")
+    let backup = root.appending(path: "blocked")
+    let api = APIClient(transport: { [server = fixture.server] in try await server.send($0) })
+    let repository = BackendVideoAttachmentRepository(
+      api: api, session: fixture.server, directory: storage)
+    try await repository.save(record)
+    let uploader = BackgroundVideoPartUploader(sessionIdentifier: "replay-metadata-\(UUID())")
+    let service = BackendVideoUploadService(
+      api: api, session: fixture.server, partUploader: uploader)
+    let model = VideoAttachmentViewModel(
+      manager: VideoUploadManager(
+        service: service, exporter: MockVideoExporter(),
+        repository: repository, filesDirectory: root))
+    model.apply(.updated(record, progress: 1))
+    var closed = false
+    ViewHosting.host(view: section(model, record: record) { closed = true })
+    defer { ViewHosting.expel() }
+    let files = FileManager.default
+    try files.moveItem(at: storage, to: backup)
+    try Data().write(to: storage)
+    #expect(await !model.remove(setLogID: record.setLogID, confirmedReplayID: record.id))
+    #expect(!closed)
+    #expect(!files.fileExists(atPath: fixture.file.path))
+    #expect(try await repository.fetch(id: record.id) != nil)
+    try files.removeItem(at: storage)
+    try files.moveItem(at: backup, to: storage)
+    await fixture.server.respond(with: 404)
+    #expect(await model.remove(setLogID: record.setLogID, confirmedReplayID: record.id))
+    try await waitUntilOnMain { closed }
+    #expect(await fixture.server.requests.map(\.httpMethod) == ["DELETE", "DELETE"])
+    #expect(model.rowStates[record.setLogID] == nil)
+    let reopened = BackendVideoAttachmentRepository(
+      api: api, session: fixture.server, directory: storage)
+    #expect(try await reopened.fetch(id: record.id) == nil)
+  }
+
+  private func section(
+    _ model: VideoAttachmentViewModel, record: VideoAttachment, close: @escaping () -> Void
+  ) -> VideoAttachmentSection {
+    VideoAttachmentSection(
+      draftID: UUID(), studentID: record.studentID, trainingDate: .now, videoViewModel: model,
+      playback: SetEntryVideoPlayer(), initialSetLogID: record.setLogID, resolveSetLogID: { nil },
+      replay: .init(attachment: record, canEdit: { true }, close: close))
   }
 }
