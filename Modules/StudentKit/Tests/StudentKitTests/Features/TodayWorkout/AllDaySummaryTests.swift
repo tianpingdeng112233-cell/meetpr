@@ -83,10 +83,10 @@ extension AllDaySummaryTests {
     .init(Self.sets(3, reps: 8, weight: 60, repsMax: 10), "3×8–10", "60"),
     .init(
       Self.sets(3, reps: 10, load: .bodyweight), "3×10",
-      studentCopy("自重", traditional: "自重", english: "Bodyweight")),
+      studentCopy("自重", traditional: "自重", english: "BW")),
     .init(
       Self.sets(3, reps: 8, weight: 10, load: .bodyweight), "3×8",
-      studentCopy("自重+10", traditional: "自重+10", english: "Bodyweight+10")),
+      studentCopy("自重+10", traditional: "自重+10", english: "BW+10")),
     .init(
       Self.sets(4, reps: 12, intensity: .rpe(8), load: .freeWeight), "4×12",
       studentCopy("自选", traditional: "自選", english: "Self-selected"), "RPE 8"),
@@ -278,5 +278,57 @@ extension AllDaySummaryTests {
     #expect(segment?.reps == "1×4/5")
     #expect(segment?.effort == "RPE 6")
     #expect(segment?.load == studentCopy("顶组 −10", traditional: "頂組 −10", english: "Top set −10"))
+  }
+}
+
+extension AllDaySummaryTests {
+  @Test func bodyweightSummaryUsesActualLoadsAndPreservesOrder() {
+    let cases: [([Decimal?], String)] = [
+      ([nil, 0, nil], "自重"), ([10, 10, 10], "自重+10"), ([nil, 10, 10], "自重+10"),
+      ([5, 10], "自重+5/10"), ([5, 10, 10], "自重+5/10/10"), ([nil, 5, 10], "自重+0/5/10"),
+    ]
+    for (loads, expected) in cases {
+      var rows = Self.rows(
+        Self.sets(loads.count, reps: 10, weight: 15, intensity: .rir(2), load: .bodyweight))
+      for index in rows.indices {
+        rows[index].completed = true
+        rows[index].actualWeight = loads[index]
+      }
+      let result = AllDayExerciseSummary.build(rows: rows, locale: Locale(identifier: "zh-Hans"))
+      #expect(result.segments.map(\.load) == [expected])
+      #expect(result.segments.map(\.reps) == ["\(loads.count)×10"])
+      #expect(result.segments.map(\.effort) == ["RIR —"])
+      #expect(result.segments.first?.weightChanged == false)
+    }
+  }
+}
+
+extension AllDaySummaryTests {
+  @Test func bodyweightSummaryCombinesPrescribedExtraAndFailedLoads() {
+    var rows = Self.rows(
+      Self.sets(1, weight: 5, load: .bodyweight) + Self.sets(3, load: .bodyweight))
+    rows[0].actualWeight = nil
+    rows[1].failed = true
+    rows[1].actualWeight = 10
+    rows[2].isExtra = true
+    rows[2].actualWeight = 10
+    rows[3].isWarmup = true
+    rows[3].actualWeight = 15
+    let pounds = AllDayExerciseSummary.build(
+      rows: rows, unit: .lb, locale: Locale(identifier: "en"))
+    #expect(pounds.segments.map(\.load) == ["BW+11/22/22"])
+    let chinese = AllDayExerciseSummary.build(rows: rows, locale: Locale(identifier: "zh-Hant"))
+    #expect(chinese.segments.map(\.load) == ["自重+5/10/10"])
+  }
+
+  @Test func bodyweightSummaryKeepsMixedLoadsAndRecordedEffort() {
+    var rows = Self.rows(Self.sets(2, load: .bodyweight) + Self.sets(1, weight: 40))
+    rows[0].loggedSetID = UUID()
+    rows[0].actualRPE = 9
+    rows[1].loggedSetID = UUID()
+    rows[1].actualWeight = 10
+    let summary = AllDayExerciseSummary.build(rows: rows, locale: Locale(identifier: "en"))
+    #expect(summary.segments.map(\.load) == ["BW / BW+10 / 40"])
+    #expect(summary.segments.map(\.effort) == ["RPE 9/—/—"])
   }
 }
