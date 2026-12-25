@@ -1,6 +1,10 @@
 import DesignSystem
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var weekOpenSets: [UUID: Int] = [:]
+}
+
 struct TrainingWeekCalendarRow: View {
   let cells: [TrainingSequenceCalendarCell]
   var drag = WeekDateDrag()
@@ -167,6 +171,8 @@ private struct TrainingWeekCalendarLayout: Layout {
 }
 
 private struct TrainingWeekDayCell: View {
+  @Environment(\.weekOpenSets) private var counts
+  private var remaining: Int { isExample ? 0 : counts[item.id] ?? 0 }
   let item: TrainingSequenceDay
   let today: Date
   let isExample: Bool
@@ -211,7 +217,17 @@ private struct TrainingWeekDayCell: View {
             }
           }
           .overlay(alignment: .bottomTrailing) {
-            if item.state == .completed && !isExample {
+            if remaining > 0 {
+              Text(String(remaining))
+                .font(.MeetPR.mono(size: MeetPRFontMetrics.size11, weight: .bold))
+                .foregroundStyle(Color.MeetPR.goldText)
+                .padding(.horizontal, MeetPRSpacing.space1)
+                .frame(minWidth: 18, minHeight: 18)
+                .fixedSize()
+                .background(Color.MeetPR.surfaceCard, in: .capsule)
+                .overlay { Capsule().strokeBorder(Color.MeetPR.gold500, lineWidth: 1.5) }
+                .offset(x: 3, y: 2)
+            } else if item.state == .completed && !isExample {
               Image(systemName: "checkmark")
                 .font(.MeetPR.system(size: MeetPRFontMetrics.size10, weight: .bold))
                 .foregroundStyle(Color.MeetPR.inkOnCTAFill)
@@ -235,6 +251,10 @@ private struct TrainingWeekDayCell: View {
               .weekDatesOriginal, values: [WeekDateText.weekday($0, locale: locale)], locale: locale
             )
         } ?? "")
+    )
+    .accessibilityValue(
+      remaining > 0
+        ? StudentStrings.replacing(.openSets, values: [String(remaining)], locale: locale) : ""
     )
     .accessibilityAddTraits(item.isSelected ? .isSelected : [])
     .accessibilityIdentifier("training.day.\(item.id)")

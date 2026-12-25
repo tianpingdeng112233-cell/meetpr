@@ -1,5 +1,6 @@
 import CoreModels
 import Foundation
+import RepositoryContracts
 import SwiftUI
 import Testing
 import ViewInspector
@@ -233,6 +234,79 @@ extension TrainingPageTests {
 }
 
 extension TrainingPageTests {
+  @Test(arguments: [false, true])
+  func finishLaterReplacesOnlyAnUnsentDifferentChoice(later: Bool) async throws {
+    let dayID = plan.days[0].id
+    let storage = MemorySetSyncStorage()
+    let gate = try WorkoutCompletionGate(studentID: student, storage: storage)
+    let fill = [
+      DayCompletionFill(planExerciseID: UUID(), setIndex: 1, weightKg: 80, reps: 5, rpe: nil)
+    ]
+    let date = "2026-12-25"
+    try gate.request(
+      dayID: dayID, actualCompletionDate: date, fill: later ? fill : nil, finishLater: !later)
+    func changeChoice() throws {
+      try gate.request(
+        dayID: dayID, actualCompletionDate: date, fill: later ? nil : fill, finishLater: later)
+    }
+    do {
+      _ = try await gate.completeIfReady(dayID: dayID, setsSynced: true, videosDelivered: true) {
+        #expect(throws: PlanDayCompletionError.self) { try changeChoice() }
+        throw URLError(.badServerResponse)
+      }
+    } catch let error as URLError {
+      #expect(error.code == .badServerResponse)
+    }
+    #expect(throws: PlanDayCompletionError.self) {
+      try gate.request(dayID: dayID, actualCompletionDate: "2026-12-26", finishLater: later)
+    }
+    try changeChoice()
+    #expect(gate.fill(dayID: dayID) == (later ? nil : fill))
+    try gate.request(
+      dayID: dayID, actualCompletionDate: date, fill: later ? nil : [], finishLater: later)
+    let restored = try WorkoutCompletionGate(studentID: student, storage: storage)
+    #expect(restored.pendingDays == [dayID])
+    #expect(restored.finishesLater(dayID: dayID) == later)
+    #expect(restored.fill(dayID: dayID) == (later ? nil : []))
+  }
+
+  @Test func finishLaterOldDayShowsOnlyActionableExerciseChecks() async throws {
+    let demo = FinishLaterDemo.later.plan(from: plan)
+    let day = demo.days[1]
+    let added = [false, true].map { completed in
+      StudentAddedSetLog(
+        id: UUID(), studentID: student, planDayID: day.id, exerciseID: UUID(), setIndex: 0,
+        loggedAt: day.date, weightKg: 20, reps: 5, completed: completed)
+    }
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: demo])),
+      logs: InMemoryStudentTrainingLogRepository(
+        seed: FinishLaterDemo.later.logs(in: demo, studentID: student), added: added))
+    await model.load(dayID: day.id, studentID: student)
+    let drafts = try #require(model.currentDrafts)
+    #expect(model.openSetCount(for: day) == 7)
+    let sheet = AllDaySheetView(
+      presentation: TodayWorkoutPresentation(
+        day: day, drafts: drafts, references: [:], started: false),
+      viewModel: model, editable: false, today: .now, onVideo: { _ in }, onNote: { _ in })
+    let view = try sheet.inspect()
+    let blocked = added[0].exerciseID
+    _ = try view.find(viewWithAccessibilityIdentifier: "allDay.expand.\(blocked)")
+    let checks = view.findAll { try $0.accessibilityIdentifier() == "allDay.complete.\(blocked)" }
+    #expect(checks.isEmpty)
+    _ = try view.find(viewWithAccessibilityIdentifier: "allDay.complete.\(day.exercises[2].id)")
+    for id in [day.exercises[0].id, added[1].exerciseID] {
+      let check = try view.find(viewWithAccessibilityIdentifier: "allDay.complete.\(id)")
+      let label = try check.accessibilityLabel().string()
+      #expect(label == StudentStrings.localized(.allDayExpandExercise))
+      #expect(await model.toggleAllDayExercise(id))
+      #expect(model.expandedAllDayExerciseID == id)
+      #expect(await model.toggleAllDayExercise(id))
+      #expect(model.expandedAllDayExerciseID == nil)
+      #expect(model.currentDrafts == drafts)
+    }
+  }
+
   @Test func completedDayFillsSkippedExerciseBarsWithoutCheckingRows() async throws {
     let day = plan.days[3].replacingCompletion(completedAt: .now, source: "manual")
     let finished = StudentPlanView(
@@ -252,6 +326,56 @@ extension TrainingPageTests {
     #expect(bars.count == day.exercises.count && !bars.isEmpty)
     #expect(bars.allSatisfy { $0.node == .completed })
     #expect(bars.allSatisfy { $0.progress.done == 0 })
+    #expect(bars.allSatisfy { $0.fraction == 0 })
     #expect(model.allDaySheet.first?.node == .current)
+  }
+}
+
+extension TrainingPageTests {
+  @Test func finishLaterUpgradeAsksAgainWithoutChangingOldPreference() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let old = "meetpr.finishReminder.\(student)"
+    defaults.set(false, forKey: old)
+    let model = makeModel(defaults: defaults)
+    await model.load(dayID: plan.days[3].id, studentID: student)
+    await model.requestFinish()
+    #expect(model.finishConfirmation?.done == 0)
+    #expect(model.remindsBeforeFinishing)
+    #expect(defaults.object(forKey: old) as? Bool == false)
+  }
+}
+
+extension TrainingPageTests {
+  @Test func finishLaterLeavesAllUncheckedRowsAndAllowsUndo() async throws {
+    let model = makeModel()
+    await model.load(dayID: plan.days[3].id, studentID: student)
+    let group = try #require(model.allDaySheet.first)
+    await model.requestFinish()
+    await model.confirmFinish(skipReminder: true, later: true)
+    #expect(model.currentDay?.completedAt == nil)
+    #expect(model.remindsBeforeFinishing)
+    model.cancelFinish()
+    model.enterTrainingPage()
+    await model.cycleSetResult(id: group.rows[0].id)
+    model.addExtraSet(exerciseID: group.id, copyLastVisible: true)
+    _ = model.addWarmupSet(exerciseID: group.id)
+    let before = try #require(model.currentDrafts)
+    #expect(before.contains { $0.isExtra && !$0.isWarmup })
+    #expect(before.contains { $0.isWarmup })
+    await model.requestFinish()
+    let progress = try #require(model.finishConfirmation)
+    #expect(progress.done == 1)
+    await model.confirmFinish(skipReminder: true, later: true)
+    #expect(model.remindsBeforeFinishing)
+    #expect(model.currentDay?.completionSource == "manual")
+    #expect(model.completionPhase == .celebration)
+    #expect(model.expandedAllDayExerciseID == nil)
+    #expect(model.currentDrafts == before)
+    model.completionPhase = nil
+    #expect(await model.undoCurrentDayCompletion())
+    #expect(model.currentDay?.completedAt == nil)
+    #expect(TrainingSetProgress(model.currentDrafts ?? []) == progress)
   }
 }

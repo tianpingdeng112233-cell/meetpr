@@ -74,7 +74,7 @@ import Observation
   func enqueue(
     dayID: UUID, trainingDate: Date, draft: TodayWorkoutSetRowDraft,
     recordedAt: Date = Date(), deleting: Bool = false, confirmedVideoID: UUID? = nil,
-    loggedDate: String? = nil
+    loggedDate: String? = nil, replaceLoggedDate: Bool = false, isMakeup: Bool = false
   ) throws {
     guard !isRemovingVideo(setID: draft.loggedSetID) else {
       throw StudentAddedLogError.videoRemovalPending
@@ -85,9 +85,9 @@ import Observation
       loggedDate: loggedDate
         ?? TodayWorkoutViewModel.gymDate(
           recordedAt, calendar: WorkoutDatePolicy.deviceCalendar),
-      confirmedVideoID: confirmedVideoID, deleting: deleting)
+      confirmedVideoID: confirmedVideoID, deleting: deleting, isMakeup: isMakeup ? true : nil)
     if let previous = records.last(where: { $0.draftOnly != true && $0.sameSlot(as: record) }) {
-      record.loggedDate = previous.loggedDate
+      if !replaceLoggedDate { record.loggedDate = previous.loggedDate }
       record.fallbackSetIndex = previous.fallbackSetIndex
       if confirmedVideoID == nil {
         record.draft.loggedSetID = previous.draft.loggedSetID ?? record.draft.loggedSetID
@@ -126,10 +126,9 @@ import Observation
   func overlay(dayID: UUID, drafts: [TodayWorkoutSetRowDraft]) -> [TodayWorkoutSetRowDraft] {
     // Completion can replace a synced, unfinished log before the next plan read.
     // Its old receipt must not hide the canonical fill or recreate it after undo.
-    let filledIDs = Set(drafts.filter { $0.filledBy != nil }.map(\.id))
+    let filledIDs = Set(drafts.filter { $0.filledBy != nil && !$0.isPlanOnlyFill }.map(\.id))
     var next = records.filter { record in
-      !(record.dayID == dayID && record.synced && !record.deleting
-        && !record.draft.completed && !record.draft.failed && filledIDs.contains(record.draft.id))
+      !(record.dayID == dayID && record.supersededByFill(filledIDs.contains(record.draft.id)))
     }
     for index in next.indices where next[index].dayID == dayID && next[index].synced {
       let local = next[index].draft

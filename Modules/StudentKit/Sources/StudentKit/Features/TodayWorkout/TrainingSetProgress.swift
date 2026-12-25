@@ -12,7 +12,11 @@ struct TrainingSetProgress: Equatable, Sendable {
     done = sets.filter { !$0.needsTrainingResult }.count
   }
 
-  private static func isPrescribed(_ row: TodayWorkoutSetRowDraft) -> Bool {
+  static func needsResult(filledBy: String?, assumed: Bool, completed: Bool, failed: Bool) -> Bool {
+    filledBy == nil && (assumed || !(completed || failed))
+  }
+
+  static func isPrescribed(_ row: TodayWorkoutSetRowDraft) -> Bool {
     !row.isExtra && !row.isWarmup && !row.isStudentAdded
   }
 

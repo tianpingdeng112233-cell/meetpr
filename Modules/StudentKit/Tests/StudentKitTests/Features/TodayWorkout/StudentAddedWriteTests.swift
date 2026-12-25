@@ -155,7 +155,15 @@ import Testing
 @Test func fullEntryRejectsSettledDayWrites() async throws {
   let plan = StudentDemoSeed.makePlanView()
   let day = try #require(plan.days.first { $0.completedAt != nil })
-  let logs = InMemoryStudentTrainingLogRepository()
+  let exercise = try #require(day.exercises.first)
+  let set = try #require(exercise.prescribedSets.first)
+  let completedAt = try #require(day.completedAt)
+  // Open sets on a settled day stay writable (spec 135). A recorded one does not.
+  let recorded = StudentSetLog(
+    id: UUID(), studentID: StudentDemoSeed.studentID, planExerciseID: exercise.id,
+    setIndex: set.setIndex, loggedAt: completedAt, weightKg: 100, reps: 5, rpe: 8,
+    completed: true)
+  let logs = InMemoryStudentTrainingLogRepository(seed: [recorded])
   let model = TodayWorkoutViewModel(
     plans: InMemoryStudentPlanRepository(
       store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan])),
@@ -165,7 +173,7 @@ import Testing
   #expect(
     try await logs.fetchLogs(
       studentID: StudentDemoSeed.studentID, in: .distantPast ... .distantFuture
-    ).isEmpty)
+    ) == [recorded])
 }
 
 @MainActor

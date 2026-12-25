@@ -15,7 +15,7 @@ extension TodayWorkoutViewModel {
     guard input.isValid, !text.isEmpty || cell.field != .reps,
       currentDay?.id == dayID,
       let index = currentDrafts?.firstIndex(where: { $0.id == cell.rowID }),
-      let draft = currentDrafts?[index],
+      let draft = currentDrafts?[index], canWriteRow(draft),
       !text.isEmpty || cell.field != .weight || allowsEmptyAllDayWeight(for: draft),
       applyAllDayInput(input, draft: draft, index: index, unit: unit)
     else { return }

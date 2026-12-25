@@ -46,7 +46,7 @@ import RepositoryContracts
       studentID: studentID, storage: FileSetSyncStorage(), send: sender.send)
     let session = StudentSetSyncSession(
       queue: queue, plans: plans, videos: videos, onLogout: onLogout)
-    queue.videoCompletion?.recoveryLogs = logs as? any StudentAddedLogRepository
+    queue.completionGate.recoveryLogs = logs as? any StudentAddedLogRepository
     return session
   }
 
@@ -86,17 +86,14 @@ import RepositoryContracts
         dayID: dayID, setsSynced: self.queue.pendingCount(dayID: dayID) == 0,
         videosDelivered: true,
         complete: {
-          // A response may have been lost immediately before process death.
-          if self.queue.completionGate.fill(dayID: dayID) == nil,
-            self.queue.completionGate.actualCompletionDate(dayID: dayID) == nil,
-            let day = try await self.plans.fetchDay(
-              studentID: self.queue.studentID, dayID: dayID),
-            let completedAt = day.completedAt
+          if let result = try await self.queue.recoveredCompletion(dayID: dayID, plans: self.plans)
           {
-            return PlanDayCompletion(
-              id: day.id, dayID: day.id, studentID: self.queue.studentID,
-              source: day.completionSource ?? "manual", completedAt: completedAt)
+            return result
           }
+          guard self.active, !Task.isCancelled,
+            self.queue.completionGate.canResume(dayID: dayID),
+            self.queue.pendingCount(dayID: dayID) == 0
+          else { throw CancellationError() }
           return try await self.plans.completeDay(
             id: dayID, studentID: self.queue.studentID,
             actualCompletionDate: self.queue.completionGate.actualCompletionDate(dayID: dayID),

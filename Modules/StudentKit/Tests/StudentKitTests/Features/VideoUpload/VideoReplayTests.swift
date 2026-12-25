@@ -288,15 +288,23 @@ extension VideoReplayTests {
     let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
     let elapsed = RecoveryLockedCounter()
     let now = Date()
+    let rows = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
+    let recorded = TodayWorkoutViewModel.makeLog(
+      from: try #require(rows.first), studentID: student, completed: true, failed: false,
+      loggedAt: now)
     let workout = TodayWorkoutViewModel(
-      plans: plans, logs: InMemoryStudentTrainingLogRepository(),
+      plans: plans, logs: InMemoryStudentTrainingLogRepository(seed: [recorded]),
       now: { now.addingTimeInterval(Double(elapsed.value) * 90000) })
     await workout.load(dayID: day.id, studentID: student)
     let draft = try #require(workout.currentDrafts?.first)
+    let open = try #require(workout.currentDrafts?.last)
     let uploads = VideoAttachmentViewModel(manager: VideoUploadHarness().manager)
-    func sheet(_ notifications: StudentNotificationsCoordinator?) -> AllDayVideoSheet {
+    func sheet(
+      _ notifications: StudentNotificationsCoordinator?, for row: TodayWorkoutSetRowDraft? = nil
+    ) -> AllDayVideoSheet {
       AllDayVideoSheet(
-        draft: draft, viewModel: workout, studentID: student, trainingDate: day.scheduledDate,
+        draft: row ?? draft, viewModel: workout, studentID: student,
+        trainingDate: day.scheduledDate,
         dayID: day.id, videoViewModel: uploads, attachment: nil, notifications: notifications)
     }
     let unbound = StudentNotificationsCoordinator(
@@ -311,6 +319,8 @@ extension VideoReplayTests {
     #expect(!sheet(unbound).canEdit)
     elapsed.increment()
     #expect(!replay.canEdit)
+    // An open set of a finished day can still be caught up on, video included (spec 135).
+    #expect(sheet(nil, for: open).canEdit)
     await workout.load(dayID: next.id, studentID: student)
     #expect(!replay.canEdit)
   }

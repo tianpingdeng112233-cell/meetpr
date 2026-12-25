@@ -10,11 +10,14 @@ struct TrainingCompletionDock: View {
   let content: TrainingCompletionDockContent
   let progress: TrainingSetProgress
   let finishing: Bool
+  var showOpenSets = true
+  var isPast = false
   let onComplete: () -> Void
   let onUndoCompletion: () -> Void
   let onShowReview: () -> Void
   let isUndoDisabled: Bool
   var coordinator: SetSyncCompletionCoordinator?
+  var onRetrySets: (() -> Void)?
   var videoCompletion: VideoCompletionPresentation?
   var onRetryVideos: () -> Void = {}
 
@@ -28,8 +31,13 @@ struct TrainingCompletionDock: View {
         )
         .accessibilityIdentifier("training.completionDock")
       case .completed(let showsUndo):
+        if let onRetrySets {
+          SetSyncFailureControl(onRetry: onRetrySets)
+            .padding(.bottom, MeetPRSpacing.space3)
+        }
         DayCompletionBanner(
-          totalSets: progress.total, showsUndo: showsUndo, isUndoDisabled: isUndoDisabled,
+          totalSets: progress.total, progress: showOpenSets ? progress : nil, isPast: isPast,
+          showsUndo: showsUndo, isUndoDisabled: isUndoDisabled,
           onShowReview: onShowReview, onUndo: onUndoCompletion)
       case .none:
         EmptyView()

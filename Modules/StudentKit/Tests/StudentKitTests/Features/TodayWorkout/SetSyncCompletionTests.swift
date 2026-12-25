@@ -83,8 +83,87 @@ import Testing
     #expect(try JSONSerialization.jsonObject(with: saved) as? [AnyHashable] == [])
   }
 
+  @Test(arguments: [false, true])
+  func finishLaterClearedDuringSendPreservesOnlyARealReceipt(fails: Bool) async throws {
+    let storage = MemorySetSyncStorage()
+    let student = UUID()
+    let day = UUID()
+    let gate = try WorkoutCompletionGate(studentID: student, storage: storage)
+    try gate.request(dayID: day, finishLater: true)
+    try gate.waitForVideos(dayID: day, trainingDate: .now, startedAt: .now)
+    let clock = SetSyncTestClock()
+    let receipt = PlanDayCompletion(
+      id: UUID(), dayID: day, studentID: student, source: "manual", completedAt: .now)
+    let sending = Task {
+      try await gate.completeIfReady(dayID: day, setsSynced: true, videosDelivered: true) {
+        await clock.sleep()
+        if fails { throw URLError(.badServerResponse) }
+        return receipt
+      }
+    }
+    await clock.waitUntilSleeping()
+    try gate.discardFinishLater(dayID: day)
+    #expect(throws: PlanDayCompletionError.self) { try gate.request(dayID: day, fill: []) }
+    // A restart before the response must not resurrect the cleared request,
+    // even if the student records a fresh result before reconnecting.
+    let restarted = try WorkoutCompletionGate(studentID: student, storage: storage)
+    #expect(restarted.pendingDays.isEmpty)
+    #expect(restarted.videoWait(dayID: day) == nil)
+    clock.advance()
+    do {
+      let result = try await sending.value
+      #expect(!fails && result?.id == receipt.id)
+    } catch is URLError {
+      #expect(fails)
+    }
+    let restored = try WorkoutCompletionGate(studentID: student, storage: storage)
+    #expect(restored.pendingDays.isEmpty)
+    #expect(restored.completedResult(dayID: day)?.id == (fails ? nil : receipt.id))
+    if fails { #expect(restored.videoWait(dayID: day) == nil) }
+  }
+
+  @Test func finishLaterClearedDuringSendKeepsReceiptIfStorageFails() async throws {
+    let storage = ReceiptStorage()
+    let student = UUID()
+    let day = UUID()
+    let gate = try WorkoutCompletionGate(studentID: student, storage: storage)
+    try gate.request(dayID: day, finishLater: true)
+    try gate.waitForVideos(dayID: day, trainingDate: .now, startedAt: .now)
+    var rolledBack = false
+    gate.onDiscardFinishLater = { _, _ in rolledBack = true }
+    let receipt = PlanDayCompletion(
+      id: UUID(), dayID: day, studentID: student, source: "manual", completedAt: .now)
+    do {
+      _ = try await gate.completeIfReady(dayID: day, setsSynced: true, videosDelivered: true) {
+        try gate.discardFinishLater(dayID: day)
+        storage.writable = false
+        return receipt
+      }
+      Issue.record("Expected a receipt write failure")
+    } catch let error as CocoaError {
+      #expect(error.code == .fileWriteOutOfSpace)
+    }
+    #expect(!rolledBack)
+    #expect(gate.pendingDays.isEmpty)
+    #expect(gate.completedResult(dayID: day)?.id == receipt.id)
+    storage.writable = true
+    let restarted = try WorkoutCompletionGate(studentID: student, storage: storage)
+    #expect(restarted.pendingDays.isEmpty)
+  }
+
   private func makeQueue() throws -> SetSyncQueue {
     try SetSyncQueue(studentID: UUID(), storage: MemorySetSyncStorage()) { .planned($0.plannedLog) }
+  }
+}
+
+@MainActor private final class ReceiptStorage: SetSyncStorage {
+  let memory = MemorySetSyncStorage()
+  var writable = true
+
+  func read(account: UUID, name: String) -> Data? { memory.read(account: account, name: name) }
+  func write(_ data: Data, account: UUID, name: String) throws {
+    guard writable else { throw CocoaError(.fileWriteOutOfSpace) }
+    memory.write(data, account: account, name: name)
   }
 }
 

@@ -441,13 +441,21 @@ func completedWorkoutEditsRespectFourAM(afterBoundary: Bool) async throws {
   calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
   let day = base.days[0].replacingCompletion(completedAt: completedAt, source: "manual")
   let plan = replacingDays(in: base, with: [day])
+  let logged = StudentSetLog(
+    id: UUID(), studentID: student, planExerciseID: day.exercises[0].id, setIndex: 0,
+    loggedAt: completedAt, loggedDate: "2026-12-06", weightKg: 100, reps: 5, completed: true)
   let model = TodayWorkoutViewModel(
     plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
-    logs: InMemoryStudentTrainingLogRepository(), calendar: calendar, now: { instant })
+    logs: InMemoryStudentTrainingLogRepository(seed: [logged]), calendar: calendar, now: { instant }
+  )
   await model.load(dayID: day.id, studentID: student)
   model.updateWeight(rowIndex: 0, weight: 130)
   #expect(model.currentDrafts?.first?.actualWeight == (afterBoundary ? 100 : 130))
   #expect(await model.commitSet(rowIndex: 0, failed: true) == !afterBoundary)
+  model.updateWeight(rowIndex: 1, weight: 130)
+  #expect(model.currentDrafts?[1].actualWeight == 130)
+  #expect(await model.commitSet(rowIndex: 1, failed: true))
+  if afterBoundary { #expect(model.currentDrafts?[1].loggedDate == "2026-12-07") }
   model.addExtraSet(exerciseID: day.exercises[0].id)
   #expect(model.currentDrafts?.contains(where: \.isExtra) == !afterBoundary)
 }
@@ -598,4 +606,19 @@ func completedWorkoutEditsRespectFourAM(afterBoundary: Bool) async throws {
     let locale = Locale(identifier: language)
     #expect(StudentStrings.fixtureName(.finishToday, locale: locale) == title)
   }
+}
+
+@Test func finishLaterSendsCompleteWithNoFillBody() async throws {
+  let student = UUID()
+  let day = UUID()
+  let api = APIClient(transport: { request in
+    #expect(request.httpMethod == "POST")
+    #expect(request.url?.path == "/plans/days/\(day)/complete")
+    #expect(request.httpBody == nil)
+    let result = PlanDayCompletionDTO(
+      id: UUID(), planDayID: day, studentID: student, source: "manual", completedAt: Date())
+    return APIResponse(data: try MeetPRCodec.encoder.encode(result), statusCode: 200)
+  })
+  let result = try await api.completePlanDay(id: day, accessToken: "test", fill: nil)
+  #expect(result.source == "manual")
 }

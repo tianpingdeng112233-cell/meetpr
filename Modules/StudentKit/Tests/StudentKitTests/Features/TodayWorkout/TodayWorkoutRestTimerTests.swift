@@ -240,20 +240,22 @@ struct TodayWorkoutRestTimerTests {
 }
 
 @MainActor
-@Test(arguments: [0.0, -86_400.0])
-func checkedSetOnCompletedDayNeverStartsRest(offset: TimeInterval) async throws {
+@Test(arguments: [0.0, -86_400.0], ["manual", "backfill"])
+func checkedSetOnCompletedDayRestsOnlyForWritableRows(offset: TimeInterval, source: String)
+  async throws
+{
   let base = StudentDemoSeed.makePlanView(today: frozenNow)
   let day = try #require(
     base.days.first { Calendar.current.isDate($0.date, inSameDayAs: frozenNow) })
   let completed = day.replacingCompletion(
-    completedAt: frozenNow.addingTimeInterval(offset), source: "manual")
+    completedAt: frozenNow.addingTimeInterval(offset), source: source)
   let plan = StudentPlanView(
     cycleID: base.cycleID, weekIndex: base.weekIndex, startDate: base.startDate, days: [completed])
   let model = try await makeViewModel(plan: plan)
   let row = try #require(model.currentDrafts?.first)
-  #expect(model.canWrite(completed) == (offset == 0))
+  #expect(model.canWrite(completed) == (source == "manual" && offset == 0))
   await model.cycleSetResult(id: row.id)
-  #expect(model.restRing.model.phase == .idle)
+  #expect(model.restRing.model.phase == (source == "manual" ? .running : .idle))
 }
 
 @MainActor

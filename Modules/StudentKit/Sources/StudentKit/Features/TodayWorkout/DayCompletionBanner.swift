@@ -3,18 +3,41 @@ import SwiftUI
 
 struct DayCompletionBanner: View {
   let totalSets: Int
+  var progress: TrainingSetProgress?
+  var isPast = false
   let showsUndo: Bool
   let isUndoDisabled: Bool
   let onShowReview: () -> Void
   let onUndo: () -> Void
 
+  private var partial: Bool { (progress?.remaining ?? 0) > 0 }
+
+  var title: String {
+    if partial, let progress {
+      return StudentStrings.replacing(
+        .openProgress, values: [String(progress.done), String(totalSets)])
+    }
+    return StudentStrings.replacing(
+      isPast ? .pastComplete : .dayCompletionBanner001, values: [String(totalSets)])
+  }
+
   var body: some View {
     HStack(spacing: 0) {
       Button(action: onShowReview) {
         HStack(spacing: MeetPRSpacing.space2) {
-          Image(systemName: "checkmark.circle.fill")
-            .foregroundStyle(Color.MeetPR.success)
-          Text(StudentStrings.replacing(.dayCompletionBanner001, values: [String(totalSets)]))
+          if partial, let progress {
+            Circle().stroke(Color.MeetPR.borderSubtle, lineWidth: 3)
+              .overlay {
+                Circle().trim(from: 0, to: progress.fraction)
+                  .stroke(Color.MeetPR.gold500, lineWidth: 3)
+                  .rotationEffect(.degrees(-90))
+              }
+              .frame(width: 18, height: 18)
+          } else {
+            Image(systemName: "checkmark.circle.fill")
+              .foregroundStyle(Color.MeetPR.success)
+          }
+          Text(title)
             .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .semibold))
             .frame(maxWidth: .infinity, alignment: .leading)
           HStack(spacing: MeetPRSpacing.space1) {
@@ -30,9 +53,9 @@ struct DayCompletionBanner: View {
         .contentShape(.rect)
       }
       .accessibilityLabel(
-        StudentStrings.replacing(.dayCompletionBanner003, values: [String(totalSets)]))
+        title + ", " + StudentStrings.localized(.dayCompletionBanner002))
       if showsUndo {
-        Rectangle().fill(Color.MeetPR.success.opacity(0.3))
+        Rectangle().fill(partial ? Color.MeetPR.borderDefault : Color.MeetPR.success.opacity(0.3))
           .frame(width: 1, height: MeetPRSpacing.point22)
           .accessibilityHidden(true)
         Button(action: onUndo) {
@@ -52,6 +75,9 @@ struct DayCompletionBanner: View {
     .foregroundStyle(Color.MeetPR.textPrimary)
     .multilineTextAlignment(.leading)
     .fixedSize(horizontal: false, vertical: true)
-    .background(Color.MeetPR.successTint, in: .capsule)
+    .background(partial ? Color.MeetPR.surfaceCard : Color.MeetPR.successTint, in: .capsule)
+    .overlay {
+      if partial { Capsule().strokeBorder(Color.MeetPR.borderDefault) }
+    }
   }
 }

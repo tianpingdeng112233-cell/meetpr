@@ -12,6 +12,7 @@ struct TrainingWeekStrip: View {
   @Binding var position: TrainingWeekPosition
   var today: Date = WorkoutDatePolicy.gymDayToday()
 
+  var openSetCount: (StudentPlanDay) -> Int = { _ in 0 }
   @State private var drag = WeekDateDrag()
   var editing: WeekDateEditing?
   var onTurn: () -> Void = {}
@@ -28,7 +29,15 @@ struct TrainingWeekStrip: View {
         TrainingWeekCalendarRow(
           cells: page.calendarCells, drag: drag, today: today, editing: editing,
           vacated: page.vacatedCoachDates, onSelect: { position.selectedDayID = $0 },
-          onSwipe: turnPage)
+          onSwipe: turnPage
+        )
+        .environment(
+          \.weekOpenSets,
+          Dictionary(
+            uniqueKeysWithValues: page.calendarCells.compactMap { cell in
+              guard let item = cell.trainingDay, item.state == .completed else { return nil }
+              return (item.id, openSetCount(item.day))
+            }))
         TrainingWeekArrow(
           forward: true, drag: drag,
           enabled: page.adjacentMonday(forward: true) != nil || nextPlan != nil,

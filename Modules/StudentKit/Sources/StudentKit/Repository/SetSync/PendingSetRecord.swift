@@ -25,8 +25,15 @@ struct PendingSetRecord: Codable, Equatable, Sendable, Identifiable {
   var fallbackSetIndex: Int?
   // Optional for compatibility with queue files written before draft persistence.
   var draftOnly: Bool?
+  // A makeup on a settled day must not redirect the next launch to that plan.
+  var isMakeup: Bool?
+  var holdsPlanSelection: Bool { isPending && isMakeup != true }
 
   var isPending: Bool { !synced && draftOnly != true && videoRemovalError == nil }
+
+  func supersededByFill(_ filled: Bool) -> Bool {
+    filled && synced && !deleting && !draft.completed && !draft.failed
+  }
 
   var plannedLog: StudentSetLog {
     TodayWorkoutViewModel.makeLog(
@@ -111,6 +118,17 @@ func overlayPendingSets(
       continue
     }
     let index = record.overlayIndex(in: &result)
+    if let index, result[index].isPlanOnlyFill, record.supersededByFill(true) {
+      // "Mark all done" saved these numbers; a silent finish saved the prescription.
+      // Keep the receipt until the real log arrives, but never its unfinished state.
+      if result[index].filledBy == "hold" {
+        result[index].actualWeight = record.draft.actualWeight
+        result[index].actualReps = record.draft.actualReps
+        result[index].actualRPE = record.draft.actualRPE
+        result[index].actualRIR = record.draft.actualRIR
+      }
+      continue
+    }
     if record.deleting || record.restoredAfterRefusal == true {
       record.applyRemoval(at: index, to: &result)
     } else if let index, record.draftOnly == true {
@@ -128,6 +146,7 @@ func overlayPendingSets(
       result[index].assumed = record.draft.assumed
       result[index].filledBy = record.draft.filledBy
       result[index].recordedAt = record.draft.recordedAt
+      result[index].loggedDate = record.loggedDate
       result[index].loggedSetID = record.draft.loggedSetID ?? result[index].loggedSetID
       if let slot = record.fallbackSetIndex { result[index].useAddedSlot(slot, dayID: dayID) }
     } else {

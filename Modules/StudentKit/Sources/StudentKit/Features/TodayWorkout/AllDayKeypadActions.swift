@@ -15,7 +15,7 @@ extension WorkoutKeypadSession {
       !text.isEmpty || cell.field == .rpe || cell.field == .rir
     else { return }
     let targets = group.rows.filter {
-      $0.isWarmup == source.isWarmup
+      viewModel.canWriteRow($0) && $0.isWarmup == source.isWarmup
         && (direction == .upward
           ? $0.prescribed.setIndex < source.prescribed.setIndex
           : $0.prescribed.setIndex > source.prescribed.setIndex)
@@ -50,7 +50,7 @@ extension WorkoutKeypadSession {
   }
 
   func addAllDaySet(viewModel: TodayWorkoutViewModel) {
-    guard let cell = current,
+    guard let day = viewModel.currentDay, viewModel.canWrite(day), let cell = current,
       let source = viewModel.currentDrafts?.first(where: { $0.id == cell.rowID })
     else { return }
     dismiss()
@@ -79,12 +79,13 @@ extension WorkoutKeypadSession {
   func configureAllDayActions(draft: TodayWorkoutSetRowDraft, viewModel: TodayWorkoutViewModel) {
     let rows = (viewModel.currentDrafts ?? []).filter { $0.planExerciseID == draft.planExerciseID }
     let count = rows.filter { draft.isWarmup ? $0.isWarmup : $0.isExtra && !$0.isWarmup }.count
-    let canAdd =
+    let belowLimit =
       draft.isStudentAdded
       ? rows.count < StudentAddedRows.limit
       : count < (draft.isWarmup ? 5 : StudentAddedRows.limit)
     allDayActions = MeetPRAllDayPadActions(
-      effortField: effortField(for: draft.id) ?? .rpe, canAdd: canAdd,
+      effortField: effortField(for: draft.id) ?? .rpe,
+      canAdd: belowLimit && viewModel.currentDay.map { viewModel.canWrite($0) } == true,
       onAdd: { [weak self, weak viewModel] in
         if let viewModel { self?.addAllDaySet(viewModel: viewModel) }
       },

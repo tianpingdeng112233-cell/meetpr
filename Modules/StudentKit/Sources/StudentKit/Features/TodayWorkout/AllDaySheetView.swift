@@ -54,7 +54,8 @@ struct AllDaySheetView: View {
           ExerciseProgressBar(
             node: (viewModel?.currentDay ?? presentation.day).completedAt == nil
               ? group.node : .completed,
-            progress: TrainingSetProgress(group.rows))
+            progress: TrainingSetProgress(group.rows),
+            backfill: presentation.day.completionSource == "backfill")
           AllDayExerciseBlock(
             group: group,
             note: presentation.exercises.first { $0.id == group.id }?.note ?? "",

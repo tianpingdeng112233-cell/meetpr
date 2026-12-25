@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 
 /// Display-only partition. Assumed history never advances the recording hero.
@@ -22,9 +23,19 @@ struct TrainingExerciseProgress: Equatable, Sendable {
 }
 
 extension TodayWorkoutViewModel.SetRowDraft {
-  var needsTrainingResult: Bool { filledBy == nil && (assumed || !(completed || failed)) }
+  var needsTrainingResult: Bool {
+    TrainingSetProgress.needsResult(
+      filledBy: filledBy, assumed: assumed, completed: completed, failed: failed)
+  }
 
   func changesResult(completed: Bool, failed: Bool) -> Bool {
     (completed || failed) && (needsTrainingResult || self.failed != failed)
+  }
+}
+
+extension StudentSetLog {
+  var needsTrainingResult: Bool {
+    TrainingSetProgress.needsResult(
+      filledBy: filledBy, assumed: assumed, completed: completed, failed: failed)
   }
 }

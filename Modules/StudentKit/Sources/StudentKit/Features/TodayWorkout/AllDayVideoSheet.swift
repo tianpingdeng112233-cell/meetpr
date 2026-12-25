@@ -29,8 +29,8 @@ struct AllDayVideoSheet: View {
   private var currentBadge: VideoBadgeInfo { (currentDraft ?? draft).videoBadge }
 
   var canEdit: Bool {
-    guard let day = viewModel.currentDay, day.id == dayID, currentDraft != nil,
-      !viewModel.pastDayIsReadOnly, viewModel.canWrite(day)
+    // A set caught up on today stays editable even though its day was finished earlier (spec 135).
+    guard viewModel.currentDay?.id == dayID, let row = currentDraft, viewModel.canWriteRow(row)
     else { return false }
     return notifications == nil || notifications?.activeCoach != nil
   }

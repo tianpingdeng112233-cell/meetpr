@@ -5,6 +5,7 @@ import Observation
   enum Phase { case idle, syncing, failed }
 
   private(set) var phase: Phase = .idle
+  private(set) var finishesLater = false
   private let queue: SetSyncQueue
   private let sleep: @MainActor () async -> Void
   private var continuation: CheckedContinuation<Bool, Never>?
@@ -20,8 +21,9 @@ import Observation
     self.sleep = sleep
   }
 
-  func prepare(dayID: UUID, retry: Bool = false) async -> Bool {
+  func prepare(dayID: UUID, retry: Bool = false, later: Bool = false) async -> Bool {
     guard continuation == nil else { return false }
+    finishesLater = later
     guard queue.pendingCount(dayID: dayID) > 0 else {
       phase = .idle
       return true

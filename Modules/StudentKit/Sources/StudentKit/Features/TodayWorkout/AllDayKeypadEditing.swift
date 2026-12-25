@@ -33,9 +33,7 @@ extension WorkoutKeypadSession {
   func openAllDay(
     draft: TodayWorkoutSetRowDraft, viewModel: TodayWorkoutViewModel, field: MeetPRNumberPad.Field
   ) {
-    guard !viewModel.pastDayIsReadOnly,
-      let day = viewModel.currentDay, viewModel.canWrite(day)
-    else { return }
+    guard viewModel.canWriteRow(draft) else { return }
     viewModel.cancelExerciseAdvance()
     let previousEffort =
       effortField(for: draft.id)

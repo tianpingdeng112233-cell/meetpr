@@ -202,7 +202,7 @@ public struct TodayWorkoutView: View {
         if let weekDates, isVisible, weekDates.canUndo || weekDates.notice != nil {
           WeekDateToast(
             session: weekDates, dockTop: completionDockTop,
-            ringVisible: isEditable && viewModel.currentRestExercise != nil,
+            ringVisible: restRingAvailable,
             restore: { position in
               weekPosition.monday = position.monday
               if viewModel.canBrowsePlan && safeHandoffBoundary {
@@ -218,10 +218,17 @@ public struct TodayWorkoutView: View {
         if showing { weekDates?.commit() }
       }
       .overlay {
-        if let planNotices, let toast = planNotices.toast, isVisible {
+        if let day = currentDay, viewModel.confirmedOpenSetsDayID == day.id, isVisible {
+          PlanNoticeToast(text: StudentStrings.localized(.openSetsDone), dockTop: completionDockTop)
+        } else if let planNotices, let toast = planNotices.toast, isVisible {
           PlanNoticeToast(
             text: PlanNoticeText(toast, coach: nil).toast, dockTop: completionDockTop)
         }
+      }
+      .task(id: viewModel.confirmedOpenSetsDayID) {
+        guard viewModel.confirmedOpenSetsDayID != nil else { return }
+        try? await Task.sleep(for: .seconds(2))
+        if !Task.isCancelled { viewModel.clearFinishedOpenSets() }
       }
       .task(id: planNotices?.toast) {
         guard let planNotices, planNotices.toast != nil else { return }
@@ -249,7 +256,7 @@ public struct TodayWorkoutView: View {
       .overlay {
         RestTimerOverlay(
           session: viewModel.restRing,
-          available: isVisible && isEditable && viewModel.currentRestExercise != nil,
+          available: isVisible && restRingAvailable,
           hidden: keypad?.current != nil || editing != nil,
           hasOtherPresentation: restRingPresentationBlocked || weekDates?.showIntro == true
             || planNotices?.presented != nil,
@@ -341,7 +348,8 @@ public struct TodayWorkoutView: View {
       isPreparingAskCoach: isPreparingSetRefPicker,
       collapsedExercises: $collapsedExercises,
       sequenceContent: TrainingWeekStrip(
-        page: sequencePage, position: $weekPosition, today: gymDayToday, editing: weekEditing,
+        page: sequencePage, position: $weekPosition, today: gymDayToday,
+        openSetCount: viewModel.openSetCount, editing: weekEditing,
         onTurn: { weekDates?.turnedCalendarPage() },
         previousPlan: viewModel.adjacentPlan(forward: false) == nil
           ? nil : { turnPlan(forward: false) },
@@ -437,7 +445,9 @@ public struct TodayWorkoutView: View {
             TrainingCompletionDock(
               content: dockContent,
               progress: presentation.setProgress,
-              finishing: filling,
+              finishing: filling && presentation.setProgress.remaining == 0,
+              showOpenSets: viewModel.openSetCount(for: presentation.day) > 0,
+              isPast: !isEditable,
               onComplete: completeTraining,
               onUndoCompletion: {
                 Task { _ = await viewModel.undoCurrentDayCompletion() }
@@ -451,6 +461,7 @@ public struct TodayWorkoutView: View {
                 || viewModel.setSyncQueue?.completionGate.pendingDays.contains(presentation.day.id)
                   == true,
               coordinator: viewModel.setSyncCompletion,
+              onRetrySets: viewModel.retryRejectedSets,
               videoCompletion: videoCompletionPresentation, onRetryVideos: retryDayVideos
             )
             .id(presentation.day.id)
@@ -829,7 +840,7 @@ public struct TodayWorkoutView: View {
     {
       return nil
     }
-    return TrainingEmptyStatePresentation.resolve(plan: viewModel.planProjection)
+    return viewModel.trainingEmptyState
   }
 
   private var screenContent: TodayWorkoutScreen<TrainingWeekStrip>.Content {
@@ -893,6 +904,11 @@ public struct TodayWorkoutView: View {
 
   private var currentDay: StudentPlanDay? {
     currentWorkout?.day
+  }
+
+  private var restRingAvailable: Bool {
+    guard let currentDay, viewModel.currentRestExercise != nil else { return false }
+    return isEditable || viewModel.openSetCount(for: currentDay) > 0
   }
 
   private var isEditable: Bool {
@@ -998,7 +1014,7 @@ public struct TodayWorkoutView: View {
   }
 
   private func openEditor(_ row: TodayWorkoutPresentation.Row) {
-    guard isEditable else { return }
+    guard viewModel.canWriteRow(row.draft) else { return }
     editing = EditingTarget(
       id: row.id, draft: row.draft, trainingDate: selectedTrainingDate, attachment: nil)
   }
@@ -1052,7 +1068,7 @@ public struct TodayWorkoutView: View {
   }
 
   private func openVideoAction(_ row: TodayWorkoutPresentation.Row) {
-    guard isEditable else { return }
+    guard viewModel.canWriteRow(row.draft) else { return }
     switch SetVideoButtonDestination.resolve(
       for: videoIndicatorStatus(for: row.draft),
       cameraAvailable: true
@@ -1416,6 +1432,13 @@ public struct TodayWorkoutView: View {
     for dayID: UUID?,
     preloadedPlan: StudentPlanView? = nil
   ) async {
+    defer {
+      if let dayID, selectedDayID == dayID, currentDay?.id != dayID,
+        viewModel.unconfirmedSettledDays.contains(dayID)
+      {
+        selectedDayID = currentDay?.id
+      }
+    }
     if viewModel.isPreviewingPlan || viewModel.browsingPastPlan {
       await viewModel.loadBrowsingDay(dayID)
       return
