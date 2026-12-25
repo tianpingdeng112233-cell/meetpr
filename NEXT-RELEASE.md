@@ -8,7 +8,9 @@
 
 ## 本版将包含
 
-（无）
+- 修复训练页「加动作」被底部「完成今日训练」按钮盖住、滑不出来的问题（[#603](https://github.com/tianpingdeng112233-cell/meetpr/pull/603)，P1，来自 TestFlight 反馈）。[实装记录](docs/journal/2026-12-25-training-dock-inset-ios.md)
+- 自重动作两端写法统一（[#613](https://github.com/tianpingdeng112233-cell/meetpr/pull/613)，spec 137，P1）：每组写「自重」，旁边有「＋ kg」可填额外负重；不填直接打勾，收起后仍写「自重」，不再变成「—」；各组加得不同写「自重+5/10」。[实装记录](docs/journal/2026-12-25-137-ios.md)
+- 训练页休息圆环：删掉圆环旁的首次气泡；第一次弹出休息设置时，圆环保持亮着并提示「长按可再次打开」（[#611](https://github.com/tianpingdeng112233-cell/meetpr/pull/611)，P1，David 2026-12-25 选 B）。发布后补验：老学员覆盖升级后不重弹设置盘、休息时长不变；真机与 VoiceOver。[实装记录](docs/journal/2026-12-25-111-remove-hint-ios.md)
 
 ## 在途（未落线，落线后挪到上一节）
 

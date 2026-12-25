@@ -5,15 +5,17 @@ import Foundation
 extension WorkoutKeypadCell {
   static func allDayCells(
     draft: TodayWorkoutSetRowDraft, unit: UnitPreference = .kg,
-    effortOverride: MeetPRNumberPad.Field? = nil
+    effortOverride: MeetPRNumberPad.Field? = nil, rows: [TodayWorkoutSetRowDraft] = []
   ) -> [Self] {
     let effort = effortOverride ?? (draft.allDayEffortMode() == .rir ? .rir : .rpe)
+    let bodyweight = draft.displaysBodyweight(in: rows)
+    let weight = bodyweight && draft.actualWeight == 0 ? nil : draft.actualWeight
     return [
       Self(
         rowID: draft.id, field: .weight,
-        value: UnitDisplay.weightText(kg: draft.actualWeight, unit: unit),
+        value: UnitDisplay.weightText(kg: weight, unit: unit),
         name: draft.displayExerciseName, number: SetDisplayNumber.number(for: draft),
-        unit: UnitDisplay.weightUnitSuffix(unit)),
+        unit: UnitDisplay.weightUnitSuffix(unit), isBodyweight: bodyweight),
       Self(
         rowID: draft.id, field: .reps, value: draft.actualReps.map(String.init) ?? "",
         name: draft.displayExerciseName, number: SetDisplayNumber.number(for: draft)),
@@ -32,6 +34,7 @@ extension WorkoutKeypadSession {
     draft: TodayWorkoutSetRowDraft, viewModel: TodayWorkoutViewModel, field: MeetPRNumberPad.Field
   ) {
     guard viewModel.canWriteRow(draft) else { return }
+    viewModel.cancelExerciseAdvance()
     let previousEffort =
       effortField(for: draft.id)
       ?? (draft.allDayEffortMode(previous: viewModel.previousAllDayEffort(for: draft)) == .rir
@@ -41,11 +44,13 @@ extension WorkoutKeypadSession {
     let dayID = viewModel.currentDay?.id
     let unit = viewModel.onboardingProfile?.unitPreference ?? .kg
     let save: (WorkoutKeypadCell, String) -> Void = { cell, text in
+      viewModel.cancelExerciseAdvance()
       viewModel.updateAllDayValue(cell: cell, text: text, dayID: dayID, unit: unit)
     }
     let cells = WorkoutKeypadCell.allDayCells(
       draft: draft, unit: unit,
-      effortOverride: field == .rir || field == .rpe ? field : previousEffort
+      effortOverride: field == .rir || field == .rpe ? field : previousEffort,
+      rows: viewModel.currentDrafts ?? []
     ).map { original in
       var cell = original
       cell.number = viewModel.allDayDisplayNumber(for: draft)
@@ -56,7 +61,7 @@ extension WorkoutKeypadSession {
       cells: cells,
       at: .init(rowID: draft.id, field: field),
       onChange: { cell, text in if let text { save(cell, text) } },
-      allowsEmptyWeight: viewModel.allDayWeightRange(for: draft) != nil,
+      allowsEmptyWeight: viewModel.allowsEmptyAllDayWeight(for: draft),
       allowsBackgroundInteraction: true,
       onCommit: { cell, text in
         save(cell, text)

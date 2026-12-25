@@ -2,6 +2,24 @@ import CoreModels
 import DesignSystem
 import SwiftUI
 
+struct ExerciseTitleFrame: Equatable, Sendable {
+  let id: UUID
+  let frame: CGRect
+
+  func needsScroll(in viewport: CGRect, dockTop: CGFloat?, panelTop: CGFloat? = nil) -> Bool {
+    let bottom = min(viewport.maxY, dockTop ?? viewport.maxY, panelTop ?? viewport.maxY)
+    return frame.minY < viewport.minY || frame.maxY > bottom
+  }
+}
+
+struct ExerciseTitleKey: PreferenceKey {
+  static let defaultValue: ExerciseTitleFrame? = nil
+
+  static func reduce(value: inout ExerciseTitleFrame?, nextValue: () -> ExerciseTitleFrame?) {
+    if let next = nextValue() { value = next }
+  }
+}
+
 struct AllDaySheetView: View {
   let presentation: TodayWorkoutPresentation
   let viewModel: TodayWorkoutViewModel?
@@ -53,6 +71,7 @@ struct AllDaySheetView: View {
               }
             },
             onVideo: { draft in
+              viewModel?.cancelExerciseAdvance()
               let row =
                 presentation.exercises.flatMap(\.rows).first { $0.id == draft.id }
                 ?? TodayWorkoutPresentation.Row(
@@ -62,9 +81,14 @@ struct AllDaySheetView: View {
                     from: draft, index: SetDisplayNumber.number(for: draft), videoState: .none),
                   draft: draft, suggestionOutcome: nil)
               onVideo(row)
-            }, onNote: onNote,
+            },
+            onNote: { draft in
+              viewModel?.cancelExerciseAdvance()
+              onNote(draft)
+            },
             onRemove: { removal = group.rows.first?.exerciseID })
         }
+        .id(group.id)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, MeetPRSpacing.compactPageHorizontal - MeetPRSpacing.pageHorizontal)
         .padding(.bottom, group.id == groups.last?.id ? 0 : MeetPRSpacing.point6)
@@ -88,6 +112,7 @@ struct AllDaySheetView: View {
         }
       }
     }
+    .scrollTargetLayout()
     .transformPreference(TrainingPresentationBlockedKey.self) {
       $0 = $0 || showsPicker || pickerIsPresented || removal != nil
     }

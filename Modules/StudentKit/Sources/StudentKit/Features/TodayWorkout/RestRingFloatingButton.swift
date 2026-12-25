@@ -13,14 +13,11 @@ struct RestRingFloatingButton: View {
   let total: Int
   let running: Bool
   let done: Bool
-  let showsHint: Bool
-  let onHintAppear: () -> Void
-  let onHintDisappear: () -> Void
   let headerBottom: CGFloat
   let dockTop: CGFloat?
+  @Binding var globalFrame: CGRect
   let onTap: () -> Void
   let onHold: () -> Void
-  @Environment(\.colorScheme) private var colorScheme
   @AppStorage("meetpr.restRing.left") private var left = false
   @AppStorage("meetpr.restRing.verticalFraction") private var verticalFraction = 1.0
   @State private var translation: CGSize = .zero
@@ -41,100 +38,65 @@ struct RestRingFloatingButton: View {
         lower, min(proxy.size.height, buttonTop - origin) - inset)
       let centerY = lower + (upper - lower) * min(1, max(0, verticalFraction))
       let centerX = left ? RestRingMetrics.edgeInset : proxy.size.width - RestRingMetrics.edgeInset
-      let hintOnRight = centerX + translation.width < proxy.size.width / 2
-      ZStack {
-        if showsHint {
-          HStack(spacing: 6) {
-            if hintOnRight {
-              Image(systemName: "arrow.left").accessibilityHidden(true)
-            }
-            Text(StudentStrings.localized(.restRingHint))
-            if !hintOnRight {
-              Image(systemName: "arrow.right").accessibilityHidden(true)
-            }
-          }
-          .font(.system(size: 12))
-          .foregroundStyle(
-            colorScheme == .light ? Color.MeetPR.holdTrack : Color.MeetPR.textPrimary
-          )
-          .padding(10)
-          .background(
-            colorScheme == .light ? Color.MeetPR.gold200 : Color.MeetPR.surface2,
-            in: .rect(cornerRadius: 10)
-          )
-          .overlay {
-            if colorScheme == .light {
-              RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.MeetPR.gold500, lineWidth: 1)
-            }
-          }
-          .fixedSize()
-          // Anchor to the ring's edge so translated text keeps an 8pt gap.
-          .frame(
-            width: RestRingMetrics.diameter, height: RestRingMetrics.diameter,
-            alignment: hintOnRight ? .leading : .trailing
-          )
-          .offset(x: (RestRingMetrics.diameter + 8) * (hintOnRight ? 1 : -1))
-          .position(x: centerX + translation.width, y: centerY + translation.height)
-          .allowsHitTesting(false)
-          .onAppear(perform: onHintAppear)
-          .onDisappear(perform: onHintDisappear)
-        }
-        Button(action: onTap) {
-          RestRingButtonFace(remaining: remaining, total: total, running: running, done: done)
-        }
-        .buttonStyle(.plain)
-        .scaleEffect(pressed ? 1.06 : 1)
-        .accessibilityLabel(StudentStrings.localized(running ? .restRingTimer : .restRingStart))
-        .accessibilityValue(RestRingTime.text(remaining))
-        .accessibilityAction(named: StudentStrings.localized(.restRingSettings), onHold)
-        .accessibilityIdentifier("restRing.button")
-        .position(x: centerX + translation.width, y: centerY + translation.height)
-        .highPriorityGesture(
-          DragGesture(minimumDistance: 0)
-            .onChanged { value in
-              if touchStarted == nil {
-                touchStarted = .now
-                pressed = true
-                held = false
-                dragged = false
-                holdTask = Task { @MainActor in
-                  try? await Task.sleep(for: .milliseconds(500))
-                  guard !Task.isCancelled, !dragged else { return }
-                  held = true
-                  pressed = false
-                  onHold()
-                }
-              }
-              if hypot(value.translation.width, value.translation.height) > 8 {
-                dragged = true
-                pressed = false
-                holdTask?.cancel()
-              }
-              if dragged {
-                translation = CGSize(
-                  width: min(
-                    proxy.size.width - RestRingMetrics.edgeInset,
-                    max(RestRingMetrics.edgeInset, centerX + value.translation.width))
-                    - centerX,
-                  height: min(upper, max(lower, centerY + value.translation.height)) - centerY)
-              }
-            }
-            .onEnded { value in
-              holdTask?.cancel()
-              if dragged {
-                left = centerX + value.translation.width < proxy.size.width / 2
-                if upper > lower {
-                  verticalFraction = min(
-                    1, max(0, (centerY + translation.height - lower) / (upper - lower)))
-                }
-              } else if !held, let touchStarted, Date().timeIntervalSince(touchStarted) < 0.25 {
-                onTap()
-              }
-              resetTouch()
-            }
-        )
+      Button(action: onTap) {
+        RestRingButtonFace(remaining: remaining, total: total, running: running, done: done)
       }
+      .buttonStyle(.plain)
+      .scaleEffect(pressed ? 1.06 : 1)
+      .accessibilityLabel(StudentStrings.localized(running ? .restRingTimer : .restRingStart))
+      .accessibilityValue(RestRingTime.text(remaining))
+      .accessibilityAction(named: StudentStrings.localized(.restRingSettings), onHold)
+      .accessibilityIdentifier("restRing.button")
+      .onGeometryChange(for: CGRect.self) {
+        $0.frame(in: .global)
+      } action: { frame in
+        globalFrame = frame
+      }
+      .position(x: centerX + translation.width, y: centerY + translation.height)
+      .highPriorityGesture(
+        DragGesture(minimumDistance: 0)
+          .onChanged { value in
+            if touchStarted == nil {
+              touchStarted = .now
+              pressed = true
+              held = false
+              dragged = false
+              holdTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled, !dragged else { return }
+                held = true
+                pressed = false
+                onHold()
+              }
+            }
+            if hypot(value.translation.width, value.translation.height) > 8 {
+              dragged = true
+              pressed = false
+              holdTask?.cancel()
+            }
+            if dragged {
+              translation = CGSize(
+                width: min(
+                  proxy.size.width - RestRingMetrics.edgeInset,
+                  max(RestRingMetrics.edgeInset, centerX + value.translation.width))
+                  - centerX,
+                height: min(upper, max(lower, centerY + value.translation.height)) - centerY)
+            }
+          }
+          .onEnded { value in
+            holdTask?.cancel()
+            if dragged {
+              left = centerX + value.translation.width < proxy.size.width / 2
+              if upper > lower {
+                verticalFraction = min(
+                  1, max(0, (centerY + translation.height - lower) / (upper - lower)))
+              }
+            } else if !held, let touchStarted, Date().timeIntervalSince(touchStarted) < 0.25 {
+              onTap()
+            }
+            resetTouch()
+          }
+      )
     }
     .onDisappear { resetTouch() }
   }

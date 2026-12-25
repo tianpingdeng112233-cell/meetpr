@@ -28,20 +28,37 @@ import ViewInspector
 }
 
 @MainActor
-@Test func allDayScreenStartsWithCollapsedExercisesAndNoRetiredEntries() throws {
+private func makeAllDayScreen(
+  dayState: TodayWorkoutDayState = .current, dockTop: CGFloat? = nil
+) -> TodayWorkoutScreen<EmptyView> {
   let day = StudentAddedTestPlan.unsettledDemo().days[0]
   let drafts = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
   let presentation = TodayWorkoutPresentation(
     day: day, drafts: drafts, references: [:], started: false)
-  let screen = TodayWorkoutScreen<EmptyView>(
-    content: .workout(presentation), weekCode: "W1D3", dayState: .current,
+  return TodayWorkoutScreen<EmptyView>(
+    content: .workout(presentation), weekCode: "W1D3", dayState: dayState,
     reviewCompleted: false, unreadCount: 0, showsNotifications: true, coachName: "Coach",
     showsAskCoach: false, isPreparingAskCoach: false,
     collapsedExercises: .constant([:]), sequenceContent: EmptyView(),
     onBackToToday: {}, onRefresh: {}, onHistory: {},
     onReadiness: {}, onNotifications: {}, onMessageCoach: {}, onAskCoach: {},
     onStart: {}, onQuickLog: {}, onEdit: { _ in }, onVideoAction: { _ in },
-    onComplete: {})
+    onComplete: {}, completionDockTop: dockTop)
+}
+
+@MainActor
+@Test func allDayScreenReservesOnlyCompletionDockOverlap() {
+  let current = makeAllDayScreen(dockTop: 720)
+  let completed = makeAllDayScreen(dayState: .completed(canUndo: true), dockTop: 708)
+  #expect(current.completionBottomInset(scrollBottom: 800) == 80)
+  #expect(completed.completionBottomInset(scrollBottom: 800) == 92)
+  #expect(makeAllDayScreen().completionBottomInset(scrollBottom: 800) == 0)
+  #expect(current.completionBottomInset(scrollBottom: 710) == 0)
+}
+
+@MainActor
+@Test func allDayScreenStartsWithCollapsedExercisesAndNoRetiredEntries() throws {
+  let screen = makeAllDayScreen()
   let inspected = try screen.inspect()
   #expect(try inspected.find(text: "W1").string() == "W1")
   let titles = inspected.findAll(ViewType.Text.self).compactMap { try? $0.string() }

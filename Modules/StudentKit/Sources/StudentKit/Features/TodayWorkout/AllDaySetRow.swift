@@ -7,6 +7,7 @@ struct AllDaySetRow: View {
   let viewModel: TodayWorkoutViewModel?
   let editable: Bool
   let onVideo: () -> Void
+  var exerciseRows: [TodayWorkoutSetRowDraft]?
   @Environment(WorkoutKeypadSession.self) private var keypad: WorkoutKeypadSession?
   @State private var showsRemoval = false
   @State private var videoRemoval: ConfirmedSetVideoRemoval?
@@ -104,7 +105,8 @@ struct AllDaySetRow: View {
           AllDaySetValues(
             draft: draft, shortReps: shortReps,
             previousEffort: viewModel?.previousAllDayEffort(for: draft),
-            unit: unit, editable: editable, onEdit: openEditor
+            unit: unit, editable: editable, onEdit: openEditor,
+            exerciseRows: exerciseRows ?? viewModel?.currentDrafts ?? []
           )
           if let hint {
             Text(hint)
@@ -199,18 +201,26 @@ private struct AllDaySetValues: View {
   let unit: UnitPreference
   let editable: Bool
   let onEdit: (MeetPRNumberPad.Field) -> Void
+  let exerciseRows: [TodayWorkoutSetRowDraft]
 
   var body: some View {
     HStack(spacing: MeetPRSpacing.zero) {
-      Button {
+      let weight = AllDayWeightValue(
+        draft: draft, unit: unit, editable: editable, exerciseRows: exerciseRows)
+      let weightButton = Button {
         onEdit(.weight)
       } label: {
-        AllDayWeightValue(draft: draft, unit: unit)
+        weight
           .frame(maxWidth: .infinity, alignment: .leading)
           .frame(height: MeetPRSpacing.point48)
           .contentShape(.rect)
       }
       .accessibilityIdentifier("allDay.row.\(draft.id)")
+      if weight.showsBodyweight {
+        weightButton.accessibilityLabel(weight.spokenBodyweight)
+      } else {
+        weightButton
+      }
       Button {
         onEdit(.reps)
       } label: {
@@ -292,11 +302,11 @@ private struct AllDaySetValues: View {
     }
   }
   private var showsTargetAsEffort: Bool {
-    guard !draft.hasRecordedResult, draft.actualRIR == nil, draft.actualRPE == nil,
-      originalEffort != nil
-    else {
+    guard draft.actualRIR == nil, draft.actualRPE == nil, originalEffort != nil else {
       return false
     }
+    if draft.isBodyweightWorkSet { return !draft.completed && !draft.failed }
+    guard !draft.hasRecordedResult else { return false }
     if case .rpeRange = draft.prescribed.intensity { return true }
     return draft.prescribed.weightRange != nil || draft.prescribed.isCanonicalBodyweight
   }

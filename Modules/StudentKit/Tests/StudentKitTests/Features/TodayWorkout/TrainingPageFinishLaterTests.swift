@@ -48,7 +48,10 @@ extension TrainingPageTests {
     #expect(model.currentDay?.completedAt == old)
     #expect(model.completionPhase == nil)
     #expect(model.currentDrafts?[1].loggedDate == "2026-12-25")
-    #expect(!(await model.toggleAllDayExercise(rows[1].planExerciseID)))
+    // The check on a finished exercise only folds or unfolds it.
+    #expect(await model.toggleAllDayExercise(rows[1].planExerciseID))
+    #expect(model.expandedAllDayExerciseID == rows[1].planExerciseID)
+    #expect(model.openSetCount(for: day) == 0)
     if queued { #expect(queue.records.last?.loggedDate == "2026-12-25") }
     let restored = TodayWorkoutViewModel(
       plans: repo, logs: logs,
@@ -62,6 +65,39 @@ extension TrainingPageTests {
 }
 
 extension TrainingPageTests {
+  @Test(arguments: [false, true])
+  func finishLaterCatchUpMovesToTheNextOpenExercise(bySet: Bool) async throws {
+    let old = Date.now.addingTimeInterval(-86_400 * 10)
+    let day = plan.days[3].replacingCompletion(completedAt: old, source: "manual")
+    let finished = StudentPlanView(cycleID: plan.cycleID, weekIndex: 1, startDate: old, days: [day])
+    let rows = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
+    let first = try #require(rows.first?.planExerciseID)
+    let last = try #require(rows.last)
+    #expect(first != last.planExerciseID)
+    // Only the first exercise and the very last set are still open.
+    let logs = InMemoryStudentTrainingLogRepository(
+      seed: rows.filter { $0.planExerciseID != first && $0.id != last.id }.map {
+        TodayWorkoutViewModel.makeLog(
+          from: $0, studentID: student, completed: true, failed: false, loggedAt: old)
+      })
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: finished])),
+      logs: logs)
+    model.exerciseAdvanceSleep = { _ in }
+    await model.load(dayID: day.id, studentID: student)
+    model.enterTrainingPage()
+    #expect(model.expandedAllDayExerciseID == first)
+    model.toggleAllDayExpansion(last.planExerciseID)
+    if bySet {
+      #expect(await model.commitSet(rowIndex: rows.count - 1))
+    } else {
+      #expect(await model.toggleAllDayExercise(last.planExerciseID))
+    }
+    try await waitUntilOnMain { model.expandedAllDayExerciseID == first }
+    #expect(model.exerciseScrollTarget == first)
+    #expect(model.completionPhase == nil)
+  }
+
   @Test func finishLaterDialogAndRewardUsePrescriptionProgress() async throws {
     let demo = TrainingFlowDemoScenario.trainingPage(StudentDemoSeed.makePlanView())
     let model = TodayWorkoutViewModel(

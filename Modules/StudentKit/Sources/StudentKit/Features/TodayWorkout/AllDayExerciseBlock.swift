@@ -16,25 +16,36 @@ struct AllDayExerciseBlock: View {
   let onRemove: () -> Void
   @Environment(WorkoutKeypadSession.self) private var keypad: WorkoutKeypadSession?
 
+  private var hasOpenSets: Bool {
+    guard let viewModel, let day = viewModel.currentDay else { return false }
+    return viewModel.openSetCount(for: day) > 0
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
       AllDayExerciseHeader(
         group: group, note: note, expanded: expanded, hidesName: hidesName,
         unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
         previousEffort: group.rows.first.flatMap { viewModel?.previousAllDayEffort(for: $0) },
-        editable: editable
-          || (viewModel?.currentDay?.completedAt != nil
-            && viewModel?.currentDay?.completionSource != "backfill"),
-        writing: viewModel?.allDayWriting == true
-          || (!editable
-            && !group.rows.contains {
-              $0.needsTrainingResult && viewModel?.canWriteRow($0) == true
-            }),
+        editable: editable || hasOpenSets,
+        writing: viewModel?.allDayWriting == true,
         onExpand: onExpand,
-        onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } })
+        onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } }
+      )
+      .background {
+        if expanded, viewModel?.exerciseScrollTarget == group.id {
+          GeometryReader { proxy in
+            Color.clear.preference(
+              key: ExerciseTitleKey.self,
+              value: ExerciseTitleFrame(id: group.id, frame: proxy.frame(in: .global)))
+          }
+        }
+      }
       if expanded {
         if !note.isEmpty {
-          ExerciseCoachNote(note: note, highlighted: group.node != .completed)
+          ExerciseCoachNote(
+            note: note,
+            highlighted: group.node != .completed || viewModel?.finishingExerciseID == group.id)
         }
         if editable, let first = group.rows.first, !first.isStudentAdded {
           let atLimit = group.rows.filter(\.isWarmup).count >= 5
@@ -63,7 +74,8 @@ struct AllDayExerciseBlock: View {
           ForEach(group.rows) { draft in
             AllDaySetRow(
               draft: draft, viewModel: viewModel,
-              editable: viewModel?.canWriteRow(draft) ?? editable, onVideo: { onVideo(draft) })
+              editable: viewModel?.canWriteRow(draft) ?? editable, onVideo: { onVideo(draft) },
+              exerciseRows: group.rows)
             if draft.prescribed.topSetDropKg != nil, let cue = draft.prescribed.visibleCoachNote {
               Text(cue)
                 .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
@@ -144,19 +156,20 @@ private struct AllDayExerciseHeader: View {
     let progress = TrainingSetProgress(group.rows)
     // Athletes missed notes hidden inside a collapsed exercise.
     let foldedNote = expanded ? "" : note
+    let summary = AllDayExerciseSummary.build(
+      rows: group.rows, unit: unit, previousEffort: previousEffort)
     Button(action: onExpand) {
       AllDayExerciseLabel(
         name: hidesName ? "" : name, note: foldedNote, completed: group.node == .completed,
         expanded: expanded, current: group.node == .current, progress: progress,
-        summary: AllDayExerciseSummary.build(
-          rows: group.rows, unit: unit, previousEffort: previousEffort),
+        summary: summary,
         trailing: editable ? MeetPRSpacing.minimumHitTarget + MeetPRSpacing.space2 : 0
       )
       .frame(minHeight: 48)
       .contentShape(.rect)
     }
     .accessibilityLabel(name)
-    .accessibilityValue(spokenState(progress, note: foldedNote))
+    .accessibilityValue(spokenState(progress, note: foldedNote, summary: summary))
     .accessibilityIdentifier("allDay.expand.\(group.id)")
     .overlay(alignment: .topTrailing) {
       if editable {
@@ -176,18 +189,32 @@ private struct AllDayExerciseHeader: View {
             .contentShape(.rect)
         }
         .disabled(writing)
-        .accessibilityLabel(
-          StudentStrings.localized(
-            group.node == .completed ? .allDayUndoExercise : .allDayFinishExercise)
-        )
+        .accessibilityLabel(checkLabel)
         .accessibilityIdentifier("allDay.complete.\(group.id)")
       }
     }
   }
 
-  private func spokenState(_ progress: TrainingSetProgress, note: String) -> String {
+  private var checkLabel: String {
+    guard group.node == .completed else { return StudentStrings.localized(.allDayFinishExercise) }
+    if group.rows.first?.isStudentAdded == true {
+      return StudentStrings.localized(.allDayUndoExercise)
+    }
+    return StudentStrings.localized(expanded ? .allDayCollapseExercise : .allDayExpandExercise)
+  }
+
+  private func spokenState(
+    _ progress: TrainingSetProgress, note: String, summary: AllDayExerciseSummary
+  ) -> String {
     var parts = progress.total > 0 ? [progress.spoken] : []
     parts.append(StudentStrings.localized(expanded ? .allDayExpanded : .allDayCollapsed))
+    if !expanded, group.rows.contains(where: \.isBodyweightWorkSet) {
+      let short = StudentStrings.localized(.bodyweightShort)
+      let full = StudentStrings.localized(.loadTypeBodyweight)
+      parts += summary.segments.compactMap {
+        $0.load.isEmpty ? nil : $0.load.replacing(short, with: full)
+      }
+    }
     if !note.isEmpty { parts += [StudentStrings.localized(.exerciseCoach), note] }
     return StudentStrings.commaSeparated(parts)
   }
@@ -291,7 +318,7 @@ private struct AllDaySummaryValues: View {
                 : segment.repsChanged ? Color.MeetPR.goldText : Color.MeetPR.textPrimary
             )
             .accessibilityIdentifier("allDay.summary.reps.\(index)")
-          AllDaySummaryText(value: segment.load.replacing(" / ", with: "/"))
+          AllDaySummaryText(value: segment.displayLoad)
             .foregroundStyle(
               segment.weightChanged ? Color.MeetPR.goldText : Color.MeetPR.textPrimary
             )

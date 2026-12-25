@@ -186,7 +186,7 @@ import ViewInspector
     #expect(model.completionPhase == .celebration)
   }
 
-  @Test func automaticDayCompletionClearsEarlierReopenButAllowsANewOne() async throws {
+  @Test func automaticDayCompletionKeepsReopenedExercisesComplete() async throws {
     let model = makeModel()
     await model.load(dayID: plan.days[3].id, studentID: student)
     let groups = model.allDaySheet
@@ -196,13 +196,15 @@ import ViewInspector
       #expect(await model.toggleAllDayExercise(group.id))
     }
     #expect(await model.toggleAllDayExercise(first.id))
-    #expect(model.allDaySheet.first?.node == .current)
+    #expect(model.allDaySheet.first?.node == .completed)
+    #expect(model.expandedAllDayExerciseID == first.id)
     for row in last.rows { await model.cycleSetResult(id: row.id) }
     #expect(model.completionPhase == .celebration)
     #expect(model.allDaySheet.allSatisfy { $0.node == .completed })
     model.completionPhase = nil
     #expect(await model.toggleAllDayExercise(first.id))
-    #expect(model.allDaySheet.first?.node == .current)
+    #expect(model.allDaySheet.first?.node == .completed)
+    #expect(model.expandedAllDayExerciseID == first.id)
     #expect(TrainingSetProgress(model.allDaySheet[0].rows).fraction == 1)
   }
 }

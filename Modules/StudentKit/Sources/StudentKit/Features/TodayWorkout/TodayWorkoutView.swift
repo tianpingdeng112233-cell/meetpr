@@ -381,7 +381,6 @@ public struct TodayWorkoutView: View {
       accessoryPreviousLogs: viewModel.accessoryPreviousLogs,
       sequencePage: sequencePage,
       gymDayToday: gymDayToday,
-      restTimerHeight: 0,
       completionDockTop: completionDockTop,
       videoFailureCount: videoFailurePresentation.failureCount,
       onRetryVideos: retryDayVideos,
@@ -715,6 +714,7 @@ public struct TodayWorkoutView: View {
       }
       .onChange(of: selectedDayID) { _, newDayID in
         guard newDayID != viewModel.currentDay?.id else { return }
+        viewModel.prepareForWorkoutSelection(dayID: newDayID, studentID: studentID)
         viewModel.setSyncCompletion?.reset()
         editing = nil
         started = false
@@ -784,6 +784,7 @@ public struct TodayWorkoutView: View {
         }
       }
       .onDisappear {
+        viewModel.cancelExerciseAdvance()
         weekDates?.commit()
         viewModel.setSyncCompletion?.reset()
         quickLogToastTask?.cancel()
