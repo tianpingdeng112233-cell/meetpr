@@ -11,7 +11,7 @@ public actor TrainingLogCache {
   private typealias Ledger = [(log: StudentAddedSetLog, written: Int)]
   private var sequence = 0
   private var added: [UUID: Ledger] = [:]
-  /// Fetched while the file could not be read. Joins the ledger once it can.
+  /// Changes made while the file could not be read. They join the ledger once it can.
   private var unread: [UUID: Ledger] = [:]
 
   public init(directory: URL) {
@@ -42,32 +42,33 @@ public actor TrainingLogCache {
     _ logs: [StudentAddedSetLog], studentID: UUID, days: Range<String>, started: Int
   ) -> [StudentAddedSetLog] {
     let incoming = active(logs, for: studentID).map { ($0, started) }
-    guard let current = try? ledger(studentID) else {
-      unread[studentID] = unique((unread[studentID] ?? []) + incoming)
-      return incoming.map(\.0)
-    }
-    let outside = current.filter { $0.written < started && !days.contains($0.log.trainingDate) }
-    let newer = current.filter { $0.written >= started }
-    let rows = unique(outside + incoming + newer)
-    // Memory is already current, so a failed write only costs the copy for the next launch.
-    try? save(rows, for: studentID)
-    return rows.map(\.log).filter { days.contains($0.trainingDate) }
-  }
-
-  public func upsertAddedLog(_ log: StudentAddedSetLog) throws {
-    guard removedIDs[log.studentID]?.contains(log.id) != true else { return }
-    try save(unique(ledger(log.studentID) + [(log, sequence)]), for: log.studentID)
-  }
-
-  public func loadAddedLogs(studentID: UUID, days: Range<String>) throws -> [StudentAddedSetLog] {
-    let rows: Ledger
-    do {
-      rows = try ledger(studentID)
-    } catch {
-      guard let fetched = unread[studentID] else { throw error }
-      rows = fetched
+    let rows = merge(for: studentID) { current in
+      let outside = current.filter { $0.written < started && !days.contains($0.log.trainingDate) }
+      return outside + incoming + current.filter { $0.written >= started }
     }
     return active(rows.map(\.log), for: studentID).filter { days.contains($0.trainingDate) }
+  }
+
+  public func upsertAddedLog(_ log: StudentAddedSetLog) {
+    guard removedIDs[log.studentID]?.contains(log.id) != true else { return }
+    _ = merge(for: log.studentID) { $0 + [(log, sequence)] }
+  }
+
+  /// Throws while the file cannot be read. Part of a ledger would hand out used set numbers.
+  public func loadAddedLogs(studentID: UUID, days: Range<String>) throws -> [StudentAddedSetLog] {
+    try ledger(studentID).map(\.log).filter { days.contains($0.trainingDate) }
+  }
+
+  private func merge(for studentID: UUID, _ change: (Ledger) -> Ledger) -> Ledger {
+    let readable = try? ledger(studentID)
+    let rows = unique(change(readable ?? unread[studentID] ?? []))
+    if readable == nil {
+      unread[studentID] = rows
+    } else {
+      // Memory is already current, so a failed write only costs the copy for the next launch.
+      try? save(rows, for: studentID)
+    }
+    return rows
   }
 
   /// Each ledger belongs to one student. Last write wins by server ID or by set slot.

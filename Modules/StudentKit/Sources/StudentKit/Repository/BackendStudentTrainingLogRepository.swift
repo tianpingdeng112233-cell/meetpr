@@ -143,7 +143,7 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
       actualRIR: log.actualRIR,
       coachRPE: log.coachRPE, completed: log.completed, failed: log.failed)
     // The server acknowledged this POST. A cache failure must not trigger another send.
-    try? await cache.upsertAddedLog(saved)
+    await cache.upsertAddedLog(saved)
     return saved
   }
 

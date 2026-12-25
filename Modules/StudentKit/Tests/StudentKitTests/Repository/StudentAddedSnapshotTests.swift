@@ -187,15 +187,20 @@ extension AddedLogFixture {
   let cache = TrainingLogCache(directory: fixture.directory)
   let online = fixture.repository(cache: cache) { _ in fixture.response() }
   let fetched = try await online.fetchAllLogs(studentID: fixture.student, in: fixture.range)
-  #expect(try await fixture.offlineLogs(cache).added == fetched.added)
+  await #expect(throws: CocoaError.self) { try await fixture.offlineLogs(cache) }
   // Once the file can be read again, its older rows must not hide what was fetched.
   try FileManager.default.removeItem(at: fixture.addedFile)
   #expect(try await fixture.offlineLogs(cache).added == fetched.added)
 }
 
-@Test func theLaterRequestWinsWhenResponsesArriveInOrder() async throws {
+@Test(arguments: [true, false], [true, false])
+func theLaterRequestWinsInAnyArrivalOrder(readable: Bool, inOrder: Bool) async throws {
   let fixture = AddedLogFixture(day: UUID(), exercise: UUID())
   defer { try? FileManager.default.removeItem(at: fixture.directory) }
+  if !readable {
+    try FileManager.default.createDirectory(
+      at: fixture.addedFile, withIntermediateDirectories: true)
+  }
   let cache = TrainingLogCache(directory: fixture.directory)
   let days = "2026-10-14"..<"2026-10-15"
   func row(reps: Int) throws -> StudentAddedSetLog {
@@ -207,11 +212,13 @@ extension AddedLogFixture {
   }
   let first = await cache.beginAddedSnapshot()
   let second = await cache.beginAddedSnapshot()
-  _ = try await cache.saveAddedLogs(
-    [row(reps: 5)], studentID: fixture.student, days: days, started: first)
-  let latest = try await cache.saveAddedLogs(
-    [row(reps: 8)], studentID: fixture.student, days: days, started: second)
-  #expect(latest.map(\.reps) == [8])
+  let responses = [(first, 5), (second, 8)]
+  for (started, reps) in inOrder ? responses : responses.reversed() {
+    _ = try await cache.saveAddedLogs(
+      [row(reps: reps)], studentID: fixture.student, days: days, started: started)
+  }
+  if !readable { try FileManager.default.removeItem(at: fixture.addedFile) }
+  #expect(try await cache.loadAddedLogs(studentID: fixture.student, days: days).map(\.reps) == [8])
 }
 
 @Test func confirmedDeletionSurvivesAddedWriteFailureAndStaysDeletedOffline() async throws {
