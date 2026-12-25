@@ -119,6 +119,11 @@ public final class TodayWorkoutViewModel {
   var completionPhase: WorkoutCompletionFlowPhase? {
     didSet { completionDayID = completionPhase == nil ? nil : currentDay?.id }
   }
+  /// The dock can offer a review of a handed-off day before that day has loaded here.
+  func showReview(of dayID: UUID) {
+    completionPhase = .review
+    completionDayID = dayID
+  }
   private(set) var isCompletionSending = false
 
   private var studentDraftCache: [UUID: [SetRowDraft]] = [:]
@@ -329,7 +334,8 @@ public final class TodayWorkoutViewModel {
     guard currentStudentID != studentID || (dayID != nil && dayID != currentDay?.id) else {
       return
     }
-    completionPhase = nil
+    // A reward waits until another day has actually loaded: the switch can still fail.
+    if let currentStudentID, currentStudentID != studentID { completionPhase = nil }
     cancelExerciseAdvance()
     swipeHint.cancel()
     lastRestSetID = nil
@@ -803,6 +809,7 @@ public final class TodayWorkoutViewModel {
 
   private func apply(_ snapshot: LoadedDaySnapshot) {
     if restTimer != nil, currentDay?.id != snapshot.day.id { skipRestTimer() }
+    if let completionDayID, completionDayID != snapshot.day.id { completionPhase = nil }
     accessoryPreviousLogs = snapshot.accessoryPreviousLogs
     exerciseReferences = snapshot.references
     suggestionE1RMByExercise = snapshot.suggestionE1RMByExercise

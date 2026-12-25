@@ -24,6 +24,10 @@ import ViewInspector
     model.completionPhase = .celebration
     await model.load(dayID: first.id, studentID: student)
     #expect(model.completionPhase == .celebration)
+    // Asking for another day is not enough: that load can fail and leave this day on screen.
+    model.prepareForWorkoutSelection(dayID: next.id, studentID: student)
+    #expect(model.completionPhase == .celebration)
+    #expect(model.completionDayID == first.id)
     await model.load(dayID: next.id, studentID: student)
     try #require(model.currentDay?.id == next.id)
     #expect(model.completionPhase == nil)
@@ -34,6 +38,20 @@ import ViewInspector
     #expect(
       !UserDefaultsSessionReviewStore().didCompleteReview(
         studentId: student, date: next.scheduledDate))
+  }
+
+  @Test func reviewOpenedBeforeTheDayLoadsStaysWithThatDay() async throws {
+    let student = UUID()
+    let plan = StudentAddedTestPlan.unsettledDemo()
+    let day = plan.days[0]
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+      logs: InMemoryStudentTrainingLogRepository())
+    model.showReview(of: day.id)
+    #expect(model.completionDayID == day.id)
+    await model.load(dayID: day.id, studentID: student)
+    #expect(model.completionPhase == .review)
+    #expect(model.completionDayID == day.id)
   }
 
   @Test(arguments: [true, false])

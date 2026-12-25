@@ -25,7 +25,6 @@ struct VideoAttachmentSection: View {
   @State private var confirmation: UUID?
   @State var busy = false
   @State private var replacingID: UUID?
-  @State var deleteFailure: String?
   @State var automaticallyRetried = false
   @State var hasLocalVideo = false
   @State private var resolvedSetLogID: UUID?
@@ -116,7 +115,7 @@ struct VideoAttachmentSection: View {
           }
         )
         .overlay(alignment: .bottom) {
-          if let failure = deleteFailure ?? message {
+          if let failure = deletionFailure(record.id) ?? message {
             Text(failure).font(.footnote).foregroundStyle(.white).padding()
               .background(.black.opacity(0.85), in: .rect(cornerRadius: 12))
               .padding(.bottom, 100).allowsHitTesting(false)
@@ -182,7 +181,7 @@ struct VideoAttachmentSection: View {
             separator: " · ")
         },
         onRestored: {
-          if replay != nil { playAttachment() }
+          if replay != nil { reloadRestoredVideo() }
           if let record = rowState?.attachment, record.pendingDraftID != nil {
             await videoViewModel.retryPending(
               setLogID: record.setLogID, resolveSetLogID: { await ensureSetLogID() })
@@ -204,7 +203,10 @@ struct VideoAttachmentSection: View {
       isPreparing = true
       importTask = Task { await importPicked(newItem) }
     }
-    .onDisappear { importTask?.cancel() }
+    .onDisappear {
+      importTask?.cancel()
+      clearDeletionFailure()
+    }
     .onChange(of: rowState?.attachment.status) { _, status in
       // Once the manager owns a row, its status drives the UI; drop the
       // local placeholder so error/cancel paths can restore the pick buttons.
@@ -273,7 +275,7 @@ struct VideoAttachmentSection: View {
 extension VideoAttachmentSection {
   private func requestPick(_ source: PendingSource) {
     guard !isPreparing, activeLibraryTrimSession == nil, libraryVideoToTrim == nil else { return }
-    deleteFailure = nil
+    clearDeletionFailure()
     onWillPick?()
     if videoViewModel.hasConsented {
       present(source)

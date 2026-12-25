@@ -10,6 +10,21 @@ extension VideoAttachmentSection {
     playbackLoadRevision += 1
   }
 
+  func deletionFailure(_ id: UUID) -> String? {
+    videoViewModel.failedReplayDeletions.contains(id)
+      ? StudentStrings.localized(.accountSecurityViewModels002) : nil
+  }
+
+  func clearDeletionFailure() {
+    if replay != nil, let id = currentRecord?.id { videoViewModel.clearReplayFailure(id) }
+  }
+
+  /// The same attachment now holds other footage, so the old player must go.
+  func reloadRestoredVideo() {
+    playback.stop()
+    playAttachment()
+  }
+
   func retryPlayback() {
     guard playback.player != nil else {
       playAttachment()
@@ -41,7 +56,6 @@ extension VideoAttachmentSection {
       playback.stop()
       hasLocalVideo = false
       automaticallyRetried = false
-      deleteFailure = nil
     }
     isLoadingPlayback = true
     playbackErrorMessage = nil
@@ -70,7 +84,6 @@ extension VideoAttachmentSection {
       guard replay.canEdit(), videoViewModel.beginReplayAction(record.id) else { return }
     }
     busy = true
-    deleteFailure = nil
     Task {
       defer {
         if replay != nil { videoViewModel.endReplayAction(record.id) }
@@ -92,19 +105,13 @@ extension VideoAttachmentSection {
     guard !busy, let record = rowState?.attachment else { return }
     if replay != nil, record.id != confirmedReplayID { return }
     busy = true
-    deleteFailure = nil
     Task {
       defer { busy = false }
       if let replay {
         guard replay.canEdit(), rowState?.attachment.id == record.id else { return }
       }
-      guard videoViewModel.rowStates[record.setLogID]?.attachment.id == record.id,
-        await videoViewModel.remove(
-          setLogID: record.setLogID, confirmedReplayID: confirmedReplayID)
-      else {
-        deleteFailure = StudentStrings.localized(.accountSecurityViewModels002)
-        return
-      }
+      guard videoViewModel.rowStates[record.setLogID]?.attachment.id == record.id else { return }
+      await videoViewModel.remove(setLogID: record.setLogID, confirmedReplayID: confirmedReplayID)
     }
   }
 

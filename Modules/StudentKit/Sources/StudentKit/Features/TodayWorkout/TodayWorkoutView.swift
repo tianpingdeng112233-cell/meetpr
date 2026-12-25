@@ -445,7 +445,7 @@ public struct TodayWorkoutView: View {
               onShowReview: {
                 ReviewTelemetry.shared.record(
                   .open, entry: .dock, day: presentation.day.id, student: studentID)
-                viewModel.completionPhase = .review
+                viewModel.showReview(of: presentation.day.id)
               },
               isUndoDisabled: viewModel.isCompletionMutationInFlight
                 || viewModel.setSyncQueue?.completionGate.pendingDays.contains(presentation.day.id)

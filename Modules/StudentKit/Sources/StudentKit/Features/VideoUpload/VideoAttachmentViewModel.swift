@@ -25,9 +25,17 @@ public final class VideoAttachmentViewModel {
   var missingAttachment: VideoAttachment?
   private(set) var busyReplays: Set<UUID> = []
   private(set) var deletedReplays: Set<UUID> = []
+  /// Shared like the busy state: the page that asked for a deletion may already be closed.
+  private(set) var failedReplayDeletions: Set<UUID> = []
 
   func beginReplayAction(_ id: UUID) -> Bool {
-    !deletedReplays.contains(id) && busyReplays.insert(id).inserted
+    guard !deletedReplays.contains(id), busyReplays.insert(id).inserted else { return false }
+    failedReplayDeletions.remove(id)
+    return true
+  }
+
+  func clearReplayFailure(_ id: UUID) {
+    failedReplayDeletions.remove(id)
   }
 
   func endReplayAction(_ id: UUID) {
@@ -197,7 +205,10 @@ public final class VideoAttachmentViewModel {
     guard
       await manager.remove(
         attachmentID: id, waitsForPendingBinding: true, fromReplay: confirmedReplayID != nil)
-    else { return false }
+    else {
+      if confirmedReplayID != nil { failedReplayDeletions.insert(id) }
+      return false
+    }
     if confirmedReplayID != nil { deletedReplays.insert(id) }
     apply(.removed(setLogID: setLogID, attachmentID: id))
     return true
