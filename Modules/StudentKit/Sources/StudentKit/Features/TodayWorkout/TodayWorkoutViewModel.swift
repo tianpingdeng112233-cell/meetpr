@@ -1635,7 +1635,13 @@ public final class TodayWorkoutViewModel {
   private func clearFilledRows(dayID: UUID) {
     guard case .loaded(let day, var drafts) = state, day.id == dayID else { return }
     // A hold may have superseded an unfinished receipt without another plan read.
-    _ = setSyncQueue?.overlay(dayID: dayID, drafts: drafts)
+    // Mark every row as saved so receipts kept for plan-only fills go too.
+    let saved = drafts.map { row in
+      var row = row
+      row.recordedAt = row.recordedAt ?? now()
+      return row
+    }
+    _ = setSyncQueue?.overlay(dayID: dayID, drafts: saved)
     for index in drafts.indices where drafts[index].filledBy != nil {
       let prescription = drafts[index].prescribed
       drafts[index].actualWeight = drafts[index].allDayComparisonWeight
@@ -2021,7 +2027,9 @@ public final class TodayWorkoutViewModel {
       return total
         + exercise.prescribedSets.count { set in
           let log = logs.first { $0.setIndex == set.setIndex }
-          let filled = log?.filledBy != nil || set.planFill(replacing: log) != nil
+          let filled =
+            log?.filledBy != nil
+            || set.planFill(replacing: log, completedAt: day.completedAt) != nil
           if let latest = queue?.records.last(where: {
             $0.dayID == day.id && $0.draft.planExerciseID == exercise.id
               && $0.draft.prescribed.setIndex == set.setIndex && !$0.confirmed

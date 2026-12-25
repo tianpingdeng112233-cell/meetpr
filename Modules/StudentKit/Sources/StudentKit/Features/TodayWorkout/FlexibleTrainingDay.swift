@@ -33,6 +33,16 @@ enum FlexibleTrainingDay {
   }
 }
 
+extension PrescribedSet {
+  /// The plan's fill marker, unless the log already has a result or was cleared
+  /// after the day was completed.
+  func planFill(replacing log: StudentSetLog?, completedAt: Date?) -> String? {
+    guard let completedAt else { return nil }
+    if let log, !log.needsTrainingResult || log.loggedAt > completedAt { return nil }
+    return filledBy
+  }
+}
+
 extension TodayWorkoutSetRowDraft {
   // A plan marker alone cannot identify the server record for an edit.
   var isPlanOnlyFill: Bool { prescribed.filledBy != nil && filledBy != nil && !hasSavedRecord }

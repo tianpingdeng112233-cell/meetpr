@@ -66,7 +66,7 @@ extension PublishedDayTrainingTests {
     #expect(model.canWriteRow(result))
   }
 
-  private func cachedFillPlan(student: UUID) async throws -> StudentPlanView {
+  func cachedFillPlan(student: UUID) async throws -> StudentPlanView {
     let fixture = intensityProjectionFixture()
     let tree = fixture.tree
     let completed = PlanDay(
@@ -369,9 +369,9 @@ extension HandoffWorkoutRepository {
   }
 }
 
-@MainActor private final class SettledDayLogs: StudentAddedLogRepository {
+@MainActor final class SettledDayLogs: StudentAddedLogRepository {
   var authoritative = true
-  private let base = InMemoryStudentTrainingLogRepository()
+  var base = InMemoryStudentTrainingLogRepository()
 
   func fetchAllLogs(studentID: UUID, in range: ClosedRange<Date>) async throws -> StudentWorkoutLogs
   {

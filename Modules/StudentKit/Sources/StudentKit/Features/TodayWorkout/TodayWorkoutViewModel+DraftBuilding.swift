@@ -311,7 +311,7 @@ extension TodayWorkoutViewModel {
         AccessoryWeightHistory.apply(
           to: makeDraft(
             exercise: exercise, set: set, existingLogs: existingLogs,
-            completedDay: day.completedAt != nil,
+            completedAt: day.completedAt,
             suggestions: historyWeightPrefillEnabled ? suggestions : [],
             onboardingProfile: onboardingProfile),
           previousWeight: accessoryHistory[exercise.id]?[set.setIndex]?.weightKg)
@@ -324,7 +324,7 @@ extension TodayWorkoutViewModel {
     exercise: StudentPlanExercise,
     set: PrescribedSet,
     existingLogs: [StudentSetLog],
-    completedDay: Bool = false,
+    completedAt: Date? = nil,
     suggestions: [SetWeightSuggestionRecord] = [],
     onboardingProfile: OnboardingProfile? = nil
   ) -> SetRowDraft {
@@ -332,7 +332,7 @@ extension TodayWorkoutViewModel {
       $0.planExerciseID == exercise.id && $0.setIndex == set.setIndex
     }
     // A cached unfinished edit may predate the completion in the plan.
-    let fill = completedDay ? set.planFill(replacing: log) : nil
+    let fill = set.planFill(replacing: log, completedAt: completedAt)
     let existingLog = fill == nil ? log : nil
     // "Mark all done" saved the student's numbers; a silent finish saved the prescription.
     let values = fill == "hold" ? log : existingLog
@@ -385,10 +385,6 @@ extension TodayWorkoutViewModel {
 }
 
 extension PrescribedSet {
-  func planFill(replacing log: StudentSetLog?) -> String? {
-    log?.needsTrainingResult == false ? nil : filledBy
-  }
-
   // Newly visible targets must not become the student's recorded effort.
   private var seedsEffort: Bool { weightRange == nil && !isCanonicalBodyweight }
   var initialRPE: Decimal? { seedsEffort ? rpe : nil }
