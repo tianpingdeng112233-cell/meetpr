@@ -32,3 +32,23 @@ struct AllDayExercise: Identifiable, Equatable, Sendable {
     }
   }
 }
+
+extension AllDayExercise {
+  func spokenState(
+    _ progress: TrainingSetProgress, tempo: TempoPresentation?, expanded: Bool,
+    note: String, summary: AllDayExerciseSummary
+  ) -> String {
+    var parts = progress.total > 0 ? [progress.spoken] : []
+    if let tempo { parts.append(tempo.spoken) }
+    parts.append(StudentStrings.localized(expanded ? .allDayExpanded : .allDayCollapsed))
+    if !expanded, rows.contains(where: \.isBodyweightWorkSet) {
+      let short = StudentStrings.localized(.bodyweightShort)
+      let full = StudentStrings.localized(.loadTypeBodyweight)
+      parts += summary.segments.compactMap {
+        $0.load.isEmpty ? nil : $0.load.replacing(short, with: full)
+      }
+    }
+    if !note.isEmpty { parts += [StudentStrings.localized(.exerciseCoach), note] }
+    return StudentStrings.commaSeparated(parts)
+  }
+}

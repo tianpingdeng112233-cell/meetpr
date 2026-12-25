@@ -8,6 +8,7 @@ public struct PlanExercise: Codable, Hashable, Sendable, Identifiable {
   public let isMainLift: Bool
   public let sortOrder: Int
   public let notes: String?
+  public let tempo: ExerciseTempo?
 
   public init(
     id: UUID,
@@ -16,7 +17,8 @@ public struct PlanExercise: Codable, Hashable, Sendable, Identifiable {
     exerciseID: UUID,
     isMainLift: Bool,
     sortOrder: Int,
-    notes: String? = nil
+    notes: String? = nil,
+    tempo: ExerciseTempo? = nil
   ) {
     self.id = id
     self.rowKey = rowKey
@@ -25,6 +27,7 @@ public struct PlanExercise: Codable, Hashable, Sendable, Identifiable {
     self.isMainLift = isMainLift
     self.sortOrder = sortOrder
     self.notes = notes
+    self.tempo = tempo
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -34,6 +37,6 @@ public struct PlanExercise: Codable, Hashable, Sendable, Identifiable {
     case exerciseID = "exerciseId"
     case isMainLift
     case sortOrder
-    case notes
+    case notes, tempo
   }
 }

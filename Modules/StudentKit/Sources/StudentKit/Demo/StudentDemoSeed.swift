@@ -299,7 +299,7 @@ public enum StudentDemoSeed {
             coachNote: set.coachNote
           )
         },
-        notes: template.notes
+        notes: template.notes, tempo: template.tempo
       )
     }
   }

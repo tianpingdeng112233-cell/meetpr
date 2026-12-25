@@ -10,6 +10,7 @@ public struct StudentPlanExercise: Codable, Hashable, Sendable, Identifiable {
   /// 备注 the coach writes in the web plan editor. `nil` for pre-existing
   /// cached projections and unannotated exercises.
   public let notes: String?
+  public let tempo: ExerciseTempo?
 
   public init(
     id: UUID,
@@ -17,7 +18,8 @@ public struct StudentPlanExercise: Codable, Hashable, Sendable, Identifiable {
     exercise: Exercise,
     sequenceIndex: Int,
     prescribedSets: [PrescribedSet],
-    notes: String? = nil
+    notes: String? = nil,
+    tempo: ExerciseTempo? = nil
   ) {
     self.id = id
     self.rowKey = rowKey
@@ -25,5 +27,6 @@ public struct StudentPlanExercise: Codable, Hashable, Sendable, Identifiable {
     self.sequenceIndex = sequenceIndex
     self.prescribedSets = prescribedSets
     self.notes = notes
+    self.tempo = tempo
   }
 }

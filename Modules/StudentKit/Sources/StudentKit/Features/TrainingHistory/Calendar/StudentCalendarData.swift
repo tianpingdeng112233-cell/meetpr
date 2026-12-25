@@ -129,7 +129,7 @@ struct StudentCalendarData: Sendable {
       }
       sets += actual.values.flatMap { $0 }.map { CalendarSet(plan: nil, log: $0) }
       moves.append(
-        CalendarMove(id: entry.id, exercise: entry.exercise, note: entry.notes, sets: sets))
+        CalendarMove(entry: entry, sets: sets))
     }
     return moves
   }

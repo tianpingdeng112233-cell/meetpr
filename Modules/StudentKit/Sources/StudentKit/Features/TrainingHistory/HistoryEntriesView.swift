@@ -135,7 +135,7 @@ struct HistoryEntriesView: View {
         .font(.MeetPR.body(size: MeetPRFontMetrics.size13, weight: .bold))
         .foregroundStyle(Color.MeetPR.textPrimary)
 
-      if let note = CoachNoteDisplay.text(exercise.notes) {
+      if let note = exercise.historyNote() {
         CoachNotePill(note: note, background: Color.MeetPR.surfaceElevated)
       }
 

@@ -50,6 +50,7 @@ struct AllDaySheetView: View {
         day: presentation.day, planDays: viewModel?.planDays ?? [], exercises: groups.count,
         sets: groups.flatMap(\.rows).filter { !$0.isWarmup }.count, editable: editable)
       ForEach(groups) { group in
+        let exercise = presentation.exercises.first { $0.id == group.id }
         HStack(alignment: .top, spacing: MeetPRSpacing.point13) {
           ExerciseProgressBar(
             node: (viewModel?.currentDay ?? presentation.day).completedAt == nil
@@ -58,7 +59,8 @@ struct AllDaySheetView: View {
             backfill: presentation.day.completionSource == "backfill")
           AllDayExerciseBlock(
             group: group,
-            note: presentation.exercises.first { $0.id == group.id }?.note ?? "",
+            note: exercise?.note ?? "",
+            tempo: group.rows.first?.isStudentAdded == true ? nil : exercise?.tempo,
             expanded: viewModel.map { $0.expandedAllDayExerciseID == group.id }
               ?? (previewExpanded == group.id),
             hidesName: group.hidesName,

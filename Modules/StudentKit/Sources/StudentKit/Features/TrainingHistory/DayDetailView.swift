@@ -45,7 +45,7 @@ public struct DayDetailView: View {
         .font(.MeetPR.display(size: MeetPRFontMetrics.size20))
         .foregroundStyle(Color.MeetPR.textPrimary)
 
-      if let note = CoachNoteDisplay.text(exercise.notes) {
+      if let note = exercise.historyNote() {
         CoachNotePill(note: note, background: Color.MeetPR.surfaceElevated)
       }
 

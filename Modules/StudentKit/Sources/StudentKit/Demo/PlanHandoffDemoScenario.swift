@@ -43,7 +43,7 @@ public enum PlanHandoffDemoScenario {
         exercises: day.exercises.map {
           StudentPlanExercise(
             id: UUID(), exercise: $0.exercise, sequenceIndex: $0.sequenceIndex,
-            prescribedSets: $0.prescribedSets, notes: $0.notes)
+            prescribedSets: $0.prescribedSets, notes: $0.notes, tempo: $0.tempo)
         })
     }
     let next = StudentPlanView(

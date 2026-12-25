@@ -6,13 +6,13 @@ enum TrainingFlowDemoScenario {
   static var enabled: Bool {
     ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--spec090-") }
   }
-  static var usesTrainingPage: Bool { has("training-page") }
+  static var usesTrainingPage: Bool { has("training-page") || has("tempo") }
   static var usesWeightRange: Bool { has("rpe-weight-range") }
   static var usesPounds: Bool { has("lb") }
 
   static func configure(_ plan: StudentPlanView) -> StudentPlanView {
     if let scene = FinishLaterDemo.selected { return scene.plan(from: plan) }
-    if usesTrainingPage { return trainingPage(plan) }
+    if usesTrainingPage { return trainingPage(plan, showsTempo: has("tempo")) }
     guard enabled, plan.days.count > 3,
       let main = plan.days[2].exercises.first,
       let accessory = plan.days[3].exercises.first(where: { $0.exercise.isAccessory })
@@ -43,7 +43,7 @@ enum TrainingFlowDemoScenario {
   }
 
   // Demo's default date is offset 3. Finish the preceding day so the cursor lands here.
-  static func trainingPage(_ plan: StudentPlanView) -> StudentPlanView {
+  static func trainingPage(_ plan: StudentPlanView, showsTempo: Bool = false) -> StudentPlanView {
     guard plan.days.count > 3 else { return plan }
     var days = plan.days
     days[2] = days[2].replacingCompletion(
@@ -52,7 +52,8 @@ enum TrainingFlowDemoScenario {
     days[3] = StudentPlanDay(
       id: today.id, weekNumber: today.weekNumber, dayOfWeek: today.dayOfWeek,
       sortOrder: today.sortOrder, date: today.date,
-      exercises: trainingPageExercises(date: today.date))
+      exercises: showsTempo
+        ? tempoExercises(date: today.date) : trainingPageExercises(date: today.date))
     return StudentPlanView(
       cycleID: plan.cycleID, actualCompletionDateEnabled: plan.actualCompletionDateEnabled,
       weekIndex: plan.weekIndex, startDate: plan.startDate, endDate: plan.endDate,
@@ -112,6 +113,49 @@ extension TrainingFlowDemoScenario {
             rpe: backoff ? 7 : slot.rpe)
         }, notes: offset == 0 || index == 0 ? slot.note : nil)
     }
+  }
+
+  private static func tempoExercises(date: Date) -> [StudentPlanExercise] {
+    func slot(
+      _ index: Int, _ name: String, _ english: String, _ family: LiftFamily,
+      _ tempo: ExerciseTempo?
+    ) -> StudentPlanExercise {
+      let exercise = Exercise(
+        id: identifier(1380 + index), name: name, nameEn: english,
+        exerciseType: .mainLiftVariation, mainLiftFamily: family, isCompetitionLift: false,
+        muscleGroups: [], equipment: [.barbell], createdAt: date)
+      return StudentPlanExercise(
+        id: identifier(10 + index), exercise: exercise, sequenceIndex: index,
+        prescribedSets: (0..<3).map { number in
+          PrescribedSet(
+            id: identifier(100 + index * 10 + number), setIndex: number,
+            weightKg: family == .bench ? 80 : 105, loadMode: .fixedWeight, reps: 5, rpe: 8)
+        }, notes: index == 0 ? "底部别弹" : nil, tempo: tempo)
+    }
+    return [
+      slot(
+        0, "节奏深蹲", "Tempo Squat", .squat,
+        ExerciseTempo(
+          phases: [
+            .init(seconds: 3, phase: "控制下降"), .init(seconds: 1, phase: "底部暂停"),
+            .init(seconds: 0, phase: "站起"),
+          ], label: "3-1-0", text: "控制下降3秒，底部暂停1秒，站起")),
+      slot(
+        1, "暂停卧推", "Paused Bench Press", .bench,
+        ExerciseTempo(phases: [.init(seconds: 2, phase: "触胸暂停")], label: "2", text: "触胸暂停2秒")),
+      slot(
+        2, "节奏卧推", "Tempo Bench Press", .bench,
+        ExerciseTempo(
+          phases: [.init(seconds: 5), .init(seconds: 0), .init(seconds: 0)], label: "5-0-0")),
+      slot(
+        3, "相扑节奏硬拉", "Tempo Sumo Deadlift", .deadlift,
+        ExerciseTempo(
+          phases: [
+            .init(seconds: 3, phase: "离地到膝盖"), .init(seconds: 1, phase: "膝下暂停"),
+            .init(seconds: 0, phase: "快速锁定"), .init(seconds: 2, phase: "控制下放"),
+            .init(seconds: 1, phase: "落地停"),
+          ], label: "3-1-0-2-1", text: "离地到膝盖3秒，膝下暂停1秒，快速锁定，控制下放2秒，落地停1秒")),
+    ]
   }
 
   private struct RangeSource {

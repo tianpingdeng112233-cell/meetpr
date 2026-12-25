@@ -6,6 +6,7 @@ import SwiftUI
 struct AllDayExerciseBlock: View {
   let group: AllDayExercise
   let note: String
+  var tempo: ExerciseTempo?
   let expanded: Bool
   let hidesName: Bool
   let viewModel: TodayWorkoutViewModel?
@@ -17,9 +18,12 @@ struct AllDayExerciseBlock: View {
   @Environment(WorkoutKeypadSession.self) private var keypad: WorkoutKeypadSession?
 
   var body: some View {
+    let highlighted =
+      expanded && (group.node != .completed || viewModel?.finishingExerciseID == group.id)
     VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
       AllDayExerciseHeader(
-        group: group, note: note, expanded: expanded, hidesName: hidesName,
+        group: group, note: note, tempo: TempoPresentation(tempo),
+        highlighted: highlighted, expanded: expanded, hidesName: hidesName,
         unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
         previousEffort: group.rows.first.flatMap { viewModel?.previousAllDayEffort(for: $0) },
         showsCheck: editable || viewModel?.showsCatchUpCheck(for: group) == true,
@@ -39,9 +43,7 @@ struct AllDayExerciseBlock: View {
       }
       if expanded {
         if !note.isEmpty {
-          ExerciseCoachNote(
-            note: note,
-            highlighted: group.node != .completed || viewModel?.finishingExerciseID == group.id)
+          ExerciseCoachNote(note: note, highlighted: highlighted)
         }
         if editable, let first = group.rows.first, !first.isStudentAdded {
           let atLimit = group.rows.filter(\.isWarmup).count >= 5
@@ -139,6 +141,8 @@ struct AllDayExerciseBlock: View {
 private struct AllDayExerciseHeader: View {
   let group: AllDayExercise
   let note: String
+  let tempo: TempoPresentation?
+  let highlighted: Bool
   let expanded: Bool
   let hidesName: Bool
   let unit: UnitPreference
@@ -157,7 +161,8 @@ private struct AllDayExerciseHeader: View {
       rows: group.rows, unit: unit, previousEffort: previousEffort)
     Button(action: onExpand) {
       AllDayExerciseLabel(
-        name: hidesName ? "" : name, note: foldedNote, completed: group.node == .completed,
+        name: hidesName ? "" : name, note: foldedNote, tempo: tempo,
+        highlighted: highlighted, completed: group.node == .completed,
         expanded: expanded, current: group.node == .current, progress: progress,
         summary: summary,
         trailing: showsCheck ? MeetPRSpacing.minimumHitTarget + MeetPRSpacing.space2 : 0
@@ -166,7 +171,10 @@ private struct AllDayExerciseHeader: View {
       .contentShape(.rect)
     }
     .accessibilityLabel(name)
-    .accessibilityValue(spokenState(progress, note: foldedNote, summary: summary))
+    .accessibilityValue(
+      group.spokenState(
+        progress, tempo: tempo, expanded: expanded, note: foldedNote, summary: summary)
+    )
     .accessibilityIdentifier("allDay.expand.\(group.id)")
     .overlay(alignment: .topTrailing) {
       if showsCheck {
@@ -200,22 +208,6 @@ private struct AllDayExerciseHeader: View {
     return StudentStrings.localized(expanded ? .allDayCollapseExercise : .allDayExpandExercise)
   }
 
-  private func spokenState(
-    _ progress: TrainingSetProgress, note: String, summary: AllDayExerciseSummary
-  ) -> String {
-    var parts = progress.total > 0 ? [progress.spoken] : []
-    parts.append(StudentStrings.localized(expanded ? .allDayExpanded : .allDayCollapsed))
-    if !expanded, group.rows.contains(where: \.isBodyweightWorkSet) {
-      let short = StudentStrings.localized(.bodyweightShort)
-      let full = StudentStrings.localized(.loadTypeBodyweight)
-      parts += summary.segments.compactMap {
-        $0.load.isEmpty ? nil : $0.load.replacing(short, with: full)
-      }
-    }
-    if !note.isEmpty { parts += [StudentStrings.localized(.exerciseCoach), note] }
-    return StudentStrings.commaSeparated(parts)
-  }
-
   private var name: String {
     let name = group.rows.first?.displayExerciseName ?? ""
     return name
@@ -227,6 +219,8 @@ private struct AllDayExerciseHeader: View {
 private struct AllDayExerciseLabel: View {
   let name: String
   let note: String
+  let tempo: TempoPresentation?
+  let highlighted: Bool
   let completed: Bool
   let expanded: Bool
   let current: Bool
@@ -247,14 +241,18 @@ private struct AllDayExerciseLabel: View {
           ExerciseCount(progress: progress, current: current, expanded: expanded)
         }
       }
-      // With a note, this row fills the check circle's height so the note never sits under it.
+      // Keep the full-width cue below the check, including on catch-up days.
       .frame(
-        minHeight: note.isEmpty
+        minHeight: note.isEmpty && tempo == nil
           ? 30 : MeetPRSpacing.minimumHitTarget - MeetPRSpacing.space1 * 3
       )
       .padding(.trailing, trailing)
+      if let tempo {
+        ExerciseTempoRow(tempo: tempo, highlighted: highlighted)
+          .padding(.top, trailing > 0 ? MeetPRSpacing.space1 : 0)
+      }
       if !note.isEmpty {
-        ExerciseCoachNote(note: note, highlighted: false)
+        ExerciseCoachNote(note: note, highlighted: highlighted)
           .padding(.vertical, MeetPRSpacing.space1)
       }
       if !expanded { AllDaySummaryValues(summary: summary).padding(.trailing, trailing) }
