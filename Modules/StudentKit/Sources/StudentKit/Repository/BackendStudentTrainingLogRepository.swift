@@ -6,7 +6,6 @@ import RepositoryContracts
 public actor BackendStudentTrainingLogRepository: StudentTrainingLogRepository {
   private let api: APIClient
   private let session: any SessionStateReader
-  private var addedCache: [UUID: [StudentAddedSetLog]] = [:]
   private let cache: TrainingLogCache
 
   public init(
@@ -105,28 +104,42 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
   public func fetchAllLogs(
     studentID: UUID, in range: ClosedRange<Date>
   ) async throws -> StudentWorkoutLogs {
+    let token = try await session.accessToken()
+    try await requireCurrentStudent(studentID)
+    let result = try await loadWorkoutLogs(studentID: studentID, in: range, token: token)
+    try await requireCurrentStudent(studentID)
+    return result
+  }
+
+  private func loadWorkoutLogs(
+    studentID: UUID, in range: ClosedRange<Date>, token: String
+  ) async throws -> StudentWorkoutLogs {
     let from = WireFormatting.dateOnlyString(from: range.lowerBound)
     let endDate = WireFormatting.exclusiveEndDateOnlyString(closedUpperBound: range.upperBound)
-    let token = try await session.accessToken()
+    let response: AllStudentSetLogsDTO
     do {
-      let response = try await api.allStudentSetLogs(
+      response = try await api.allStudentSetLogs(
         studentID: studentID, from: from, endDate: endDate, accessToken: token)
-      let planned = response.planned.map { $0.toDomain() }
+    } catch {
+      // Without the planned rows every recorded set would look undone, so added rows alone are not enough.
+      guard let planned = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate)
+      else { throw error }
+      let added = await cache.loadAddedLogs(studentID: studentID, from: from, endDate: endDate)
+      return StudentWorkoutLogs(planned: planned, added: added, isAuthoritative: false)
+    }
+
+    let planned = response.planned.map { $0.toDomain() }
+    do {
       try await cache.save(logs: planned, studentID: studentID, from: from, endDate: endDate)
       let added = try await cache.saveAddedLogs(
         response.added, studentID: studentID, from: from, endDate: endDate)
-      addedCache[studentID] = added
       return StudentWorkoutLogs(
         planned: planned, added: added,
         isCompleteLedger: range.lowerBound <= Date(timeIntervalSince1970: 0))
     } catch {
-      guard let planned = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate)
-      else { throw error }
-      let added = await cache.loadAddedLogs(
-        studentID: studentID, from: from, endDate: endDate, including: addedCache[studentID] ?? [])
-      return StudentWorkoutLogs(
-        planned: planned, added: added.filter { range.contains($0.loggedAt) },
-        isAuthoritative: false)
+      // Keep the successful response visible, but never authorize repairs from a partial write.
+      let added = await cache.activeAddedLogs(response.added, studentID: studentID)
+      return StudentWorkoutLogs(planned: planned, added: added, isAuthoritative: false)
     }
   }
 
@@ -139,8 +152,8 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
       loggedDate: log.loggedDate, weightKg: log.weightKg, reps: log.reps, rpe: log.rpe,
       actualRIR: log.actualRIR,
       coachRPE: log.coachRPE, completed: log.completed, failed: log.failed)
-    addedCache[log.studentID, default: []].removeAll { $0.id == saved.id }
-    addedCache[log.studentID, default: []].append(saved)
+    // The server acknowledged this POST. A cache failure must not trigger another send.
+    try? await cache.upsertAddedLog(saved)
     return saved
   }
 
@@ -151,7 +164,6 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
     // A 404 is idempotent only in the same session. A switched account also receives 404.
     try await requireCurrentStudent(studentID)
     try await cache.removeLog(id: id, studentID: studentID)
-    addedCache[studentID]?.removeAll { $0.id == id }
   }
 
   private func requireCurrentStudent(_ studentID: UUID) async throws {

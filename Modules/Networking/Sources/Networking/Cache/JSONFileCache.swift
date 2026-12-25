@@ -23,11 +23,30 @@ actor JSONFileCache<Value: Codable & Sendable> {
     let url = fileURL(fileName: fileName)
 
     do {
-      let data = try Data(contentsOf: url)
-      return try MeetPRCodec.decoder.decode(Value.self, from: data)
+      return try read(url)
     } catch {
       try? fileManager.removeItem(at: url)
       return nil
+    }
+  }
+
+  private func read(_ url: URL) throws -> Value {
+    try MeetPRCodec.decoder.decode(Value.self, from: Data(contentsOf: url))
+  }
+
+  /// Read, merge and atomically replace without yielding to another writer.
+  /// A missing or undecodable file is empty. Other read failures must not discard unrelated rows.
+  func update(fileName: String, replacing: @Sendable (Value?) -> Value?) throws {
+    let current: Value?
+    do {
+      current = try read(fileURL(fileName: fileName))
+    } catch CocoaError.fileReadNoSuchFile {
+      current = nil
+    } catch is DecodingError {
+      current = nil
+    }
+    if let updated = replacing(current) {
+      try save(updated, fileName: fileName)
     }
   }
 

@@ -18,13 +18,13 @@ import Testing
     endDate: WireFormatting.exclusiveEndDateOnlyString(closedUpperBound: range.upperBound))
   let repository = BackendStudentTrainingLogRepository(
     api: APIClient(transport: { _ in throw URLError(.notConnectedToInternet) }),
-    session: AddedCacheSession(), cache: cache)
+    session: AddedCacheSession(student: studentID), cache: cache)
   let cached = try await repository.fetchAllLogs(studentID: studentID, in: range)
   #expect(!cached.isAuthoritative)
   #expect(!cached.isCompleteLedger)
 }
 
-private struct AddedCacheSession: SessionStateReader {
+struct AddedCacheSession: SessionStateReader {
   var student: UUID?
   func accessToken() async throws -> String { "test-token" }
   func currentUser() async throws -> User {
@@ -86,7 +86,10 @@ func confirmedDeletionCleansOnlyItsDeliveredClipAfterBackendSuccess(status: Int)
   #expect(refusal == (status == 409 ? StudentStrings.localized(.addedRated) : nil))
 }
 
-@Test func confirmedDeletionEvictsTheSetAcrossCachedDateRangesAndColdStart() async throws {
+@Test(arguments: [false, true])
+func confirmedDeletionEvictsTheSetAcrossCachedDateRangesAndColdStart(
+  addedFileBlocked: Bool
+) async throws {
   let dir = URL.temporaryDirectory.appending(path: "extra-set-cache-\(UUID())")
   defer { try? FileManager.default.removeItem(at: dir) }
   let cache = TrainingLogCache(directory: dir)
@@ -104,7 +107,15 @@ func confirmedDeletionCleansOnlyItsDeliveredClipAfterBackendSuccess(status: Int)
   let repository = BackendStudentTrainingLogRepository(
     api: APIClient(transport: { _ in APIResponse(data: Data(), statusCode: 204) }),
     session: AddedCacheSession(student: student), cache: cache)
-  try await repository.deleteAddedSet(id: set.id, studentID: student, videoID: UUID())
+  if addedFileBlocked {
+    let blocked = dir.appending(path: "student-\(student)-added-sets.json")
+    try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+    await #expect(throws: CocoaError.self) {
+      try await repository.deleteAddedSet(id: set.id, studentID: student, videoID: UUID())
+    }
+  } else {
+    try await repository.deleteAddedSet(id: set.id, studentID: student, videoID: UUID())
+  }
   // A response from before the delete can finish writing after the 204.
   try await cache.save(
     logs: [other, set], studentID: student, from: starts[0], endDate: "2026-12-01")
@@ -163,7 +174,7 @@ func plainRemovalRetainsOnlyUnconfirmedWorkAfterRestart(status: Int) async throw
   #expect(message == (status == 409 ? StudentStrings.localized(.addedRated) : nil))
 }
 
-private struct AddedLogFixture {
+struct AddedLogFixture {
   let directory = URL.temporaryDirectory.appending(path: "added-logs-\(UUID())")
   let student = StudentDemoSeed.studentID
   let day: UUID
@@ -171,7 +182,7 @@ private struct AddedLogFixture {
   let setID = UUID()
   let range = Date(timeIntervalSince1970: 0)...Date(timeIntervalSince1970: 1_800_000_000)
 
-  func response(also otherID: UUID? = nil) -> APIResponse {
+  func response(also otherID: UUID? = nil, plannedID: UUID? = nil) -> APIResponse {
     func row(_ id: UUID, index: Int) -> String {
       """
       {"id":"\(id)","student_id":"\(student)","plan_day_id":"\(day)",
@@ -181,6 +192,13 @@ private struct AddedLogFixture {
     }
     var rows = [row(setID, index: 0)]
     if let otherID { rows.append(row(otherID, index: 1)) }
+    if let plannedID {
+      rows.append(
+        """
+        {"id":"\(plannedID)","student_id":"\(student)","plan_exercise_id":"\(UUID())",
+        "set_index":0,"reps":4,"completed":true,"logged_at":"2026-10-14T12:00:00Z"}
+        """)
+    }
     let json = #"{"logs":[\#(rows.joined(separator: ","))]}"#
     return APIResponse(data: Data(json.utf8), statusCode: 200)
   }
@@ -192,11 +210,12 @@ private struct AddedLogFixture {
     }
   }
 
-  func repository(_ transport: @escaping APIClient.Transport) -> BackendStudentTrainingLogRepository
-  {
+  func repository(
+    cache: TrainingLogCache? = nil, _ transport: @escaping APIClient.Transport
+  ) -> BackendStudentTrainingLogRepository {
     BackendStudentTrainingLogRepository(
       api: APIClient(transport: transport), session: AddedCacheSession(student: student),
-      cache: TrainingLogCache(directory: directory))
+      cache: cache ?? TrainingLogCache(directory: directory))
   }
 }
 
@@ -278,17 +297,21 @@ func deletedAddedLogStaysGoneAcrossRangesAndLateFetch(withVideo: Bool) async thr
 
   let (started, signal) = AsyncStream<Void>.makeStream()
   let (resume, release) = AsyncStream<Void>.makeStream()
-  let repository = fixture.repository { request in
-    if request.httpMethod == "DELETE" { return APIResponse(data: Data(), statusCode: 204) }
+  let shared = TrainingLogCache(directory: fixture.directory)
+  let queue = fixture.repository(cache: shared) { request in
+    #expect(request.httpMethod == "DELETE")
+    return APIResponse(data: Data(), statusCode: 204)
+  }
+  let foreground = fixture.repository(cache: shared) { _ in
     signal.finish()
     for await _ in resume {}
     return snapshot
   }
-  async let late = repository.fetchAllLogs(studentID: fixture.student, in: fixture.range)
+  async let late = foreground.fetchAllLogs(studentID: fixture.student, in: fixture.range)
   for await _ in started {}
   do {
     defer { release.finish() }
-    try await repository.deleteAddedSet(
+    try await queue.deleteAddedSet(
       id: fixture.setID, studentID: fixture.student, videoID: withVideo ? UUID() : nil)
   }
   let result = try await late
@@ -305,12 +328,15 @@ func deletedAddedLogStaysGoneAcrossRangesAndLateFetch(withVideo: Bool) async thr
   defer { try? FileManager.default.removeItem(at: fixture.directory) }
   // Only the added file is unwritable. The planned cache can still be used offline.
   let blocked = fixture.directory.appending(
-    path: "student-\(fixture.student)-added-sets-1970-01-01-2027-01-16.json")
+    path: "student-\(fixture.student)-added-sets.json")
   try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
-  let result = try await fixture.repository(online: true).fetchAllLogs(
-    studentID: fixture.student, in: fixture.range)
+  let plannedID = UUID()
+  let repository = fixture.repository { _ in fixture.response(plannedID: plannedID) }
+  let result = try await repository.fetchAllLogs(studentID: fixture.student, in: fixture.range)
+  #expect(result.planned.map(\.id) == [plannedID])
+  #expect(result.added.map(\.id) == [fixture.setID])
   #expect(!result.isAuthoritative)
-  #expect(result.added.isEmpty)
+  #expect(!result.isCompleteLedger)
 }
 
 @Test func recordedAddedSetOverridesDiskWithoutHidingOtherSets() async throws {
@@ -333,7 +359,8 @@ func deletedAddedLogStaysGoneAcrossRangesAndLateFetch(withVideo: Bool) async thr
       id: original.id, studentID: fixture.student, planDayID: fixture.day,
       exerciseID: fixture.exercise, setIndex: 0, loggedAt: original.loggedAt,
       loggedDate: original.loggedDate, weightKg: 60, reps: 6, completed: true))
-  let offline = try await repository.fetchAllLogs(studentID: fixture.student, in: fixture.range)
+  let offline = try await fixture.repository(online: false).fetchAllLogs(
+    studentID: fixture.student, in: fixture.range)
   #expect(offline.added.filter { $0.id == original.id } == [saved])
   #expect(offline.added.contains { $0.id == keptID })
   #expect(!offline.isAuthoritative)
