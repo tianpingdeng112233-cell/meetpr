@@ -38,6 +38,66 @@ struct AllDayWeightValue: View {
   let draft: TodayWorkoutSetRowDraft
   let unit: UnitPreference
 
+  var editable = true
+
+  var body: some View {
+    if draft.isBodyweightWorkSet {
+      HStack(spacing: MeetPRSpacing.space2) {
+        Text(StudentStrings.localized(.bodyweightShort))
+        if let added = draft.actualWeight, added != 0 {
+          HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.point3) {
+            Text("+" + UnitDisplay.weightText(kg: added, unit: unit))
+              .font(.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .semibold))
+            Text(UnitDisplay.weightUnitSuffix(unit))
+              .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
+              .foregroundStyle(Color.MeetPR.textSecondary)
+          }
+        } else if editable && !draft.completed && !draft.failed {
+          ViewThatFits(in: .horizontal) {
+            BodyweightAddLabel(unit: unit, inset: MeetPRSpacing.point11)
+            BodyweightAddLabel(unit: unit, inset: MeetPRSpacing.space1)
+          }
+          .accessibilityHidden(true)
+        }
+      }
+      .lineLimit(1)
+      .minimumScaleFactor(0.6)
+      .foregroundStyle(Color.MeetPR.textPrimary)
+    } else {
+      AllDayStandardWeightValue(draft: draft, unit: unit)
+    }
+  }
+
+  var spokenBodyweight: String {
+    guard let weight = draft.actualWeight, weight != 0 else {
+      return StudentStrings.localized(editable ? .bodyweightAdd : .loadTypeBodyweight)
+    }
+    return StudentStrings.replacing(
+      unit == .kg ? .bodyweightKilograms : .bodyweightPounds,
+      values: [UnitDisplay.weightText(kg: weight, unit: unit)])
+  }
+}
+
+private struct BodyweightAddLabel: View {
+  let unit: UnitPreference
+  let inset: CGFloat
+
+  var body: some View {
+    Text("＋ " + UnitDisplay.weightUnitSuffix(unit))
+      .font(.MeetPR.body(size: MeetPRFontMetrics.size13, weight: .semibold))
+      .foregroundStyle(Color.MeetPR.goldText)
+      .padding(.horizontal, inset)
+      .frame(height: MeetPRSpacing.point28)
+      .overlay {
+        Capsule().strokeBorder(Color.MeetPR.gold500, lineWidth: MeetPRSpacing.point1)
+      }
+  }
+}
+
+private struct AllDayStandardWeightValue: View {
+  let draft: TodayWorkoutSetRowDraft
+  let unit: UnitPreference
+
   var body: some View {
     let range = draft.rangeLabel(unit: unit)
     let changed =

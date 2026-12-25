@@ -26,6 +26,9 @@ struct AllDayInlineEditor: View {
         let value: String? = selected ? keypad?.previewText : cell.value
         let hint = cell.placeholder(suggestion, value: value)
         let title = cell.field == .weight ? suggestion?.title : nil
+        let spokenWeight =
+          cell.isBodyweight && hint != nil
+          ? StudentStrings.localized(.loadTypeBodyweight) : suggestion?.spokenWeight
         VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
           HStack(spacing: suggestion == nil ? MeetPRSpacing.space2 : MeetPRSpacing.space1) {
             if suggestion != nil {
@@ -91,7 +94,7 @@ struct AllDayInlineEditor: View {
           .accessibilityLabel(title ?? cell.inlineTitle)
           .accessibilityValue(
             cell.field == .weight
-              ? suggestion?.spokenWeight ?? value ?? "—"
+              ? spokenWeight ?? value ?? "—"
               : hint ?? value ?? "—"
           )
           .accessibilityIdentifier("allDay.cell.\(draft.id).\(cell.field)")

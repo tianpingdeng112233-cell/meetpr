@@ -112,16 +112,16 @@ private func loadTypeRow(mode: PlanLoadMode?, note: String? = nil, rpe: Decimal 
 }
 
 @MainActor
-private func loadTypeFixture(mode: PlanLoadMode, exerciseType: ExerciseType = .accessory) async
-  -> LoadTypeFixture
-{
+private func loadTypeFixture(
+  mode: PlanLoadMode, exerciseType: ExerciseType = .accessory, sets: [PrescribedSet]? = nil
+) async -> LoadTypeFixture {
   let now = Date(timeIntervalSince1970: 1_768_262_400)
   let exercise = Exercise(
     id: UUID(), name: "Row", exerciseType: exerciseType, isCompetitionLift: false,
     muscleGroups: [], equipment: [], createdAt: now)
   let planExercise = StudentPlanExercise(
     id: UUID(), exercise: exercise, sequenceIndex: 0,
-    prescribedSets: [PrescribedSet(id: UUID(), setIndex: 0, loadMode: mode, reps: 15)])
+    prescribedSets: sets ?? [PrescribedSet(id: UUID(), setIndex: 0, loadMode: mode, reps: 15)])
   let day = StudentPlanDay(id: UUID(), date: now, exercises: [planExercise])
   let plan = StudentPlanView(cycleID: UUID(), weekIndex: 1, startDate: now, days: [day])
   let logs = InMemoryStudentTrainingLogRepository()
@@ -138,6 +138,22 @@ private struct LoadTypeFixture {
   let logs: InMemoryStudentTrainingLogRepository
   let exerciseID: UUID
   let dayID: UUID
+
+  @MainActor
+  func reloadAfterSaving(weight: Decimal?) async throws -> TodayWorkoutSetRowDraft {
+    let student = StudentDemoSeed.studentID
+    for _ in 0..<100 {
+      let saved = try await logs.fetchLogsForExercise(
+        studentID: student, planExerciseID: exerciseID)
+      if let first = saved.first, first.weightKg == weight { break }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    let saved = try await logs.fetchLogsForExercise(studentID: student, planExerciseID: exerciseID)
+    let log = try #require(saved.first)
+    #expect(log.weightKg == weight)
+    await model.load(dayID: dayID, studentID: student)
+    return try #require(model.currentDrafts?.first)
+  }
 }
 
 @Test func actualRIRSurvivesLogCodableRoundTrip() throws {
@@ -192,4 +208,85 @@ private struct LoadTypeFixture {
     draft: try #require(fixture.model.currentDrafts?.first), previous: nil, unit: .kg)
   #expect(reloaded.input.effortMode == .rir && reloaded.input.rpe == "2")
   #expect(reloaded.draft.actualRPE == nil && reloaded.draft.actualRIR == 2)
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func bodyweightKeypadClearsSavedLoad(advance: Bool) async throws {
+  let fixture = await loadTypeFixture(mode: .bodyweight)
+  let model = fixture.model
+  model.updateWeight(rowIndex: 0, weight: 10)
+  try #require(await model.saveAllDayRow(rowIndex: 0))
+  let row = try #require(model.currentDrafts?.first)
+  let pad = WorkoutKeypadSession()
+  pad.openAllDay(draft: row, viewModel: model, field: .weight)
+  try #require(pad.previewText == "10")
+  pad.update("")
+  if advance { pad.commit("") } else { pad.dismiss() }
+  #expect(model.currentDrafts?.first?.actualWeight == nil)
+  let reloaded = try await fixture.reloadAfterSaving(weight: nil)
+  #expect(reloaded.actualWeight == nil)
+  #expect(reloaded.hasSavedRecord)
+}
+
+@MainActor
+@Test func bodyweightKeypadUsesExtraWeightTitleAndEmptyPlaceholder() {
+  var draft = loadTypeRow(mode: .bodyweight).draft
+  for unit in [UnitPreference.kg, .lb] {
+    let suffix = unit == .kg ? "kg" : "lb"
+    let title = studentCopy(
+      "额外负重 " + suffix, traditional: "額外負重 " + suffix, english: "Extra weight " + suffix)
+    for weight: Decimal? in [nil, 0, 10] {
+      draft.actualWeight = weight
+      let cell = WorkoutKeypadCell.allDayCells(draft: draft, unit: unit)[0]
+      #expect(cell.inlineTitle == title)
+      #expect(
+        cell.context
+          == studentCopy(
+            "Row · 第 1 组 · " + title, traditional: "Row · 第 1 組 · " + title,
+            english: "Row · Set 1 · " + title))
+      if weight == 10 {
+        #expect(cell.value == (unit == .kg ? "10" : "22"))
+        #expect(cell.placeholder(nil, value: cell.value) == nil)
+      } else {
+        #expect(cell.value.isEmpty)
+        #expect(
+          cell.placeholder(nil, value: cell.value)
+            == studentCopy("自重", traditional: "自重", english: "BW"))
+      }
+    }
+  }
+}
+
+@MainActor
+@Test func bodyweightKeypadAddsLoadAfterCheckWithoutRecordingTargetRIR() async throws {
+  let sets = AllDaySummaryTests.sets(3, reps: 10, intensity: .rir(2), load: .bodyweight)
+  let fixture = await loadTypeFixture(mode: .bodyweight, sets: sets)
+  let model = fixture.model
+  await model.cycleSetResult(id: sets[0].id)
+  let row = try #require(model.currentDrafts?.first)
+  #expect(row.completed && row.actualRIR == nil && row.actualWeight == nil)
+  let pad = WorkoutKeypadSession()
+  pad.openAllDay(draft: row, viewModel: model, field: .weight)
+  try #require(pad.previewText == "")
+  pad.update("10")
+  pad.dismiss()
+  #expect(model.currentDrafts?.first?.actualWeight == 10)
+  let reloaded = try await fixture.reloadAfterSaving(weight: 10)
+  #expect(reloaded.completed && reloaded.actualWeight == 10)
+  #expect(reloaded.actualReps == 10 && reloaded.actualRIR == nil && reloaded.actualRPE == nil)
+}
+
+@MainActor
+@Test func bodyweightWholeExerciseCheckLeavesWeightAndTargetRIREmpty() async throws {
+  let sets = AllDaySummaryTests.sets(3, reps: 10, intensity: .rir(2), load: .bodyweight)
+  let fixture = await loadTypeFixture(mode: .bodyweight, sets: sets)
+  try #require(await fixture.model.toggleAllDayExercise(fixture.exerciseID))
+  let logs = try await fixture.logs.fetchLogsForExercise(
+    studentID: StudentDemoSeed.studentID, planExerciseID: fixture.exerciseID)
+  #expect(logs.count == 3)
+  #expect(logs.allSatisfy { $0.completed && $0.weightKg == nil && $0.actualRIR == nil })
+  let rows = try #require(fixture.model.currentDrafts)
+  let summary = AllDayExerciseSummary.build(rows: rows, locale: studentTestLocale)
+  #expect(summary.segments.map(\.load) == [studentCopy("自重", traditional: "自重", english: "BW")])
 }

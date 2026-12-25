@@ -3,6 +3,10 @@ import DesignSystem
 import Foundation
 
 extension TodayWorkoutViewModel {
+  func allowsEmptyAllDayWeight(for draft: SetRowDraft) -> Bool {
+    draft.isBodyweightWorkSet || allDayWeightRange(for: draft) != nil
+  }
+
   /// Direct edits and fill actions enter the same durable save path.
   func updateAllDayValue(
     cell: WorkoutKeypadCell, text: String, dayID: UUID?, unit: UnitPreference
@@ -12,7 +16,7 @@ extension TodayWorkoutViewModel {
       currentDay?.id == dayID,
       let index = currentDrafts?.firstIndex(where: { $0.id == cell.rowID }),
       let draft = currentDrafts?[index],
-      !text.isEmpty || cell.field != .weight || allDayWeightRange(for: draft) != nil,
+      !text.isEmpty || cell.field != .weight || allowsEmptyAllDayWeight(for: draft),
       applyAllDayInput(input, draft: draft, index: index, unit: unit)
     else { return }
     Task {

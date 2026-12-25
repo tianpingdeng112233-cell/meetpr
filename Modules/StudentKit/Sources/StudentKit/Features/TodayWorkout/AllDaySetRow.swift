@@ -202,15 +202,21 @@ private struct AllDaySetValues: View {
 
   var body: some View {
     HStack(spacing: MeetPRSpacing.zero) {
-      Button {
+      let weight = AllDayWeightValue(draft: draft, unit: unit, editable: editable)
+      let weightButton = Button {
         onEdit(.weight)
       } label: {
-        AllDayWeightValue(draft: draft, unit: unit)
+        weight
           .frame(maxWidth: .infinity, alignment: .leading)
           .frame(height: MeetPRSpacing.point48)
           .contentShape(.rect)
       }
       .accessibilityIdentifier("allDay.row.\(draft.id)")
+      if draft.isBodyweightWorkSet {
+        weightButton.accessibilityLabel(weight.spokenBodyweight)
+      } else {
+        weightButton
+      }
       Button {
         onEdit(.reps)
       } label: {
@@ -292,11 +298,11 @@ private struct AllDaySetValues: View {
     }
   }
   private var showsTargetAsEffort: Bool {
-    guard !draft.hasRecordedResult, draft.actualRIR == nil, draft.actualRPE == nil,
-      originalEffort != nil
-    else {
+    guard draft.actualRIR == nil, draft.actualRPE == nil, originalEffort != nil else {
       return false
     }
+    if draft.isBodyweightWorkSet { return !draft.completed && !draft.failed }
+    guard !draft.hasRecordedResult else { return false }
     if case .rpeRange = draft.prescribed.intensity { return true }
     return draft.prescribed.weightRange != nil || draft.prescribed.isCanonicalBodyweight
   }

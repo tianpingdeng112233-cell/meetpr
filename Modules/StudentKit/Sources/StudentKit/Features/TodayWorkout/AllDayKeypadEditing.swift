@@ -8,12 +8,14 @@ extension WorkoutKeypadCell {
     effortOverride: MeetPRNumberPad.Field? = nil
   ) -> [Self] {
     let effort = effortOverride ?? (draft.allDayEffortMode() == .rir ? .rir : .rpe)
+    let bodyweight = draft.isBodyweightWorkSet
+    let weight = bodyweight && draft.actualWeight == 0 ? nil : draft.actualWeight
     return [
       Self(
         rowID: draft.id, field: .weight,
-        value: UnitDisplay.weightText(kg: draft.actualWeight, unit: unit),
+        value: UnitDisplay.weightText(kg: weight, unit: unit),
         name: draft.displayExerciseName, number: SetDisplayNumber.number(for: draft),
-        unit: UnitDisplay.weightUnitSuffix(unit)),
+        unit: UnitDisplay.weightUnitSuffix(unit), isBodyweight: bodyweight),
       Self(
         rowID: draft.id, field: .reps, value: draft.actualReps.map(String.init) ?? "",
         name: draft.displayExerciseName, number: SetDisplayNumber.number(for: draft)),
@@ -58,7 +60,7 @@ extension WorkoutKeypadSession {
       cells: cells,
       at: .init(rowID: draft.id, field: field),
       onChange: { cell, text in if let text { save(cell, text) } },
-      allowsEmptyWeight: viewModel.allDayWeightRange(for: draft) != nil,
+      allowsEmptyWeight: viewModel.allowsEmptyAllDayWeight(for: draft),
       allowsBackgroundInteraction: true,
       onCommit: { cell, text in
         save(cell, text)

@@ -14,6 +14,7 @@ struct WorkoutKeypadCell: Identifiable, Sendable {
   var number = 1
   var unit: String?
   var isWarmup = false
+  var isBodyweight = false
   var id: Address { Address(rowID: rowID, field: field) }
 
   var fieldTitle: String {
@@ -26,22 +27,26 @@ struct WorkoutKeypadCell: Identifiable, Sendable {
   }
 
   var inlineTitle: String {
-    field == .weight ? fieldTitle + " " + (unit ?? "kg") : fieldTitle
+    if isBodyweight {
+      return StudentStrings.replacing(.loadTypeExtraWeight, values: [unit ?? "kg"])
+    }
+    return field == .weight ? fieldTitle + " " + (unit ?? "kg") : fieldTitle
   }
 
   func placeholder(_ suggestion: AllDayWeightHint?, value: String?) -> String? {
     guard value?.isEmpty != false else { return nil }
     switch field {
-    case .weight: return suggestion?.weight
+    case .weight:
+      return isBodyweight ? StudentStrings.localized(.bodyweightShort) : suggestion?.weight
     case .rpe: return suggestion?.effort
     case .reps, .rir: return nil
     }
   }
 
   var context: String {
-    StudentStrings.replacing(
-      isWarmup ? .warmupContext : .keypadContext,
-      values: [name, String(number), fieldTitle + (unit.map { " " + $0.lowercased() } ?? "")])
+    let title = isBodyweight ? inlineTitle : fieldTitle + (unit.map { " " + $0.lowercased() } ?? "")
+    return StudentStrings.replacing(
+      isWarmup ? .warmupContext : .keypadContext, values: [name, String(number), title])
   }
 
   static func cells(

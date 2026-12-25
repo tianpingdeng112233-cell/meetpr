@@ -136,19 +136,20 @@ private struct AllDayExerciseHeader: View {
     let progress = TrainingSetProgress(group.rows)
     // Athletes missed notes hidden inside a collapsed exercise.
     let foldedNote = expanded ? "" : note
+    let summary = AllDayExerciseSummary.build(
+      rows: group.rows, unit: unit, previousEffort: previousEffort)
     Button(action: onExpand) {
       AllDayExerciseLabel(
         name: hidesName ? "" : name, note: foldedNote, completed: group.node == .completed,
         expanded: expanded, current: group.node == .current, progress: progress,
-        summary: AllDayExerciseSummary.build(
-          rows: group.rows, unit: unit, previousEffort: previousEffort),
+        summary: summary,
         trailing: editable ? MeetPRSpacing.minimumHitTarget + MeetPRSpacing.space2 : 0
       )
       .frame(minHeight: 48)
       .contentShape(.rect)
     }
     .accessibilityLabel(name)
-    .accessibilityValue(spokenState(progress, note: foldedNote))
+    .accessibilityValue(spokenState(progress, note: foldedNote, summary: summary))
     .accessibilityIdentifier("allDay.expand.\(group.id)")
     .overlay(alignment: .topTrailing) {
       if editable {
@@ -177,9 +178,16 @@ private struct AllDayExerciseHeader: View {
     }
   }
 
-  private func spokenState(_ progress: TrainingSetProgress, note: String) -> String {
+  private func spokenState(
+    _ progress: TrainingSetProgress, note: String, summary: AllDayExerciseSummary
+  ) -> String {
     var parts = progress.total > 0 ? [progress.spoken] : []
     parts.append(StudentStrings.localized(expanded ? .allDayExpanded : .allDayCollapsed))
+    if !expanded, group.rows.contains(where: \.isBodyweightWorkSet) {
+      let short = StudentStrings.localized(.bodyweightShort)
+      let full = StudentStrings.localized(.loadTypeBodyweight)
+      parts += summary.segments.map { $0.load.replacing(short, with: full) }
+    }
     if !note.isEmpty { parts += [StudentStrings.localized(.exerciseCoach), note] }
     return StudentStrings.commaSeparated(parts)
   }
@@ -283,7 +291,7 @@ private struct AllDaySummaryValues: View {
                 : segment.repsChanged ? Color.MeetPR.goldText : Color.MeetPR.textPrimary
             )
             .accessibilityIdentifier("allDay.summary.reps.\(index)")
-          AllDaySummaryText(value: segment.load.replacing(" / ", with: "/"))
+          AllDaySummaryText(value: segment.displayLoad)
             .foregroundStyle(
               segment.weightChanged ? Color.MeetPR.goldText : Color.MeetPR.textPrimary
             )
