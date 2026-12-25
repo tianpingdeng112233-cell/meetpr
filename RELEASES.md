@@ -18,9 +18,39 @@
 
 ---
 
+## 1.0 (55) — 2026-12-25 — 已上传 TestFlight
+
+David 于 2026-12-25 归档并上传。发版 tag 为 `beta/1.0-55`（`390c9f44`），[tag CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/51785330639) 三项绿。归档实读 build 55。当天外测组 Ceshi 已显示 Testing（David 截图）。与安卓 CN31 同批。
+
+「以后补」的后端开关 `SILENT_COMPLETION_LEAVES_OPEN` 上传时仍关着，等两端包都发出后由 David 打开。节奏依赖的后端 097（迁移 0113）已于当天上国内生产。
+
+- 打包来源:`release/1.0` @ `390c9f44`
+
+### 本版包含
+
+- 修复训练页「加动作」被底部「完成今日训练」按钮盖住、滑不出来的问题（[#603](https://github.com/tianpingdeng112233-cell/meetpr/pull/603)，P1，来自 TestFlight 反馈）。[实装记录](docs/journal/2026-12-25-training-dock-inset-ios.md)
+- 自重动作两端写法统一（[#613](https://github.com/tianpingdeng112233-cell/meetpr/pull/613)，spec 137，P1）：每组写「自重」，旁边有「＋ kg」可填额外负重；不填直接打勾，收起后仍写「自重」，不再变成「—」；各组加得不同写「自重+5/10」。[实装记录](docs/journal/2026-12-25-137-ios.md)
+- 训练页休息圆环：删掉圆环旁的首次气泡；第一次弹出休息设置时，圆环保持亮着并提示「长按可再次打开」（[#611](https://github.com/tianpingdeng112233-cell/meetpr/pull/611)，P1，David 2026-12-25 选 B）。发布后补验：老学员覆盖升级后不重弹设置盘、休息时长不变；真机与 VoiceOver。[实装记录](docs/journal/2026-12-25-111-remove-hint-ios.md)
+- 训练页真机反馈修复（[#608](https://github.com/tianpingdeng112233-cell/meetpr/pull/608)，spec 134，P1）：一个动作逐组勾完约 0.6 秒后自动收起，展开下一个没练完的；点绿勾只展开或收起，不再出现「4/4 却没完成」。[实装记录](docs/journal/2026-12-25-134-ios-3.md)
+- 修复自己加的动作断网重开后消失、再加会盖掉原来那组（[#614](https://github.com/tianpingdeng112233-cell/meetpr/pull/614)，P1，防丢数据）。**待补验**：真机断网重开。[实装记录](docs/journal/2026-12-25-added-log-cache.md)
+- 训练途中的视频回看改成全屏（[#616](https://github.com/tianpingdeng112233-cell/meetpr/pull/616)，spec 136，P1）：状态、更换、删除、重试都在底栏；删除已送达的视频会同时从服务器删掉。**待补验**：真机；真账号删除后教练端看不到；VoiceOver。[实装记录](docs/journal/2026-12-25-136-ios.md)
+- 没做完的组可以以后补（[#607](https://github.com/tianpingdeng112233-cell/meetpr/pull/607)，spec 135，P1）：点「完成今日训练」多一个「以后补」，没打勾的组留空，周条显示还剩几组，以后随时点回那天补，日期记实际练的那天；勾选框改为「以后都默认全部完成」，升级后所有人先恢复为会问。**待补验**：真机；老学员从 54 覆盖升级后第一屏；飞行模式点「以后补」再联网；视频没传完时点「以后补」；VoiceOver。**两端包都发出后**请 David 在 SAE 打开 `SILENT_COMPLETION_LEAVES_OPEN`，打开前「没点完成就练下一节」仍会补满上一节。[实装记录](docs/journal/2026-12-25-135-ios.md)
+- 动作名下显示节奏（[#618](https://github.com/tianpingdeng112233-cell/meetpr/pull/618)，spec 138，P1）：教练在网页给节奏、离心、暂停动作填的节奏，学员在训练页动作名下看到灰色胶囊加一句话，如 `3-1-0` 控制下降3秒，底部暂停1秒，站起；历史页在教练备注前显示。旧 App 继续在教练备注第一行看到。**待补验**：真机覆盖升级、VoiceOver 实读。[实装记录](docs/journal/2026-12-25-138-ios.md)
+
+### 已知问题 / 局限
+
+- 真机未验:老版本覆盖升级后的训练页第一屏；断网重开后自己加的动作还在、补组失败后能重试；真账号删除已送达的视频后教练端是否也看不到；VoiceOver。
+- 同一学员两台设备同一天给同一动作各加一组，仍可能互相覆盖，要改后端才能修，暂不做。
+
+### 测试反馈
+
+（待补）
+
+---
+
 ## 1.0 (54) — 2026-12-24 — 已上传 TestFlight
 
-David 于 2026-12-24 归档并上传（苹果返回 Uploaded to Apple）。发版 tag 为 `beta/1.0-54`（`0628ae5e`），[tag CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/51651514878) 三项绿。归档实读 build 54，后端地址为国内正式环境。外测组 Ceshi 于当天填写测试说明，是否已过审待确认。
+David 于 2026-12-24 归档并上传（苹果返回 Uploaded to Apple）。发版 tag 为 `beta/1.0-54`（`0628ae5e`），[tag CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/51651514878) 三项绿。归档实读 build 54，后端地址为国内正式环境。外测组 Ceshi 于 2026-12-25 已显示 Testing（David 截图）。
 
 切包后用学员演示包从 53 覆盖升级到 54（iPhone 17 Pro、iPhone 17e）：不崩，完成记录与计划保留，53 上勾的一组仍在，进度显示 1/3，没有误弹「接收计划」。用的是演示数据，不是真账号。
 
