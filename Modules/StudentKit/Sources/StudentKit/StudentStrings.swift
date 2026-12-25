@@ -199,6 +199,7 @@ enum StudentStrings {
 
     static let restRingTimer = Key("student.restRingTimer")
     static let restRingSettings = Key("student.restRingSettings")
+    static let restRingHoldToReopen = Key("student.restRingHoldToReopen")
     static let restRingMain = Key("student.restRingMain")
     static let restRingAccessory = Key("student.restRingAccessory")
     static let restRingVibration = Key("student.restRingVibration")

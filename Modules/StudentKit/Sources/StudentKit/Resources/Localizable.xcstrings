@@ -35747,6 +35747,29 @@
         }
       }
     },
+    "student.restRingHoldToReopen": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按可再次打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按可再次打開"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold to reopen"
+          }
+        }
+      }
+    },
     "student.restRingMain": {
       "extractionState": "manual",
       "localizations": {

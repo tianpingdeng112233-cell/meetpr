@@ -15,6 +15,7 @@ struct RestRingFloatingButton: View {
   let done: Bool
   let headerBottom: CGFloat
   let dockTop: CGFloat?
+  @Binding var globalFrame: CGRect
   let onTap: () -> Void
   let onHold: () -> Void
   @AppStorage("meetpr.restRing.left") private var left = false
@@ -46,6 +47,11 @@ struct RestRingFloatingButton: View {
       .accessibilityValue(RestRingTime.text(remaining))
       .accessibilityAction(named: StudentStrings.localized(.restRingSettings), onHold)
       .accessibilityIdentifier("restRing.button")
+      .onGeometryChange(for: CGRect.self) {
+        $0.frame(in: .global)
+      } action: { frame in
+        globalFrame = frame
+      }
       .position(x: centerX + translation.width, y: centerY + translation.height)
       .highPriorityGesture(
         DragGesture(minimumDistance: 0)

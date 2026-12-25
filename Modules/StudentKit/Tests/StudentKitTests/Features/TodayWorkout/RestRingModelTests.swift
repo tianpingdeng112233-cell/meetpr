@@ -1,7 +1,82 @@
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import StudentKit
+
+@Test(arguments: [
+  ("zh-Hans", "长按可再次打开"), ("zh-Hant", "長按可再次打開"), ("en", "Hold to reopen"),
+])
+func restRingHoldCueCopy(language: String, expected: String) {
+  let locale = Locale(identifier: language)
+  #expect(StudentStrings.localizedInLanguage(.restRingHoldToReopen, locale: locale) == expected)
+}
+
+@Test func restRingCueUsesGlobalFramesAndKeepsTheDiskCenteredWhenClear() throws {
+  let screen = CGRect(x: 8, y: 24, width: 393, height: 852)
+  let cue = try #require(
+    RestRingFirstCue(
+      presentation: .firstSettings, screen: screen,
+      safeArea: EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0), diameter: 340,
+      ring: CGRect(x: 309, y: 642, width: 76, height: 76),
+      labelSize: CGSize(width: 105, height: 18)))
+  #expect(cue.ring == CGRect(x: 301, y: 618, width: 76, height: 76))
+  #expect(cue.label == CGRect(x: 176, y: 647, width: 105, height: 18))
+  #expect(cue.offset == 0)
+}
+
+@Test(arguments: [CGSize(width: 375, height: 667), CGSize(width: 360, height: 640)])
+func restRingCueMakesRoomOnShortScreens(size: CGSize) throws {
+  let ring = CGRect(x: size.width - 92, y: size.height - 234, width: 76, height: 76)
+  let cue = try #require(
+    RestRingFirstCue(
+      presentation: .firstSettings, screen: CGRect(origin: .zero, size: size),
+      safeArea: EdgeInsets(top: 24, leading: 0, bottom: 24, trailing: 0), diameter: 340,
+      ring: ring, labelSize: CGSize(width: 112, height: 19)))
+  #expect(cue.offset < 0)
+  let centerY = size.height / 2 + cue.offset
+  #expect(centerY - 170 >= 24)
+  #expect(hypot(ring.minX - size.width / 2, ring.minY - centerY) >= 182)
+  #expect(centerY + 170 <= cue.label.minY)
+  // A bounding-box collision would push the disk farther than necessary.
+  #expect(centerY + 170 > ring.minY)
+}
+
+@Test func restRingCueFollowsALeftHandRingAboveTheDisk() throws {
+  let ring = CGRect(x: 16, y: 130, width: 76, height: 76)
+  let cue = try #require(
+    RestRingFirstCue(
+      presentation: .firstSettings, screen: CGRect(x: 0, y: 0, width: 375, height: 667),
+      safeArea: EdgeInsets(), diameter: 340, ring: ring,
+      labelSize: CGSize(width: 118, height: 20)))
+  #expect(cue.label == CGRect(x: 112, y: 158, width: 118, height: 20))
+  #expect(cue.offset > 0)
+  #expect(333.5 + cue.offset - 170 >= cue.label.maxY)
+}
+
+@Test func restRingCueHidesWhenNeitherSideFitsInsideTheSafeArea() {
+  let offset = RestRingFirstCue.diskOffset(
+    screen: CGSize(width: 375, height: 667),
+    safeArea: EdgeInsets(top: 20, leading: 0, bottom: 0, trailing: 0), diameter: 340,
+    ring: CGRect(x: 16, y: 295, width: 76, height: 76),
+    label: CGRect(x: 112, y: 324, width: 105, height: 19))
+  #expect(offset == nil)
+}
+
+@Test func restRingCueAvoidsTheMeasuredLabelEvenWhenTheRingIsClear() throws {
+  func cue(width: CGFloat, top: CGFloat = 0) -> RestRingFirstCue? {
+    RestRingFirstCue(
+      presentation: .firstSettings, screen: CGRect(x: 0, y: 0, width: 600, height: 800),
+      safeArea: EdgeInsets(top: top, leading: 0, bottom: 0, trailing: 0), diameter: 340,
+      ring: CGRect(x: 508, y: 502, width: 76, height: 76),
+      labelSize: CGSize(width: width, height: 18))
+  }
+  #expect(cue(width: 50)?.offset == 0)
+  let wide = try #require(cue(width: 105))
+  #expect(wide.offset < 0)
+  #expect(hypot(wide.label.minX - 300, wide.label.minY - (400 + wide.offset)) >= 170)
+  #expect(cue(width: 105, top: 220) == nil)
+}
 
 @Test func restRingDurationUsesCoachThenExerciseCategory() {
   #expect(
