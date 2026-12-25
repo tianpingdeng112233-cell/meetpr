@@ -76,15 +76,12 @@ import ViewInspector
 }
 
 @MainActor
-@Test func bodyweightRowHandlesReadOnlyExtrasAndPounds() throws {
+@Test func bodyweightRowHandlesReadOnlyAndPounds() throws {
   var draft = AllDaySummaryTests.rows(AllDaySummaryTests.sets(1, load: .bodyweight))[0]
   draft.actualWeight = 0
   let readOnly = AllDaySetRow(draft: draft, viewModel: nil, editable: false, onVideo: {})
   _ = try readOnly.inspect().find(text: studentCopy("自重", traditional: "自重", english: "BW"))
   #expect((try? readOnly.inspect().find(text: "＋ kg")) == nil)
-  draft.isExtra = true
-  let extra = AllDaySetRow(draft: draft, viewModel: nil, editable: true, onVideo: {})
-  _ = try extra.inspect().find(text: "＋ kg")
   draft.actualWeight = 10
   let pounds = try AllDayWeightValue(draft: draft, unit: .lb).inspect()
   _ = try pounds.find(text: "+22")
@@ -137,4 +134,66 @@ import ViewInspector
     _ = try row.inspect().find(text: expected)
     _ = try AllDayWeightValue(draft: draft, unit: .lb).inspect().find(text: "＋ lb")
   }
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func bodyweightExtraFollowsOnlyTheLastPlannedWorkSet(lastIsBodyweight: Bool) throws {
+  let sets = (0...1).map { index in
+    PrescribedSet(
+      id: UUID(), setIndex: index,
+      loadMode: (index == 1) == lastIsBodyweight ? .bodyweight : .freeWeight, reps: 10)
+  }
+  let exercise = Exercise(
+    id: UUID(), name: "Row", exerciseType: .accessory, isCompetitionLift: false,
+    muscleGroups: [], equipment: [], createdAt: .distantPast)
+  let slot = StudentPlanExercise(
+    id: UUID(), exercise: exercise, sequenceIndex: 0, prescribedSets: sets)
+  var rows = sets.map { TodayWorkoutViewModel.makeDraft(exercise: slot, set: $0, existingLogs: []) }
+  let extra = try #require(StudentAddedRows.extra(exercise: slot, drafts: rows))
+  rows.append(extra)
+  let second = try #require(StudentAddedRows.extra(exercise: slot, drafts: rows))
+  var warmup = extra
+  warmup.isWarmup = true
+  rows.append(warmup)
+  let title =
+    lastIsBodyweight
+    ? StudentStrings.replacing(.loadTypeExtraWeight, values: ["lb"])
+    : StudentStrings.localized(.keypadWeight) + " lb"
+  let cell = WorkoutKeypadCell.allDayCells(draft: second, unit: .lb, rows: rows)[0]
+  #expect(cell.inlineTitle == title)
+  let ordinary = StudentStrings.localized(.keypadWeight) + " kg"
+  #expect(WorkoutKeypadCell.allDayCells(draft: warmup, rows: rows)[0].inlineTitle == ordinary)
+  var student = extra
+  student.studentAddedDayID = UUID()
+  #expect(WorkoutKeypadCell.allDayCells(draft: student, rows: rows)[0].inlineTitle == ordinary)
+  let summary = AllDayExerciseSummary.build(rows: rows, locale: Locale(identifier: "en"))
+  let expected = lastIsBodyweight ? "Self-selected / BW×2" : "BW / Self-selected / —"
+  #expect(summary.segments.map(\.load) == [expected])
+}
+
+@MainActor
+@Test func bodyweightExtraKeepsOneLoadWhenRepsChange() throws {
+  let sets = AllDaySummaryTests.sets(2, reps: 10, weight: 55, load: .bodyweight)
+  let exercise = Exercise(
+    id: UUID(), name: "Row", exerciseType: .accessory, isCompetitionLift: false,
+    muscleGroups: [], equipment: [], createdAt: .distantPast)
+  let slot = StudentPlanExercise(
+    id: UUID(), exercise: exercise, sequenceIndex: 0, prescribedSets: sets)
+  var rows = sets.map { TodayWorkoutViewModel.makeDraft(exercise: slot, set: $0, existingLogs: []) }
+  var extra = try #require(
+    StudentAddedRows.extra(exercise: slot, drafts: rows, copyLastVisible: true))
+  #expect(extra.actualWeight == 55)
+  extra.actualReps = 8
+  rows.append(extra)
+  let summary = AllDayExerciseSummary.build(rows: rows, locale: Locale(identifier: "zh-Hans"))
+  #expect(summary.segments.map(\.reps) == ["2×10", "1×8"])
+  #expect(summary.segments.map(\.load).filter { !$0.isEmpty } == ["自重+55"])
+  rows[0].completed = true
+  rows[0].actualWeight = 5
+  rows[1].completed = true
+  rows[1].actualWeight = 10
+  rows[2].actualWeight = nil
+  let varied = AllDayExerciseSummary.build(rows: rows, locale: Locale(identifier: "en"))
+  #expect(varied.segments.map(\.load).filter { !$0.isEmpty } == ["BW+5/10/0"])
 }

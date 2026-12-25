@@ -55,7 +55,8 @@ struct AllDayExerciseBlock: View {
         VStack(spacing: 0) {
           ForEach(group.rows) { draft in
             AllDaySetRow(
-              draft: draft, viewModel: viewModel, editable: editable, onVideo: { onVideo(draft) })
+              draft: draft, viewModel: viewModel, editable: editable, onVideo: { onVideo(draft) },
+              exerciseRows: group.rows)
             if draft.prescribed.topSetDropKg != nil, let cue = draft.prescribed.visibleCoachNote {
               Text(cue)
                 .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
@@ -186,7 +187,9 @@ private struct AllDayExerciseHeader: View {
     if !expanded, group.rows.contains(where: \.isBodyweightWorkSet) {
       let short = StudentStrings.localized(.bodyweightShort)
       let full = StudentStrings.localized(.loadTypeBodyweight)
-      parts += summary.segments.map { $0.load.replacing(short, with: full) }
+      parts += summary.segments.compactMap {
+        $0.load.isEmpty ? nil : $0.load.replacing(short, with: full)
+      }
     }
     if !note.isEmpty { parts += [StudentStrings.localized(.exerciseCoach), note] }
     return StudentStrings.commaSeparated(parts)

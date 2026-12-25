@@ -5,10 +5,10 @@ import Foundation
 extension WorkoutKeypadCell {
   static func allDayCells(
     draft: TodayWorkoutSetRowDraft, unit: UnitPreference = .kg,
-    effortOverride: MeetPRNumberPad.Field? = nil
+    effortOverride: MeetPRNumberPad.Field? = nil, rows: [TodayWorkoutSetRowDraft] = []
   ) -> [Self] {
     let effort = effortOverride ?? (draft.allDayEffortMode() == .rir ? .rir : .rpe)
-    let bodyweight = draft.isBodyweightWorkSet
+    let bodyweight = draft.displaysBodyweight(in: rows)
     let weight = bodyweight && draft.actualWeight == 0 ? nil : draft.actualWeight
     return [
       Self(
@@ -49,7 +49,8 @@ extension WorkoutKeypadSession {
     }
     let cells = WorkoutKeypadCell.allDayCells(
       draft: draft, unit: unit,
-      effortOverride: field == .rir || field == .rpe ? field : previousEffort
+      effortOverride: field == .rir || field == .rpe ? field : previousEffort,
+      rows: viewModel.currentDrafts ?? []
     ).map { original in
       var cell = original
       cell.number = viewModel.allDayDisplayNumber(for: draft)

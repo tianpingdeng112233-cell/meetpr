@@ -39,9 +39,11 @@ struct AllDayWeightValue: View {
   let unit: UnitPreference
 
   var editable = true
+  var exerciseRows: [TodayWorkoutSetRowDraft] = []
+  var showsBodyweight: Bool { draft.displaysBodyweight(in: exerciseRows) }
 
   var body: some View {
-    if draft.isBodyweightWorkSet {
+    if showsBodyweight {
       HStack(spacing: MeetPRSpacing.space2) {
         Text(StudentStrings.localized(.bodyweightShort))
         if let added = draft.actualWeight, added != 0 {

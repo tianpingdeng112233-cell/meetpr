@@ -1,6 +1,7 @@
 import CoreModels
 import Foundation
 import Testing
+import ViewInspector
 
 @testable import StudentKit
 
@@ -140,19 +141,19 @@ private struct LoadTypeFixture {
   let dayID: UUID
 
   @MainActor
-  func reloadAfterSaving(weight: Decimal?) async throws -> TodayWorkoutSetRowDraft {
+  func reloadAfterSaving(weight: Decimal?, index: Int = 0) async throws -> TodayWorkoutSetRowDraft {
     let student = StudentDemoSeed.studentID
     for _ in 0..<100 {
       let saved = try await logs.fetchLogsForExercise(
         studentID: student, planExerciseID: exerciseID)
-      if let first = saved.first, first.weightKg == weight { break }
+      if saved.contains(where: { $0.setIndex == index && $0.weightKg == weight }) { break }
       try await Task.sleep(for: .milliseconds(5))
     }
     let saved = try await logs.fetchLogsForExercise(studentID: student, planExerciseID: exerciseID)
-    let log = try #require(saved.first)
+    let log = try #require(saved.first { $0.setIndex == index })
     #expect(log.weightKg == weight)
     await model.load(dayID: dayID, studentID: student)
-    return try #require(model.currentDrafts?.first)
+    return try #require(model.currentDrafts?.first { $0.prescribed.setIndex == index })
   }
 }
 
@@ -289,4 +290,62 @@ func bodyweightKeypadClearsSavedLoad(advance: Bool) async throws {
   let rows = try #require(fixture.model.currentDrafts)
   let summary = AllDayExerciseSummary.build(rows: rows, locale: studentTestLocale)
   #expect(summary.segments.map(\.load) == [studentCopy("自重", traditional: "自重", english: "BW")])
+}
+
+@MainActor
+@Test func bodyweightExtraUsesLastWorkSetOnAddAndReload() async throws {
+  let sets = AllDaySummaryTests.sets(2, reps: 10, intensity: .rir(2), load: .bodyweight)
+  let fixture = await loadTypeFixture(mode: .bodyweight, sets: sets)
+  let model = fixture.model
+  model.addExtraSet(exerciseID: fixture.exerciseID, copyLastVisible: true)
+  let extra = try #require(model.currentDrafts?.last)
+  try checkEmptyBodyweightExtra(extra, model: model)
+  for (index, weight) in [5, 10, 55].enumerated() {
+    model.updateWeight(rowIndex: index, weight: Decimal(weight))
+    try #require(await model.saveAllDayRow(rowIndex: index))
+  }
+  let loaded = try await fixture.reloadAfterSaving(weight: 55, index: 2)
+  var changed = loaded
+  changed.actualWeight = 60
+  let edited = AllDaySetRow(draft: changed, viewModel: model, editable: true, onVideo: {})
+  _ = try edited.inspect().find(text: "+60")
+  #expect(try edited.inspect().findAll(AllDayOriginalValue.self).isEmpty)
+  let rows = try #require(model.allDaySheet.first?.rows)
+  let summary = AllDayExerciseSummary.build(rows: rows, locale: Locale(identifier: "zh-Hans"))
+  #expect(summary.segments.map(\.load) == ["自重+5/10/55"])
+  #expect(summary.segments.first?.weightChanged == false)
+  let pad = WorkoutKeypadSession()
+  pad.openAllDay(draft: loaded, viewModel: model, field: .weight)
+  #expect(pad.previewText == "55")
+  #expect(
+    pad.current?.inlineTitle == StudentStrings.replacing(.loadTypeExtraWeight, values: ["kg"]))
+  pad.update("")
+  pad.commit("")
+  let cleared = try await fixture.reloadAfterSaving(weight: nil, index: 2)
+  try checkEmptyBodyweightExtra(cleared, model: model)
+  let after = try #require(model.allDaySheet.first?.rows)
+  let empty = AllDayExerciseSummary.build(rows: after, locale: Locale(identifier: "zh-Hans"))
+  #expect(empty.segments.map(\.load) == ["自重+5/10/0"])
+}
+
+@MainActor
+private func checkEmptyBodyweightExtra(
+  _ draft: TodayWorkoutSetRowDraft, model: TodayWorkoutViewModel
+) throws {
+  try #require(draft.isExtra)
+  #expect(draft.prescribed.loadMode == nil && draft.prescribed.intensity == nil)
+  let row = AllDaySetRow(draft: draft, viewModel: model, editable: true, onVideo: {})
+  let labels = try row.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
+  #expect(labels.contains("＋ kg"))
+  #expect(labels.contains(StudentStrings.localized(.bodyweightShort)))
+  #expect(!labels.contains("RIR 2"))
+  let pad = WorkoutKeypadSession()
+  pad.openAllDay(draft: draft, viewModel: model, field: .weight)
+  let cell = try #require(pad.current)
+  let title = StudentStrings.replacing(.loadTypeExtraWeight, values: ["kg"])
+  #expect(cell.context.hasSuffix(title))
+  let editor = AllDayInlineEditor(draft: draft, viewModel: model, keypad: pad, suggestion: nil)
+  _ = try editor.inspect().find(text: title)
+  _ = try editor.inspect().find(text: StudentStrings.localized(.bodyweightShort))
+  #expect(cell.placeholder(nil, value: cell.value) == StudentStrings.localized(.bodyweightShort))
 }

@@ -15,7 +15,7 @@ struct AllDayInlineEditor: View {
         ? .rir : .rpe)
     let cells: [WorkoutKeypadCell] = WorkoutKeypadCell.allDayCells(
       draft: draft, unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
-      effortOverride: effort)
+      effortOverride: effort, rows: viewModel?.currentDrafts ?? [])
     let layout =
       suggestion == nil
       ? AnyLayout(HStackLayout(spacing: MeetPRSpacing.space2))

@@ -4,7 +4,7 @@ import Foundation
 
 extension TodayWorkoutViewModel {
   func allowsEmptyAllDayWeight(for draft: SetRowDraft) -> Bool {
-    draft.isBodyweightWorkSet || allDayWeightRange(for: draft) != nil
+    draft.displaysBodyweight(in: currentDrafts ?? []) || allDayWeightRange(for: draft) != nil
   }
 
   /// Direct edits and fill actions enter the same durable save path.
