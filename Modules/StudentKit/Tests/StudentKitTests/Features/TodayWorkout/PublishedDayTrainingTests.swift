@@ -8,6 +8,113 @@ import ViewInspector
 
 @MainActor
 @Suite struct PublishedDayTrainingTests {
+  @Test(arguments: [false, true])
+  func finishLaterConfirmedResultsReplaceStaleRowsOnTheVisibleDay(external: Bool) async throws {
+    let student = StudentDemoSeed.studentID
+    let demo = FinishLaterDemo.silent.plan(from: StudentDemoSeed.makePlanView())
+    let prior = demo.days[1]
+    let silent = prior.replacingCompletion(completedAt: prior.date, source: "silent")
+    let store = TestStudentPlanStore(seed: [student: demo])
+    let logs = SettledDayLogs()
+    let plans = InMemoryStudentPlanRepository(store: store)
+    let model = TodayWorkoutViewModel(plans: plans, logs: logs)
+    await model.load(dayID: prior.id, studentID: student)
+    let server = StudentPlanView(
+      cycleID: demo.cycleID, weekIndex: 4, startDate: demo.startDate,
+      days: demo.days.map { $0.id == prior.id ? silent : $0 })
+    await store.savePublishedProjection(server, forStudent: student)
+    logs.authoritative = false
+    if external { model.applyPlanProjection(server) }
+    await model.refreshCurrentPlan(dayID: prior.id, studentID: student)
+    #expect(model.openSetCount(for: silent) == 0)
+    let row = try #require(model.currentDrafts?.first)
+    let writable = model.canWriteRow(row)
+    #expect(!writable)
+    _ = try await logs.recordSet(
+      TodayWorkoutViewModel.makeLog(
+        from: row, studentID: student, completed: true, failed: false, loggedAt: prior.date))
+    logs.authoritative = true
+    await model.refreshCurrentPlan(dayID: prior.id, studentID: student)
+    #expect(model.currentDrafts?.first?.completed == true)
+    #expect(model.openSetCount(for: silent) == 13)
+    #expect(!model.canWriteRow(row))
+  }
+
+  @Test(arguments: [false, true])
+  func finishLaterRequiresThisPlansResultsAfterRefreshOrHandoff(handoff: Bool) async throws {
+    let student = StudentDemoSeed.studentID
+    let fixture = HandoffWorkoutFixture()
+    var demo = FinishLaterDemo.silent.plan(from: fixture.current)
+    demo.handoff = fixture.current.handoff
+    let prior = demo.days[1]
+    let silent = prior.replacingCompletion(completedAt: prior.date, source: "silent")
+    let repository = HandoffWorkoutRepository(current: demo, upcoming: fixture.upcoming)
+    let logs = SettledDayLogs()
+    let model = TodayWorkoutViewModel(plans: repository, logs: logs)
+    await model.load(dayID: demo.days[2].id, studentID: student)
+    await repository.publishSilentDay(silent)
+    logs.authoritative = false
+    if handoff {
+      #expect(await model.commitSet(rowIndex: 0))
+      await model.browseAdjacentPlan(forward: true)
+      #expect(model.displayedPlan?.cycleID == fixture.upcoming.cycleID)
+      await model.returnToCurrentPlan()
+    } else {
+      await model.refreshCurrentPlan(dayID: demo.days[2].id, studentID: student)
+    }
+    #expect(model.displayedPlan?.cycleID == demo.cycleID)
+    #expect(model.planDays[1].completionSource == "silent")
+    #expect(model.openSetCount(for: silent) == 0)
+    let row = try #require(TodayWorkoutViewModel.makeDrafts(for: prior, existingLogs: []).first)
+    let writable = model.canWrite(silent, row: row)
+    #expect(!writable)
+    logs.authoritative = true
+    await model.load(dayID: prior.id, studentID: student)
+    #expect(model.openSetCount(for: silent) == 14)
+    #expect(model.canWriteRow(row))
+  }
+
+  @Test(arguments: [false, true])
+  func finishLaterWaitsForConfirmedSilentResults(filled: Bool) async throws {
+    let student = StudentDemoSeed.studentID
+    let demo = FinishLaterDemo.silent.plan(from: StudentDemoSeed.makePlanView())
+    let prior = demo.days[1]
+    let silent = prior.replacingCompletion(completedAt: prior.date, source: "silent")
+    let store = TestStudentPlanStore(seed: [student: demo])
+    let logs = SettledDayLogs()
+    for log in FinishLaterDemo.silent.logs(in: demo, studentID: student) {
+      _ = try await logs.recordSet(log)
+    }
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: store), logs: logs)
+    await model.load(dayID: demo.days[2].id, studentID: student)
+    let server = StudentPlanView(
+      cycleID: demo.cycleID, weekIndex: 4, startDate: demo.startDate,
+      days: demo.days.map { $0.id == prior.id ? silent : $0 })
+    await store.savePublishedProjection(server, forStudent: student)
+    logs.authoritative = false
+    #expect(await model.commitSet(rowIndex: 0))
+    #expect(model.planDays[1].completionSource == "silent")
+    #expect(model.openSetCount(for: silent) == 0)
+    await model.load(dayID: prior.id, studentID: student)
+    #expect(model.openSetCount(for: silent) == 0)
+    #expect(model.currentDay?.id == demo.days[2].id)
+    let rows = TodayWorkoutViewModel.makeDrafts(for: prior, existingLogs: [])
+    #expect(!model.canWrite(silent, row: rows[7]))
+    if filled {
+      for row in rows.dropFirst(7) {
+        _ = try await logs.recordSet(
+          TodayWorkoutViewModel.makeLog(
+            from: row, studentID: student, completed: true, failed: false, loggedAt: prior.date))
+      }
+    }
+    logs.authoritative = true
+    await model.load(dayID: prior.id, studentID: student)
+    #expect(model.currentDay?.id == prior.id)
+    #expect(model.openSetCount(for: silent) == (filled ? 0 : 7))
+    #expect(model.canWriteRow(rows[7]) == !filled)
+  }
+
   @Test func reopeningAlwaysSelectsCursorDespiteRecentWorkInAnotherWeek() async throws {
     let plan = StudentAddedTestPlan.unsettledDemo()
     let student = StudentDemoSeed.studentID
@@ -124,4 +231,38 @@ import ViewInspector
     }
   }
 
+}
+
+extension HandoffWorkoutRepository {
+  fileprivate func publishSilentDay(_ silent: StudentPlanDay) {
+    current = StudentPlanView(
+      cycleID: current.cycleID, handoff: current.handoff, weekIndex: current.weekIndex,
+      startDate: current.startDate, days: current.days.map { $0.id == silent.id ? silent : $0 })
+  }
+}
+
+@MainActor private final class SettledDayLogs: StudentAddedLogRepository {
+  var authoritative = true
+  private let base = InMemoryStudentTrainingLogRepository()
+
+  func fetchAllLogs(studentID: UUID, in range: ClosedRange<Date>) async throws -> StudentWorkoutLogs
+  {
+    let logs = try await base.fetchLogs(studentID: studentID, in: range)
+    return StudentWorkoutLogs(planned: logs, added: [], isAuthoritative: authoritative)
+  }
+  func fetchLogs(studentID: UUID, in range: ClosedRange<Date>) async throws -> [StudentSetLog] {
+    try await base.fetchLogs(studentID: studentID, in: range)
+  }
+  func fetchLogsForExercise(studentID: UUID, planExerciseID: UUID) async throws -> [StudentSetLog] {
+    try await base.fetchLogsForExercise(studentID: studentID, planExerciseID: planExerciseID)
+  }
+  func recordSet(_ log: StudentSetLog) async throws -> StudentSetLog {
+    try await base.recordSet(log)
+  }
+  func recordAddedSet(_ log: StudentAddedSetLog) async throws -> StudentAddedSetLog {
+    try await base.recordAddedSet(log)
+  }
+  func deleteAddedSet(id: UUID, studentID: UUID, videoID: UUID?) async throws {
+    try await base.deleteAddedSet(id: id, studentID: studentID, videoID: videoID)
+  }
 }

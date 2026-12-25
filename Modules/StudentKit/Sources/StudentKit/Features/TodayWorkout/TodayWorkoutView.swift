@@ -446,7 +446,7 @@ public struct TodayWorkoutView: View {
               content: dockContent,
               progress: presentation.setProgress,
               finishing: filling && presentation.setProgress.remaining == 0,
-              showOpenSets: presentation.day.completionSource != "backfill",
+              showOpenSets: viewModel.openSetCount(for: presentation.day) > 0,
               isPast: !isEditable,
               onComplete: completeTraining,
               onUndoCompletion: {
@@ -1431,6 +1431,13 @@ public struct TodayWorkoutView: View {
     for dayID: UUID?,
     preloadedPlan: StudentPlanView? = nil
   ) async {
+    defer {
+      if let dayID, selectedDayID == dayID, currentDay?.id != dayID,
+        viewModel.unconfirmedSettledDays.contains(dayID)
+      {
+        selectedDayID = currentDay?.id
+      }
+    }
     if viewModel.isPreviewingPlan || viewModel.browsingPastPlan {
       await viewModel.loadBrowsingDay(dayID)
       return

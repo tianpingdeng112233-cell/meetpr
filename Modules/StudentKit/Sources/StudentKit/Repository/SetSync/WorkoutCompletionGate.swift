@@ -107,22 +107,26 @@ import RepositoryContracts
     finishLater: Bool = false
   ) throws {
     guard active else { throw CancellationError() }
-    if let previous = intents.first(where: { $0.dayID == dayID }) {
-      guard previous.actualCompletionDate == actualCompletionDate,
-        previous.preparingSets == true || (previous.finishLater == true) == finishLater
-      else {
+    if let index = intents.firstIndex(where: { $0.dayID == dayID }) {
+      let previous = intents[index]
+      guard previous.actualCompletionDate == actualCompletionDate else {
         throw PlanDayCompletionError.unavailable
       }
-      if previous.preparingSets == true,
-        let index = intents.firstIndex(where: { $0.dayID == dayID })
-      {
-        var next = intents
-        next[index].preparingSets = false
-        next[index].fill = fill
-        next[index].finishLater = finishLater
-        try save(next)
-        intents = next
+      // A nil fill on an automatic completion is distinct from an explicit
+      // "mark all done", even when that choice has no overrides.
+      let changedChoice =
+        (previous.finishLater == true) != finishLater
+        || (previous.fill == nil && fill != nil)
+      guard previous.preparingSets == true || changedChoice else { return }
+      guard previous.completedAt == nil, !inFlight.contains(dayID) else {
+        throw PlanDayCompletionError.unavailable
       }
+      var next = intents
+      next[index].preparingSets = false
+      next[index].fill = fill
+      next[index].finishLater = finishLater
+      try save(next)
+      intents = next
       return
     }
     let next =

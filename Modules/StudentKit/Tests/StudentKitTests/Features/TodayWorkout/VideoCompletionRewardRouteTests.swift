@@ -120,6 +120,45 @@ import ViewInspector
 }
 
 extension VideoCompletionRewardRouteTests {
+  @Test func finishLaterSwitchWhileCheckingVideosStillMarksTheOriginalDay() async throws {
+    let student = UUID()
+    let plan = StudentAddedTestPlan.unsettledDemo()
+    let day = plan.days[0]
+    let next = plan.days[1]
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let logs = InMemoryStudentTrainingLogRepository()
+    let queue = try SetSyncQueue(studentID: student, storage: MemorySetSyncStorage()) {
+      .planned(try await logs.recordSet($0.plannedLog))
+    }
+    let repository = DeferredVideoCheck()
+    let manager = VideoUploadManager(
+      service: MockVideoUploadService(), exporter: MockVideoExporter(), repository: repository,
+      filesDirectory: URL.temporaryDirectory.appending(path: UUID().uuidString))
+    queue.videoCompletion = VideoCompletionCoordinator(queue: queue, plans: plans, videos: manager)
+    defer { queue.videoCompletion?.stop() }
+    let model = TodayWorkoutViewModel(plans: plans, logs: logs, setSyncQueue: queue)
+    await model.load(dayID: day.id, studentID: student)
+    #expect(await model.commitSet(rowIndex: 0))
+    await queue.drain()
+    let setID = try #require(model.currentDrafts?.first?.loggedSetID)
+    let remaining = TrainingSetProgress(model.currentDrafts ?? []).remaining
+    await model.requestFinish()
+    let completion = Task { await model.confirmFinish(skipReminder: false, later: true) }
+    try await waitUntilOnMain { await repository.waiting }
+    await model.load(dayID: next.id, studentID: student)
+    await repository.resume(
+      VideoAttachment(
+        id: UUID(), setLogID: setID, studentID: student, status: .pending,
+        contentType: "video/mp4", durationSeconds: 1, sizeBytes: 1,
+        recordedAt: .now, trainingDate: day.scheduledDate))
+    await completion.value
+    let original = try #require(model.displayedPlan?.days.first { $0.id == day.id })
+    #expect(original.completionSource == "manual")
+    #expect(model.openSetCount(for: original) == remaining)
+    #expect(model.currentDay?.id == next.id)
+    #expect(model.completionPhase == nil)
+  }
+
   @Test func delayedVideoCheckDoesNotSwapTheNewDayBackForItsReward() async throws {
     let student = UUID()
     let plan = StudentAddedTestPlan.unsettledDemo()

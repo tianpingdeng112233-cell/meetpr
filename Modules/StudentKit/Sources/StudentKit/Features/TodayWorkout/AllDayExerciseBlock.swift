@@ -16,18 +16,14 @@ struct AllDayExerciseBlock: View {
   let onRemove: () -> Void
   @Environment(WorkoutKeypadSession.self) private var keypad: WorkoutKeypadSession?
 
-  private var hasOpenSets: Bool {
-    guard let viewModel, let day = viewModel.currentDay else { return false }
-    return viewModel.openSetCount(for: day) > 0
-  }
-
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
       AllDayExerciseHeader(
         group: group, note: note, expanded: expanded, hidesName: hidesName,
         unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
         previousEffort: group.rows.first.flatMap { viewModel?.previousAllDayEffort(for: $0) },
-        editable: editable || hasOpenSets,
+        showsCheck: editable || viewModel?.showsCatchUpCheck(for: group) == true,
+        canUndoAdded: editable && group.rows.first?.isStudentAdded == true,
         writing: viewModel?.allDayWriting == true,
         onExpand: onExpand,
         onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } }
@@ -147,7 +143,8 @@ private struct AllDayExerciseHeader: View {
   let hidesName: Bool
   let unit: UnitPreference
   let previousEffort: ActualEffortMode?
-  let editable: Bool
+  let showsCheck: Bool
+  let canUndoAdded: Bool
   let writing: Bool
   let onExpand: () -> Void
   let onComplete: () -> Void
@@ -163,7 +160,7 @@ private struct AllDayExerciseHeader: View {
         name: hidesName ? "" : name, note: foldedNote, completed: group.node == .completed,
         expanded: expanded, current: group.node == .current, progress: progress,
         summary: summary,
-        trailing: editable ? MeetPRSpacing.minimumHitTarget + MeetPRSpacing.space2 : 0
+        trailing: showsCheck ? MeetPRSpacing.minimumHitTarget + MeetPRSpacing.space2 : 0
       )
       .frame(minHeight: 48)
       .contentShape(.rect)
@@ -172,7 +169,7 @@ private struct AllDayExerciseHeader: View {
     .accessibilityValue(spokenState(progress, note: foldedNote, summary: summary))
     .accessibilityIdentifier("allDay.expand.\(group.id)")
     .overlay(alignment: .topTrailing) {
-      if editable {
+      if showsCheck {
         Button(action: onComplete) {
           Circle()
             .fill(group.node == .completed ? Color.MeetPR.success : Color.MeetPR.bgBase)
@@ -197,7 +194,7 @@ private struct AllDayExerciseHeader: View {
 
   private var checkLabel: String {
     guard group.node == .completed else { return StudentStrings.localized(.allDayFinishExercise) }
-    if group.rows.first?.isStudentAdded == true {
+    if canUndoAdded {
       return StudentStrings.localized(.allDayUndoExercise)
     }
     return StudentStrings.localized(expanded ? .allDayCollapseExercise : .allDayExpandExercise)

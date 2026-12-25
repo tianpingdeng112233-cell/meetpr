@@ -4,6 +4,40 @@ import Testing
 
 @testable import StudentKit
 
+@Test(arguments: [false, true])
+@MainActor func finishLaterTodayRedatesYesterdayInputOnlyWhenGivenAResult(queued: Bool)
+  async throws
+{
+  let student = StudentDemoSeed.studentID
+  let now = try Date("2026-12-25T04:00:00Z", strategy: .iso8601)
+  let day = StudentAddedTestPlan.unsettledDemo().days[0]
+  let plan = StudentPlanView(cycleID: UUID(), weekIndex: 1, startDate: now, days: [day])
+  let plans = InMemoryStudentPlanRepository(
+    store: TestStudentPlanStore(seed: [student: plan]), now: { now })
+  let rows = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
+  let logs = InMemoryStudentTrainingLogRepository(
+    seed: rows.prefix(2).enumerated().map { index, row in
+      TodayWorkoutViewModel.makeLog(
+        from: row, studentID: student, completed: index == 0, failed: false,
+        loggedAt: now.addingTimeInterval(-1), loggedDate: "2026-12-24")
+    })
+  let queue = try SetSyncQueue(studentID: student, storage: MemorySetSyncStorage()) {
+    .planned(try await logs.recordSet($0.plannedLog))
+  }
+  let model = TodayWorkoutViewModel(
+    plans: plans, logs: logs, setSyncQueue: queued ? queue : nil,
+    calendar: PlanCalendarDayIdentity.utcCalendar, now: { now })
+  await model.load(dayID: day.id, studentID: student)
+  await model.requestFinish()
+  await model.confirmFinish(skipReminder: false, later: true)
+  #expect(model.currentDay?.completedAt == now)
+  #expect(model.currentDrafts?[1].loggedDate == "2026-12-24")
+  #expect(await model.commitSet(rowIndex: 1, failed: queued))
+  #expect(model.currentDrafts?[0].loggedDate == "2026-12-24")
+  #expect(model.currentDrafts?[1].loggedDate == "2026-12-25")
+  if queued { #expect(queue.records.last?.loggedDate == "2026-12-25") }
+}
+
 @Test func flexibleUndoAllowsLatestCompletionThreeDaysAgo() throws {
   let now = Date(timeIntervalSince1970: 1_800_001_000)
   let plan = StudentDemoSeed.makePlanView(today: now, todayOffset: 0)
