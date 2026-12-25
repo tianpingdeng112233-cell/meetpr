@@ -210,7 +210,6 @@ enum StudentStrings {
     static let restRingPlus = Key("student.restRingPlus")
     static let restRingEnd = Key("student.restRingEnd")
     static let restRingDone = Key("student.restRingDone")
-    static let restRingHint = Key("student.restRingHint")
     static let restRingDismiss = Key("student.restRingDismiss")
     static let restRingSave = Key("student.restRingSave")
     static let restRingStart = Key("student.restRingStart")

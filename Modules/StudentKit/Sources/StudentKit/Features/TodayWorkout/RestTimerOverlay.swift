@@ -20,8 +20,6 @@ struct RestTimerOverlay: View {
             ? seconds : session.model.remaining(at: session.clock),
           total: session.model.totalSeconds,
           running: session.model.phase == .running, done: session.model.phase == .done,
-          showsHint: session.presentation == nil && scenePhase == .active && session.showsHint,
-          onHintAppear: session.hintDidAppear, onHintDisappear: session.hintDidDisappear,
           headerBottom: headerBottom, dockTop: dockTop,
           onTap: { session.tap(seconds: seconds, exercise: exercise) },
           onHold: {

@@ -1,6 +1,7 @@
 import Analytics
 import Foundation
 import Testing
+import ViewInspector
 
 @testable import StudentKit
 
@@ -37,8 +38,10 @@ import Testing
 }
 
 @MainActor
-@Test func restRingFirstSettingsWaitsForOtherPresentationToClose() {
+@Test func restRingFirstSettingsWaitsForOtherPresentationToClose() throws {
   let session = RestRingSession(controller: RingActivitySpy())
+  let sample = EventSample()
+  session.capture = { sample.recorder }
   session.updatePresentationContext(isTrainable: true, hasOtherPresentation: true)
   #expect(session.presentation == nil)
   #expect(session.settings.needsFirstSettings)
@@ -47,8 +50,10 @@ import Testing
   session.firstSettingsDidAppear()
   session.dismiss()
   #expect(!session.settings.needsFirstSettings)
+  try expectOnlyIdleRing(session)
   session.updatePresentationContext(isTrainable: true, hasOtherPresentation: false)
   #expect(session.presentation == nil)
+  #expect(sample.props("timer").map { $0["stage"] } == [.enumCase("guide")])
 }
 
 @MainActor
@@ -84,18 +89,43 @@ import Testing
   #expect(first.presentation == .firstSettings)
   first.firstSettingsDidAppear()
   let interrupted = visit(student)
-  #expect(interrupted.presentation == nil)
-  #expect(interrupted.showsHint)
-  interrupted.hintDidAppear()
-  #expect(interrupted.showsHint)
+  try expectOnlyIdleRing(interrupted)
   let reopened = visit(student)
-  #expect(reopened.presentation == nil)
-  #expect(!reopened.showsHint)
-  interrupted.hintDidDisappear()
-  #expect(!interrupted.showsHint)
+  try expectOnlyIdleRing(reopened)
   reopened.openSettings()
   #expect(reopened.presentation == .settings)
+  #expect(visit(student).settings.didUseRing)
   #expect(visit(UUID()).presentation == .firstSettings)
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func restRingLegacySetupNeverShowsAHint(pendingHint: Bool) throws {
+  let saved = """
+    {"mainSeconds":225,"accessorySeconds":105,"sound":true,"vibration":false,
+     "didSaveFirstSettings":true,"didUseRing":false,"pendingHint":\(pendingHint)}
+    """
+  let settings = try JSONDecoder().decode(RestRingSettings.self, from: Data(saved.utf8))
+  let session = RestRingSession(controller: RingActivitySpy())
+  session.configure(student: UUID(), settings: settings) { _ in }
+  session.updatePresentationContext(isTrainable: true, hasOtherPresentation: false)
+  try expectOnlyIdleRing(session)
+  #expect(session.settings.mainSeconds == 225 && session.settings.accessorySeconds == 105)
+  #expect(session.settings.sound && !session.settings.vibration)
+}
+
+@MainActor
+private func expectOnlyIdleRing(_ session: RestRingSession) throws {
+  #expect(session.presentation == nil)
+  #expect(session.model.phase == .idle)
+  let seconds = session.settings.mainSeconds
+  let overlay = RestTimerOverlay(
+    session: session, available: true, hidden: false, hasOtherPresentation: false,
+    seconds: seconds, exercise: "Bench", headerBottom: 0, dockTop: nil)
+  let view = try overlay.inspect()
+  #expect(view.findAll(ViewType.Button.self).count == 1)
+  let texts = try view.findAll(ViewType.Text.self).map { try $0.string() }
+  #expect(texts == [RestRingTime.text(seconds)])
 }
 
 @MainActor

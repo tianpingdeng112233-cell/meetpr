@@ -26,9 +26,9 @@ import Testing
   let first = SetSyncQueueTests.draft()
   let next = SetSyncQueueTests.draft()
   session.settings.didPresentFirstSettings()
-  session.hintDidAppear()
   session.start(seconds: 15, exercise: "Bench", triggeredBy: first)
-  #expect(!session.showsHint)
+  #expect(session.settings.didUseRing)
+  #expect(session.presentation == nil)
   session.adjust(by: -15)
   #expect(session.model.phase == .done)
   alerts.removeAll()
@@ -132,29 +132,27 @@ import Testing
   #expect(!automatic.didSaveFirstSettings && !automatic.didUseRing)
 }
 
-@Test func restRingFirstVisitKeepsHintPendingUntilDisplayed() throws {
+@Test func restRingFirstVisitPersistsSetupWithoutQueuingAHint() throws {
   var settings = RestRingSettings()
   #expect(settings.needsFirstSettings)
-  #expect(!settings.showsHint)
   settings.didPresentFirstSettings()
-  #expect(!settings.needsFirstSettings && settings.showsHint)
-  let reloaded = try JSONDecoder().decode(
-    RestRingSettings.self, from: JSONEncoder().encode(settings))
-  #expect(reloaded.showsHint)
-  settings.didPresentHint()
-  #expect(!settings.showsHint && !settings.needsFirstSettings)
-  let nextVisit = try JSONDecoder().decode(
-    RestRingSettings.self, from: JSONEncoder().encode(settings))
-  #expect(!nextVisit.showsHint && !nextVisit.needsFirstSettings)
+  #expect(!settings.needsFirstSettings)
+  let data = try JSONEncoder().encode(settings)
+  let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  #expect(fields["pendingHint"] == nil)
+  #expect(fields["didUseRing"] as? Bool == false)
+  let nextVisit = try JSONDecoder().decode(RestRingSettings.self, from: data)
+  #expect(!nextVisit.needsFirstSettings)
   #expect(RestRingSettings().needsFirstSettings)
 }
 
-@Test func restRingPreviouslySavedSetupKeepsItsDurationsAndSkipsBothPrompts() throws {
+@Test func restRingPreviouslySavedSetupKeepsItsPreferencesAndSkipsSetup() throws {
   let saved = """
     {"mainSeconds":240,"accessorySeconds":90,"sound":false,"vibration":true,
      "didSaveFirstSettings":true,"didUseRing":false}
     """
   let settings = try JSONDecoder().decode(RestRingSettings.self, from: Data(saved.utf8))
-  #expect(!settings.needsFirstSettings && !settings.showsHint)
-  #expect(settings.mainSeconds == 240 && settings.accessorySeconds == 90 && !settings.sound)
+  #expect(!settings.needsFirstSettings && !settings.didUseRing)
+  #expect(settings.mainSeconds == 240 && settings.accessorySeconds == 90)
+  #expect(!settings.sound && settings.vibration)
 }
