@@ -88,9 +88,7 @@ private struct VideoReplayHeader: View {
   var body: some View {
     HStack(spacing: 10) {
       Button(action: close) {
-        Image(systemName: "xmark")
-          .frame(width: 44, height: 44)
-          .background(.black.opacity(0.55), in: .circle)
+        Image(systemName: "xmark").modifier(ReplayRoundButton())
       }
       .accessibilityLabel(String(localized: "student.completedVideo.close", bundle: .module))
       .accessibilityIdentifier("videoReplay.close")
@@ -104,8 +102,7 @@ private struct VideoReplayHeader: View {
         Text(playback.state.speed.label)
           .font(.subheadline.weight(.semibold))
           .lineLimit(1).minimumScaleFactor(0.7)
-          .frame(width: 44, height: 44)
-          .background(.black.opacity(0.55), in: .circle)
+          .modifier(ReplayRoundButton())
       }
       .accessibilityLabel(StudentStrings.localized(.setEntryVideoSpeed))
       .accessibilityValue(playback.state.speed.label)
@@ -135,5 +132,15 @@ private struct VideoReplayHeader: View {
     .background(
       LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
         .ignoresSafeArea(edges: .top).allowsHitTesting(false))
+  }
+}
+
+/// Same look as the save button, so the circles stay visible over black bars.
+private struct ReplayRoundButton: ViewModifier {
+  func body(content: Content) -> some View {
+    content
+      .frame(width: 44, height: 44)
+      .background(.ultraThinMaterial, in: .circle)
+      .overlay { Circle().stroke(.white.opacity(0.18), lineWidth: 1) }
   }
 }
