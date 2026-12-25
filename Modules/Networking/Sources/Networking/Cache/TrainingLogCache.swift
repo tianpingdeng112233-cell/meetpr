@@ -3,26 +3,22 @@ import Foundation
 
 public actor TrainingLogCache {
   /// Foreground and cold-start set repositories share one writer for the default directory.
-  public static let shared = TrainingLogCache()
+  public static let shared = TrainingLogCache(
+    directory: URL.documentsDirectory.appending(path: "MeetPRNetworkingCache"))
   private var removedIDs: [UUID: Set<UUID>] = [:]
+  private let directory: URL
   private let store: JSONFileCache<[StudentSetLog]>
-  private let addedStore: JSONFileCache<[StudentAddedSetLog]>
-
-  private init() {
-    store = JSONFileCache()
-    addedStore = JSONFileCache()
-  }
+  private typealias Ledger = [(log: StudentAddedSetLog, written: Int)]
+  private var sequence = 0
+  private var added: [UUID: Ledger] = [:]
 
   public init(directory: URL) {
+    self.directory = directory
     store = JSONFileCache(directory: directory)
-    addedStore = JSONFileCache(directory: directory)
   }
 
   public func save(
-    logs: [StudentSetLog],
-    studentID: UUID,
-    from: String,
-    endDate: String
+    logs: [StudentSetLog], studentID: UUID, from: String, endDate: String
   ) async throws {
     try await store.save(
       logs.filter { removedIDs[studentID]?.contains($0.id) != true },
@@ -34,71 +30,96 @@ public actor TrainingLogCache {
     await store.load(fileName: fileName(studentID: studentID, from: from, endDate: endDate))
   }
 
-  /// A snapshot is authoritative only for its half-open training-day window.
+  /// Writes carry the last issued sequence, so only smaller values predate this request.
+  public func beginAddedSnapshot() -> Int {
+    sequence += 1
+    return sequence
+  }
+
   public func saveAddedLogs(
-    _ logs: [StudentAddedSetLog], studentID: UUID, from: String, endDate: String
-  ) async throws -> [StudentAddedSetLog] {
-    let active = activeAddedLogs(logs, studentID: studentID)
-    let incoming = Set(active.map(\.id))
-    try await addedStore.update(fileName: addedFileName(studentID)) { saved in
-      let retained = (saved ?? []).filter {
-        !incoming.contains($0.id) && !(from..<endDate).contains($0.trainingDate)
-      }
-      return retained + active
-    }
-    // A deletion can start while the file actor is writing.
-    return activeAddedLogs(active, studentID: studentID)
+    _ logs: [StudentAddedSetLog], studentID: UUID, days: Range<String>, started: Int
+  ) -> (logs: [StudentAddedSetLog], isAuthoritative: Bool) {
+    let incoming = active(logs, for: studentID)
+    guard let current = try? ledger(studentID) else { return (incoming, false) }
+    let outside = current.filter { $0.written < started && !days.contains($0.log.trainingDate) }
+    let newer = current.filter { $0.written >= started }
+    let rows = unique(outside + incoming.map { ($0, sequence) } + newer)
+    let saved = (try? save(rows, for: studentID)) != nil
+    let result = rows.map(\.log).filter { days.contains($0.trainingDate) }
+    return (result, saved && result == incoming)
   }
 
-  public func upsertAddedLog(_ log: StudentAddedSetLog) async throws {
+  public func upsertAddedLog(_ log: StudentAddedSetLog) throws {
     guard removedIDs[log.studentID]?.contains(log.id) != true else { return }
-    try await addedStore.update(fileName: addedFileName(log.studentID)) { saved in
-      (saved ?? []).filter { $0.id != log.id } + [log]
-    }
+    try save(unique(ledger(log.studentID) + [(log, sequence)]), for: log.studentID)
   }
 
-  public func loadAddedLogs(
-    studentID: UUID, from: String, endDate: String
-  ) async -> [StudentAddedSetLog] {
-    let saved = await addedStore.load(fileName: addedFileName(studentID)) ?? []
-    return activeAddedLogs(saved, studentID: studentID).filter {
-      (from..<endDate).contains($0.trainingDate)
+  public func loadAddedLogs(studentID: UUID, days: Range<String>) throws -> [StudentAddedSetLog] {
+    try ledger(studentID).map(\.log).filter { days.contains($0.trainingDate) }
+  }
+
+  /// Each ledger belongs to one student. Last write wins by server ID or by set slot.
+  private func unique(_ rows: Ledger) -> Ledger {
+    struct Slot: Hashable {
+      let exercise: UUID
+      let day: String
+      let index: Int
     }
+    var ids = Set<UUID>()
+    var slots = Set<Slot>()
+    return rows.reversed().filter { log, _ in
+      let slot = Slot(exercise: log.exerciseID, day: log.trainingDate, index: log.setIndex)
+      return ids.insert(log.id).inserted && slots.insert(slot).inserted
+    }.reversed()
+  }
+
+  private func ledger(_ studentID: UUID) throws -> Ledger {
+    if let cached = added[studentID] { return cached }
+    let saved: [StudentAddedSetLog]
+    do {
+      let data = try Data(contentsOf: addedFile(studentID))
+      saved = try MeetPRCodec.decoder.decode([StudentAddedSetLog].self, from: data)
+    } catch CocoaError.fileReadNoSuchFile {
+      saved = []
+    } catch is DecodingError {
+      saved = []
+    }
+    let rows = unique(active(saved, for: studentID).map { ($0, 0) })
+    added[studentID] = rows
+    return rows
+  }
+
+  private func save(_ rows: Ledger, for studentID: UUID) throws {
+    added[studentID] = rows
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let data = try MeetPRCodec.encoder.encode(rows.map(\.log))
+    try data.write(to: addedFile(studentID), options: .atomic)
   }
 
   /// Reject late responses even after removing the set from disk.
   public func removeLog(id: UUID, studentID: UUID) async throws {
+    let rows = try? ledger(studentID)
     removedIDs[studentID, default: []].insert(id)
-    // An unreadable added file must not prevent eviction of a planned extra set.
-    var addedError: Error?
-    do {
-      try await addedStore.update(fileName: addedFileName(studentID)) { logs in
-        guard let logs, logs.contains(where: { $0.id == id }) else { return nil }
-        return logs.filter { $0.id != id }
-      }
-    } catch {
-      addedError = error
+    if let rows, rows.contains(where: { $0.log.id == id }) {
+      try? save(rows.filter { $0.log.id != id }, for: studentID)
     }
     try await store.updateValues(fileNamePrefix: "student-\(studentID.uuidString)-sets-") { logs in
       guard logs.contains(where: { $0.id == id }) else { return nil }
       return logs.filter { $0.id != id }
     }
-    if let addedError { throw addedError }
   }
 
   private func fileName(studentID: UUID, from: String, endDate: String) -> String {
     "student-\(studentID.uuidString)-sets-\(from)-\(endDate).json"
   }
 
-  public func activeAddedLogs(
-    _ logs: [StudentAddedSetLog], studentID: UUID
-  ) -> [StudentAddedSetLog] {
+  private func active(_ logs: [StudentAddedSetLog], for studentID: UUID) -> [StudentAddedSetLog] {
     let removed = removedIDs[studentID] ?? []
     return logs.filter { $0.studentID == studentID && !removed.contains($0.id) }
   }
 
-  private func addedFileName(_ studentID: UUID) -> String {
-    "student-\(studentID.uuidString)-added-sets.json"
+  private func addedFile(_ studentID: UUID) -> URL {
+    directory.appending(path: "student-\(studentID)-added-sets.json")
   }
 }
 

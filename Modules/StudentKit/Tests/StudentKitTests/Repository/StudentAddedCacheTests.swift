@@ -110,12 +110,8 @@ func confirmedDeletionEvictsTheSetAcrossCachedDateRangesAndColdStart(
   if addedFileBlocked {
     let blocked = dir.appending(path: "student-\(student)-added-sets.json")
     try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
-    await #expect(throws: CocoaError.self) {
-      try await repository.deleteAddedSet(id: set.id, studentID: student, videoID: UUID())
-    }
-  } else {
-    try await repository.deleteAddedSet(id: set.id, studentID: student, videoID: UUID())
   }
+  try await repository.deleteAddedSet(id: set.id, studentID: student, videoID: UUID())
   // A response from before the delete can finish writing after the 204.
   try await cache.save(
     logs: [other, set], studentID: student, from: starts[0], endDate: "2026-12-01")
@@ -182,12 +178,12 @@ struct AddedLogFixture {
   let setID = UUID()
   let range = Date(timeIntervalSince1970: 0)...Date(timeIntervalSince1970: 1_800_000_000)
 
-  func response(also otherID: UUID? = nil, plannedID: UUID? = nil) -> APIResponse {
+  func response(also otherID: UUID? = nil, plannedID: UUID? = nil, reps: Int = 5) -> APIResponse {
     func row(_ id: UUID, index: Int) -> String {
       """
       {"id":"\(id)","student_id":"\(student)","plan_day_id":"\(day)",
       "exercise_id":"\(exercise)","adhoc":true,"set_index":\(index),"weight_kg":"52.5",
-      "reps":5,"completed":true,"logged_at":"2026-10-14T10:00:00Z","logged_date":"2026-10-14"}
+      "reps":\(reps),"completed":true,"logged_at":"2026-10-14T10:00:00Z","logged_date":"2026-10-14"}
       """
     }
     var rows = [row(setID, index: 0)]

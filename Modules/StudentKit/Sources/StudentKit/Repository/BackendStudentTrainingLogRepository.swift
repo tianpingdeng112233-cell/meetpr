@@ -106,41 +106,31 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
   ) async throws -> StudentWorkoutLogs {
     let token = try await session.accessToken()
     try await requireCurrentStudent(studentID)
-    let result = try await loadWorkoutLogs(studentID: studentID, in: range, token: token)
-    try await requireCurrentStudent(studentID)
-    return result
-  }
-
-  private func loadWorkoutLogs(
-    studentID: UUID, in range: ClosedRange<Date>, token: String
-  ) async throws -> StudentWorkoutLogs {
     let from = WireFormatting.dateOnlyString(from: range.lowerBound)
     let endDate = WireFormatting.exclusiveEndDateOnlyString(closedUpperBound: range.upperBound)
-    let response: AllStudentSetLogsDTO
+    let started = await cache.beginAddedSnapshot()
+    let result: StudentWorkoutLogs
     do {
-      response = try await api.allStudentSetLogs(
+      let response = try await api.allStudentSetLogs(
         studentID: studentID, from: from, endDate: endDate, accessToken: token)
+      let planned = response.planned.map { $0.toDomain() }
+      let saved: Void? = try? await cache.save(
+        logs: planned, studentID: studentID, from: from, endDate: endDate)
+      let snapshot = await cache.saveAddedLogs(
+        response.added, studentID: studentID, days: from..<endDate, started: started)
+      let authoritative = saved != nil && snapshot.isAuthoritative
+      result = StudentWorkoutLogs(
+        planned: planned, added: snapshot.logs, isAuthoritative: authoritative,
+        isCompleteLedger: authoritative && range.lowerBound <= Date(timeIntervalSince1970: 0))
     } catch {
-      // Without the planned rows every recorded set would look undone, so added rows alone are not enough.
+      // Without the planned rows every recorded set would look undone.
       guard let planned = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate)
       else { throw error }
-      let added = await cache.loadAddedLogs(studentID: studentID, from: from, endDate: endDate)
-      return StudentWorkoutLogs(planned: planned, added: added, isAuthoritative: false)
+      let added = try await cache.loadAddedLogs(studentID: studentID, days: from..<endDate)
+      result = StudentWorkoutLogs(planned: planned, added: added, isAuthoritative: false)
     }
-
-    let planned = response.planned.map { $0.toDomain() }
-    do {
-      try await cache.save(logs: planned, studentID: studentID, from: from, endDate: endDate)
-      let added = try await cache.saveAddedLogs(
-        response.added, studentID: studentID, from: from, endDate: endDate)
-      return StudentWorkoutLogs(
-        planned: planned, added: added,
-        isCompleteLedger: range.lowerBound <= Date(timeIntervalSince1970: 0))
-    } catch {
-      // Keep the successful response visible, but never authorize repairs from a partial write.
-      let added = await cache.activeAddedLogs(response.added, studentID: studentID)
-      return StudentWorkoutLogs(planned: planned, added: added, isAuthoritative: false)
-    }
+    try await requireCurrentStudent(studentID)
+    return result
   }
 
   public func recordAddedSet(_ log: StudentAddedSetLog) async throws -> StudentAddedSetLog {
