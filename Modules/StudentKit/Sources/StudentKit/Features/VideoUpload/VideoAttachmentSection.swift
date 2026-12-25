@@ -377,7 +377,7 @@ extension VideoAttachmentSection {
     Task {
       defer { busy = false }
       guard videoViewModel.rowStates[record.setLogID]?.attachment.id == record.id,
-        await videoViewModel.remove(setLogID: record.setLogID)
+        await videoViewModel.remove(setLogID: record.setLogID, fromReplay: replay != nil)
       else {
         deleteFailure = StudentStrings.localized(.accountSecurityViewModels002)
         return

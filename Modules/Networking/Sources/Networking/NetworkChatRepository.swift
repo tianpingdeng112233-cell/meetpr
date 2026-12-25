@@ -308,10 +308,7 @@ func cleanupChatAttachment(
       }
 
       do {
-        try await apiClient.deleteNoContent(
-          path: "/uploads/\(attachmentID.uuidString)",
-          accessToken: accessToken
-        )
+        try await apiClient.deleteUpload(attachmentID: attachmentID, accessToken: accessToken)
       } catch {
         let machineCode = BackendErrorEnvelope.machineCode(from: error)
         guard machineCode == "UPLOAD_INVALID_STATE" else {

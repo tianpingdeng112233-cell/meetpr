@@ -178,10 +178,13 @@ public final class VideoAttachmentViewModel {
   }
 
   @discardableResult
-  public func remove(setLogID: UUID) async -> Bool {
+  public func remove(setLogID: UUID, fromReplay: Bool = false) async -> Bool {
     guard let state = rowStates[setLogID] else { return false }
     let id = state.attachment.id
-    guard await manager.remove(attachmentID: id, waitsForPendingBinding: true) else { return false }
+    guard
+      await manager.remove(
+        attachmentID: id, waitsForPendingBinding: true, fromReplay: fromReplay)
+    else { return false }
     apply(.removed(setLogID: setLogID, attachmentID: id))
     return true
   }

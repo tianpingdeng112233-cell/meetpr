@@ -15,6 +15,7 @@ final class CompletedVideoReplayModel {
   private(set) var videos: [StudentVideo] = []
   private(set) var videosLoaded = false
   private var attachments: [UUID: VideoAttachment] = [:]
+  @ObservationIgnored private var deletedReplayVideoIDs: Set<UUID> = []
   var selected: Request?
   let feedback: FeedbackInboxViewModel?
   private let services: VideoUploadServices
@@ -47,7 +48,8 @@ final class CompletedVideoReplayModel {
     if let repository = services.replayRepository,
       let remote = try? await repository.fetchVideos(studentID: studentID)
     {
-      videos = remote
+      // A list requested before DELETE can arrive after the camera icon has cleared.
+      videos = remote.filter { !deletedReplayVideoIDs.contains($0.id) }
       videosLoaded = true
     } else if !Task.isCancelled {
       videosLoaded = false
@@ -110,7 +112,9 @@ final class CompletedVideoReplayModel {
     switch event {
     case .updated(let attachment, _) where attachment.studentID == studentID:
       attachments[attachment.id] = attachment
-    case .deliveredVideoRemoved(let id): videos.removeAll { $0.id == id }
+    case .deliveredVideoRemoved(let id, let fromReplay):
+      if fromReplay { deletedReplayVideoIDs.insert(id) }
+      videos.removeAll { $0.id == id }
     case .removed(_, let attachmentID):
       if let remoteID = attachments[attachmentID]?.remoteAttachmentID {
         videos.removeAll { $0.id == remoteID }

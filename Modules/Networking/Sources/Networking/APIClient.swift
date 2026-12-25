@@ -352,11 +352,16 @@ extension APIClient {
   public func deleteNoContent(
     path: String, queryItems: [URLQueryItem] = [], accessToken: String
   ) async throws {
+    _ = try await deleteResponse(path: path, queryItems: queryItems, accessToken: accessToken)
+  }
+
+  func deleteResponse(
+    path: String, queryItems: [URLQueryItem] = [], accessToken: String
+  ) async throws -> APIResponse {
     var request = URLRequest(url: url(path: path, queryItems: queryItems))
     request.httpMethod = "DELETE"
     authorize(&request, accessToken: accessToken)
-
-    _ = try await perform(request, unauthorizedAccessToken: accessToken)
+    return try await performResponse(request, unauthorizedAccessToken: accessToken)
   }
 
   public func delete<Response: Decodable>(

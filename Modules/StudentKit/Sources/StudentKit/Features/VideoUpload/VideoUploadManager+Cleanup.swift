@@ -22,17 +22,17 @@ extension VideoUploadManager {
     broadcast(.deliveredVideoRemoved(removal.videoID))
   }
 
-  /// Cancels any in-flight upload, abandons an unfinished remote upload, and
-  /// deletes all local record, video, and chunk files. A ready attachment is
-  /// only unlinked locally because the upload abort endpoint rejects it.
+  /// Local cleanup also aborts unfinished uploads. Only an explicit deletion
+  /// from training replay requests removal of a delivered attachment.
   public func remove(attachmentID: UUID) async {
     await remove(attachmentID: attachmentID, waitsForPendingBinding: true)
   }
 
   @discardableResult
-  func remove(attachmentID: UUID, waitsForPendingBinding: Bool, replacing: Bool = false) async
-    -> Bool
-  {
+  func remove(
+    attachmentID: UUID, waitsForPendingBinding: Bool, replacing: Bool = false,
+    fromReplay: Bool = false
+  ) async -> Bool {
     // The teardown below clears the active/retry markers before the record
     // row disappears; a cancelParts-triggered session-finished sweep must not
     // treat that intermediate state as dormant and revive the upload.
@@ -41,6 +41,28 @@ extension VideoUploadManager {
     // Mark intent before waiting: an in-flight bind must stop publishing or
     // uploading, then deletion runs after its last repository write settles.
     if waitsForPendingBinding { await pendingSetMutation?.value }
+    // Check the persisted state after binding, before even changing the local generation.
+    var deletedRemoteID: UUID?
+    if fromReplay {
+      guard let record = try? await repository.fetch(id: attachmentID) else { return false }
+      if record.status == .uploaded {
+        guard let remoteID = record.remoteAttachmentID else { return false }
+        do {
+          try await service.deleteDelivered(attachmentID: remoteID, studentID: record.studentID)
+          deletedRemoteID = remoteID
+        } catch {
+          return false
+        }
+      }
+    }
+    return await finishRemoval(
+      attachmentID: attachmentID, replacing: replacing, fromReplay: fromReplay,
+      deletedRemoteID: deletedRemoteID)
+  }
+
+  private func finishRemoval(
+    attachmentID: UUID, replacing: Bool, fromReplay: Bool, deletedRemoteID: UUID?
+  ) async -> Bool {
     await persistNewUploadGeneration(recordID: attachmentID)
     if let task = activeUploads[attachmentID] {
       task.cancel()
@@ -53,6 +75,10 @@ extension VideoUploadManager {
     await service.cancelParts(recordID: attachmentID)
     guard var record = try? await repository.fetch(id: attachmentID) else { return false }
 
+    // Never unlink a different delivery that appeared while cancellation was suspended.
+    if fromReplay && record.status == .uploaded {
+      guard let deletedRemoteID, record.remoteAttachmentID == deletedRemoteID else { return false }
+    }
     if record.status != .uploaded {
       guard await abandonRemoteSession(record: &record) else { return false }
     }
@@ -67,6 +93,7 @@ extension VideoUploadManager {
     // never pass snapshot validation or reseed the in-memory authority.
     advanceUploadGeneration(recordID: attachmentID)
     delivery(replacing ? "replaced" : "removed", record)
+    if let deletedRemoteID { broadcast(.deliveredVideoRemoved(deletedRemoteID, fromReplay: true)) }
     broadcast(.removed(setLogID: record.setLogID, attachmentID: attachmentID))
     return true
   }

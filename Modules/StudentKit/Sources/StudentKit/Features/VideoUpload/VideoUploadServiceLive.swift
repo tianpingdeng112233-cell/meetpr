@@ -23,9 +23,13 @@ public struct BackendVideoUploadService: VideoUploadService, VideoUploadByteRepo
     api: APIClient,
     session: any SessionStateReader
   ) {
+    self.init(api: api, session: session, partUploader: BackgroundVideoPartUploader())
+  }
+
+  init(api: APIClient, session: any SessionStateReader, partUploader: BackgroundVideoPartUploader) {
     self.api = api
     self.session = session
-    self.partUploader = BackgroundVideoPartUploader()
+    self.partUploader = partUploader
   }
 
   func requestWake(studentID: UUID, after seconds: TimeInterval) async {
@@ -87,6 +91,22 @@ public struct BackendVideoUploadService: VideoUploadService, VideoUploadByteRepo
 
   public func abort(attachmentID: UUID) async throws {
     try await api.abortUpload(attachmentID: attachmentID, accessToken: session.accessToken())
+  }
+
+  public func deleteDelivered(attachmentID: UUID, studentID: UUID) async throws {
+    let token = try await session.accessToken()
+    guard await isCurrentStudent(studentID) else {
+      throw SessionStateReaderError.authenticationExpired
+    }
+    do {
+      let response = try await api.deleteUpload(attachmentID: attachmentID, accessToken: token)
+      guard response.statusCode == 204 else { throw APIError.invalidResponse }
+    } catch APIError.httpStatus(404, _) {
+      // An ownership mismatch also returns 404. Recheck the account before local cleanup.
+    }
+    guard await isCurrentStudent(studentID) else {
+      throw SessionStateReaderError.authenticationExpired
+    }
   }
 
   public func isBackgroundWakeActive() async -> Bool {
@@ -184,6 +204,7 @@ public struct LoopbackVideoUploadService: VideoUploadService {
   }
 
   public func abort(attachmentID: UUID) async throws {}
+  public func deleteDelivered(attachmentID: UUID, studentID: UUID) async throws {}
 
   public func isBackgroundWakeActive() async -> Bool { false }
 
