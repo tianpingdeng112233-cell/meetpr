@@ -141,3 +141,82 @@ private actor DelayedHandoffLogs: StudentTrainingLogRepository {
     continuation = nil
   }
 }
+
+@MainActor
+@Test func previewDaySwitchCancelsAdvanceBeforeLoadingFinishes() async throws {
+  let fixture = HandoffWorkoutFixture()
+  let logs = DelayedHandoffLogs()
+  let model = TodayWorkoutViewModel(plans: fixture.repository, logs: logs)
+  await model.load(dayID: nil, studentID: StudentDemoSeed.studentID)
+  await model.browseAdjacentPlan(forward: true)
+  try #require(model.isPreviewingPlan)
+  let day = fixture.upcoming.days[3]
+  await model.loadBrowsingDay(day.id)
+  model.enterTrainingPage()
+  let clock = SetSyncTestClock()
+  var resumed = false
+  model.exerciseAdvanceSleep = { _ in
+    await clock.sleep()
+    resumed = true
+  }
+  let first = try #require(model.allDaySheet.first)
+  for row in first.rows { await model.cycleSetResult(id: row.id) }
+  try #require(model.finishingExerciseID == first.id)
+  await clock.waitUntilSleeping()
+
+  await logs.pauseNextRead()
+  let destination = fixture.upcoming.days[0].id
+  let navigation = Task { await model.loadBrowsingDay(destination) }
+  await logs.waitUntilPaused()
+  #expect(model.currentDay?.id == day.id)
+  #expect(model.finishingExerciseID == nil)
+  clock.advance()
+  try await waitForSetSync { resumed }
+  #expect(model.expandedAllDayExerciseID == first.id)
+  #expect(model.exerciseScrollTarget == nil)
+  await logs.resume()
+  await navigation.value
+  #expect(model.currentDay?.id == destination)
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func leavingTheCycleCancelsAdvanceBeforeLoadingFinishes(returning: Bool) async throws {
+  let fixture = HandoffWorkoutFixture()
+  let logs = DelayedHandoffLogs()
+  let model = TodayWorkoutViewModel(plans: fixture.repository, logs: logs)
+  await model.load(dayID: nil, studentID: StudentDemoSeed.studentID)
+  await model.browseAdjacentPlan(forward: true)
+  await model.loadBrowsingDay(fixture.upcoming.days[3].id)
+  model.enterTrainingPage()
+  let day = try #require(model.currentDay?.id)
+  let clock = SetSyncTestClock()
+  var resumed = false
+  model.exerciseAdvanceSleep = { _ in
+    await clock.sleep()
+    resumed = true
+  }
+  let first = try #require(model.allDaySheet.first)
+  for row in first.rows { await model.cycleSetResult(id: row.id) }
+  try #require(model.finishingExerciseID == first.id)
+  await clock.waitUntilSleeping()
+
+  await logs.pauseNextRead()
+  let navigation = Task {
+    if returning {
+      await model.returnToCurrentPlan()
+    } else {
+      await model.browseAdjacentPlan(forward: false)
+    }
+  }
+  await logs.waitUntilPaused()
+  #expect(model.currentDay?.id == day)
+  #expect(model.finishingExerciseID == nil)
+  clock.advance()
+  try await waitForSetSync { resumed }
+  #expect(model.expandedAllDayExerciseID == first.id)
+  #expect(model.exerciseScrollTarget == nil)
+  await logs.resume()
+  await navigation.value
+  #expect(model.currentDay?.id != day)
+}

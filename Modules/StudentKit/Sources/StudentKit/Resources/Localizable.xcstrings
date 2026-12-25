@@ -33838,6 +33838,52 @@
         }
       }
     },
+    "student.allDayExpandExercise": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开已完成的动作"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開已完成的動作"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand completed exercise"
+          }
+        }
+      }
+    },
+    "student.allDayCollapseExercise": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起已完成的动作"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起已完成的動作"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse completed exercise"
+          }
+        }
+      }
+    },
     "student.allDayUndoExercise": {
       "extractionState": "manual",
       "localizations": {

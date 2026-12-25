@@ -34,6 +34,7 @@ extension WorkoutKeypadSession {
     guard !viewModel.pastDayIsReadOnly,
       let day = viewModel.currentDay, viewModel.canWrite(day)
     else { return }
+    viewModel.cancelExerciseAdvance()
     let previousEffort =
       effortField(for: draft.id)
       ?? (draft.allDayEffortMode(previous: viewModel.previousAllDayEffort(for: draft)) == .rir
@@ -43,6 +44,7 @@ extension WorkoutKeypadSession {
     let dayID = viewModel.currentDay?.id
     let unit = viewModel.onboardingProfile?.unitPreference ?? .kg
     let save: (WorkoutKeypadCell, String) -> Void = { cell, text in
+      viewModel.cancelExerciseAdvance()
       viewModel.updateAllDayValue(cell: cell, text: text, dayID: dayID, unit: unit)
     }
     let cells = WorkoutKeypadCell.allDayCells(
