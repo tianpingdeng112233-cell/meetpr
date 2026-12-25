@@ -50,61 +50,90 @@ struct FinishConfirmation: View {
   let model: TodayWorkoutViewModel
   let progress: TrainingSetProgress
   @State private var skipReminder = false
-  @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
     ZStack {
       Color.black.opacity(0.42).ignoresSafeArea()
-      VStack(alignment: .leading, spacing: MeetPRSpacing.space4) {
-        let count = [String(progress.remaining)]
-        VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
-          Text(
-            progress.done == 0
-              ? StudentStrings.localized(.finishNone)
-              : StudentStrings.replacing(.finishMissing, values: count)
-          )
-          .font(.headline)
-          Text(
-            progress.done == 0
-              ? StudentStrings.replacing(.finishAll, values: count)
-              : StudentStrings.localized(.finishRemaining)
-          )
-          .font(.subheadline)
-          .foregroundStyle(Color.MeetPR.textSecondary)
-        }
-        Toggle(isOn: $skipReminder) {
-          Text(StudentStrings.localized(.finishSkip))
-        }
-        .toggleStyle(ReminderCheckbox())
-        let layout =
-          size.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
-        layout {
-          Button(action: model.cancelFinish) {
-            Text(StudentStrings.localized(.finishCancel))
-              .frame(maxWidth: .infinity, minHeight: 50)
-              .contentShape(.capsule)
-              .overlay { Capsule().strokeBorder(Color.MeetPR.borderStrong) }
-          }
-          Button {
-            Task { await model.confirmFinish(skipReminder: skipReminder) }
-          } label: {
-            Text(StudentStrings.localized(.finishConfirm))
-              .frame(maxWidth: .infinity, minHeight: 50)
-              .foregroundStyle(Color.MeetPR.ctaText)
-              .background(Color.MeetPR.ctaBackground, in: .capsule)
-          }
-        }
-        .font(.body.bold())
-        .buttonStyle(PressScaleButtonStyle())
+      ViewThatFits(in: .vertical) {
+        card().fixedSize(horizontal: false, vertical: true)
+        ScrollView { card() }
       }
-      .foregroundStyle(Color.MeetPR.textPrimary)
-      .padding(MeetPRSpacing.space5)
-      .frame(maxWidth: 340)
-      .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 24))
-      .padding(.horizontal, MeetPRSpacing.space4)
     }
     .accessibilityAddTraits(.isModal)
     .accessibilityAction(.escape) { model.cancelFinish() }
+  }
+
+  private func confirm() {
+    Task { await model.confirmFinish(skipReminder: skipReminder) }
+  }
+
+  private func later() {
+    Task { await model.confirmFinish(skipReminder: skipReminder, later: true) }
+  }
+
+  private func card() -> some View {
+    VStack(alignment: .leading, spacing: MeetPRSpacing.space4) {
+      let count = [String(progress.remaining)]
+      VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
+        Text(
+          progress.done == 0
+            ? StudentStrings.localized(.finishNone)
+            : StudentStrings.replacing(.finishMissing, values: count)
+        )
+        .font(.headline)
+        if progress.done == 0 {
+          Text(StudentStrings.replacing(.finishAll, values: count))
+            .font(.subheadline)
+            .foregroundStyle(Color.MeetPR.textSecondary)
+        }
+      }
+      Toggle(isOn: $skipReminder) {
+        Text(StudentStrings.localized(.finishSkip))
+      }
+      .toggleStyle(ReminderCheckbox())
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: MeetPRSpacing.space2) {
+          FinishOption(text: .finishCancel, action: model.cancelFinish)
+          if progress.done > 0 { FinishOption(text: .finishLater, action: later) }
+          FinishOption(text: .finishConfirm, primary: true, action: confirm)
+        }
+        VStack(spacing: MeetPRSpacing.space2) {
+          FinishOption(text: .finishConfirm, primary: true, action: confirm)
+          if progress.done > 0 { FinishOption(text: .finishLater, action: later) }
+          FinishOption(text: .finishCancel, action: model.cancelFinish)
+        }
+      }
+      .font(.body.bold())
+      .buttonStyle(PressScaleButtonStyle())
+    }
+    .foregroundStyle(Color.MeetPR.textPrimary)
+    .padding(MeetPRSpacing.space5)
+    .frame(maxWidth: 340)
+    .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 24))
+    .padding(.horizontal, MeetPRSpacing.space4)
+  }
+}
+
+private struct FinishOption: View {
+  let text: StudentStrings.Key
+  var primary = false
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Text(StudentStrings.localized(text))
+        .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, MeetPRSpacing.space2)
+        .padding(.vertical, MeetPRSpacing.space2)
+        .frame(maxWidth: .infinity, minHeight: 50)
+        .foregroundStyle(primary ? Color.MeetPR.ctaText : Color.MeetPR.textPrimary)
+        .background(primary ? Color.MeetPR.ctaBackground : .clear, in: .capsule)
+        .overlay {
+          if !primary { Capsule().strokeBorder(Color.MeetPR.borderStrong) }
+        }
+        .contentShape(.capsule)
+    }
   }
 }
 

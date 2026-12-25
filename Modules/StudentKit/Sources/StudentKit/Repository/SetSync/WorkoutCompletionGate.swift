@@ -11,6 +11,8 @@ import RepositoryContracts
     let dayID: UUID
     var actualCompletionDate: String?
     var fill: [DayCompletionFill]?
+    // Nil on pre-135 intents, where a nil fill meant automatic completion.
+    var finishLater: Bool?
     var preparingSets: Bool?
     var dateUsedForSets: Bool?
     var requestedAt: Date?
@@ -88,6 +90,10 @@ import RepositoryContracts
     intents.filter { $0.completedAt == nil && $0.preparingSets != true }.map(\.dayID)
   }
 
+  func finishesLater(dayID: UUID) -> Bool {
+    intents.first { $0.dayID == dayID }?.finishLater == true
+  }
+
   func fill(dayID: UUID) -> [DayCompletionFill]? {
     intents.first { $0.dayID == dayID }?.fill
   }
@@ -96,12 +102,15 @@ import RepositoryContracts
     intents.first { $0.dayID == dayID }?.actualCompletionDate
   }
 
-  func request(dayID: UUID, actualCompletionDate: String? = nil, fill: [DayCompletionFill]? = nil)
-    throws
-  {
+  func request(
+    dayID: UUID, actualCompletionDate: String? = nil, fill: [DayCompletionFill]? = nil,
+    finishLater: Bool = false
+  ) throws {
     guard active else { throw CancellationError() }
     if let previous = intents.first(where: { $0.dayID == dayID }) {
-      guard previous.actualCompletionDate == actualCompletionDate else {
+      guard previous.actualCompletionDate == actualCompletionDate,
+        previous.preparingSets == true || (previous.finishLater == true) == finishLater
+      else {
         throw PlanDayCompletionError.unavailable
       }
       if previous.preparingSets == true,
@@ -110,6 +119,7 @@ import RepositoryContracts
         var next = intents
         next[index].preparingSets = false
         next[index].fill = fill
+        next[index].finishLater = finishLater
         try save(next)
         intents = next
       }
@@ -118,7 +128,8 @@ import RepositoryContracts
     let next =
       intents + [
         Intent(
-          dayID: dayID, actualCompletionDate: actualCompletionDate, fill: fill, requestedAt: Date())
+          dayID: dayID, actualCompletionDate: actualCompletionDate, fill: fill,
+          finishLater: finishLater, requestedAt: Date())
       ]
     try save(next)
     intents = next

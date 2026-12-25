@@ -120,6 +120,14 @@ import Testing
 private final class OfflineTogglePlanRepository: StudentPlanRepository, @unchecked Sendable {
   let base: InMemoryStudentPlanRepository
   var offline = false
+  @MainActor private(set) var sentFills: [[DayCompletionFill]?] = []
+
+  func completeDay(
+    id: UUID, studentID: UUID, actualCompletionDate: String?, fill: [DayCompletionFill]?
+  ) async throws -> PlanDayCompletion {
+    await MainActor.run { sentFills.append(fill) }
+    return try await completeDay(id: id, studentID: studentID)
+  }
 
   init(base: InMemoryStudentPlanRepository) { self.base = base }
 
@@ -145,5 +153,67 @@ private final class OfflineTogglePlanRepository: StudentPlanRepository, @uncheck
   }
   func undoDayCompletion(id: UUID, studentID: UUID) async throws {
     try await base.undoDayCompletion(id: id, studentID: studentID)
+  }
+}
+
+extension OfflineCompletionDeviceRegressionTests {
+  @Test(arguments: [false, true])
+  func finishLaterRestoresManualIntentAndNeverFills(video: Bool) async throws {
+    let student = StudentDemoSeed.studentID
+    let plan = StudentAddedTestPlan.unsettledDemo()
+    let day = plan.days[0]
+    let storage = MemorySetSyncStorage()
+    let logs = InMemoryStudentTrainingLogRepository()
+    let plans = OfflineTogglePlanRepository(
+      base: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])))
+    let queue = try SetSyncQueue(studentID: student, storage: storage) { record in
+      guard video else { throw URLError(.notConnectedToInternet) }
+      return .planned(try await logs.recordSet(record.plannedLog))
+    }
+    let harness = VideoUploadHarness()
+    let session = StudentSetSyncSession(
+      queue: queue, plans: plans, videos: harness.manager, onLogout: {})
+    let model = TodayWorkoutViewModel(plans: plans, logs: logs, setSyncQueue: queue)
+    await model.load(dayID: day.id, studentID: student)
+    #expect(await model.commitSet(rowIndex: 0))
+    await queue.drain()
+    var attachment = pendingVideo(
+      setID: model.currentDrafts?.first?.loggedSetID, student: student, day: day)
+    if video { try await harness.repository.save(attachment) }
+    await model.requestFinish()
+    await model.confirmFinish(skipReminder: true, later: true)
+    #expect(model.currentDay?.completionSource == "manual")
+    #expect(model.completionPhase == .celebration)
+    #expect(queue.completionGate.pendingDays == [day.id])
+    session.stop()
+    let restored = try SetSyncQueue(studentID: student, storage: storage) { record in
+      .planned(try await logs.recordSet(record.plannedLog))
+    }
+    let resumed = StudentSetSyncSession(
+      queue: restored, plans: plans, videos: harness.manager, onLogout: {})
+    defer { resumed.stop() }
+    let reopened = TodayWorkoutViewModel(plans: plans, logs: logs, setSyncQueue: restored)
+    await reopened.load(dayID: day.id, studentID: student)
+    #expect(reopened.currentDay?.completionSource == "manual")
+    #expect(TrainingSetProgress(reopened.currentDrafts ?? []).done == 1)
+    #expect(restored.completionGate.fill(dayID: day.id) == nil)
+    #expect(plans.sentFills.isEmpty)
+    if video {
+      attachment.status = .uploaded
+      try await harness.repository.save(attachment)
+    }
+    await restored.drain()
+    await restored.videoCompletion?.refresh()
+    await restored.videoCompletion?.refresh()
+    #expect(restored.completionGate.pendingDays.isEmpty)
+    #expect(plans.sentFills == [nil])
+    #expect(try await plans.fetchDay(studentID: student, dayID: day.id)?.completedAt != nil)
+  }
+
+  private func pendingVideo(setID: UUID?, student: UUID, day: StudentPlanDay) -> VideoAttachment {
+    VideoAttachment(
+      id: UUID(), setLogID: setID ?? UUID(), studentID: student,
+      status: .pending, contentType: "video/mp4", durationSeconds: 1, sizeBytes: 1,
+      localFileName: "waiting.mp4", recordedAt: Date(), trainingDate: day.scheduledDate)
   }
 }

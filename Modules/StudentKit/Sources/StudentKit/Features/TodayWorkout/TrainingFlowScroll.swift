@@ -10,6 +10,8 @@ struct TrainingCompletionDock: View {
   let content: TrainingCompletionDockContent
   let progress: TrainingSetProgress
   let finishing: Bool
+  var showOpenSets = true
+  var isPast = false
   let onComplete: () -> Void
   let onUndoCompletion: () -> Void
   let onShowReview: () -> Void
@@ -29,7 +31,8 @@ struct TrainingCompletionDock: View {
         .accessibilityIdentifier("training.completionDock")
       case .completed(let showsUndo):
         DayCompletionBanner(
-          totalSets: progress.total, showsUndo: showsUndo, isUndoDisabled: isUndoDisabled,
+          totalSets: progress.total, progress: showOpenSets ? progress : nil, isPast: isPast,
+          showsUndo: showsUndo, isUndoDisabled: isUndoDisabled,
           onShowReview: onShowReview, onUndo: onUndoCompletion)
       case .none:
         EmptyView()

@@ -83,12 +83,11 @@ struct WorkoutCompletionPresentation: Equatable, Sendable {
       isSendingToCoach
       ? StudentStrings.localized(.workoutCompletionSendingToCoach, locale: locale)
       : Self.coachReceiptText(coachName: coachName)
-    self.completedSuccessfulSets = completed.count - failedCount
-    self.totalPlannedSets = drafts.count
-    self.setCompletionLabel =
-      failedCount > 0
-      ? StudentStrings.replacing(.workoutCompletionPresentation005, values: ["\(failedCount)"])
-      : StudentStrings.localized(.workoutCompletionPresentation006)
+    let summary = Self.setSummary(
+      drafts, backfill: day.completionSource == "backfill", failed: failedCount, locale: locale)
+    self.completedSuccessfulSets = summary.successes
+    self.totalPlannedSets = summary.total
+    self.setCompletionLabel = summary.label
     self.totalReps = completed.reduce(0) { $0 + Self.resolvedReps($1) }
     self.mainRPEText = mainRPE.map(Self.mainRPEText) ?? "—"
     self.planComparisonText = Self.planComparison(
@@ -122,6 +121,33 @@ struct WorkoutCompletionPresentation: Equatable, Sendable {
         reference: references[exercise.exercise.id]
       )
     }
+  }
+
+  private struct SetSummary {
+    let successes: Int
+    let total: Int
+    let label: String
+  }
+
+  private static func setSummary(
+    _ drafts: [TodayWorkoutViewModel.SetRowDraft], backfill: Bool, failed: Int, locale: Locale
+  ) -> SetSummary {
+    let progress = TrainingSetProgress(drafts)
+    let partial = progress.remaining > 0 && !backfill
+    let counted = partial ? drafts.filter(TrainingSetProgress.isPrescribed) : drafts
+    let label: String
+    if failed > 0 {
+      label = StudentStrings.replacing(.workoutCompletionPresentation005, values: [String(failed)])
+    } else if partial {
+      label = StudentStrings.replacing(
+        .finishLaterSets, values: [String(progress.remaining)], locale: locale,
+        explicitLanguage: true)
+    } else {
+      label = StudentStrings.localized(.workoutCompletionPresentation006)
+    }
+    return SetSummary(
+      successes: counted.count { !$0.needsTrainingResult && !$0.failed },
+      total: counted.count, label: label)
   }
 
   private static func exercisePerformance(

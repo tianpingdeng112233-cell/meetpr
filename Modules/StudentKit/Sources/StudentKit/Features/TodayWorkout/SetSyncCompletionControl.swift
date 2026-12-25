@@ -20,7 +20,11 @@ struct SetSyncCompletionControl: View {
       .foregroundStyle(Color.MeetPR.finishText)
       .frame(maxWidth: .infinity)
       .frame(minHeight: MeetPRSpacing.point52)
-      .background { FinishTrainingBackground(fraction: progress.total == 0 ? 0 : 1) }
+      .background {
+        FinishTrainingBackground(
+          fraction: coordinator?.finishesLater == true
+            ? progress.fraction : (progress.total == 0 ? 0 : 1))
+      }
       .accessibilityIdentifier("setSync.syncing")
     case .failed:
       VStack(spacing: MeetPRSpacing.space3) {

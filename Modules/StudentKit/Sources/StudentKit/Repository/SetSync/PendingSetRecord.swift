@@ -25,8 +25,15 @@ struct PendingSetRecord: Codable, Equatable, Sendable, Identifiable {
   var fallbackSetIndex: Int?
   // Optional for compatibility with queue files written before draft persistence.
   var draftOnly: Bool?
+  // A makeup on a settled day must not redirect the next launch to that plan.
+  var isMakeup: Bool?
+  var holdsPlanSelection: Bool { isPending && isMakeup != true }
 
   var isPending: Bool { !synced && draftOnly != true && videoRemovalError == nil }
+
+  func supersededByFill(_ filled: Bool) -> Bool {
+    filled && synced && !deleting && !draft.completed && !draft.failed
+  }
 
   var plannedLog: StudentSetLog {
     TodayWorkoutViewModel.makeLog(
@@ -128,6 +135,7 @@ func overlayPendingSets(
       result[index].assumed = record.draft.assumed
       result[index].filledBy = record.draft.filledBy
       result[index].recordedAt = record.draft.recordedAt
+      result[index].loggedDate = record.loggedDate
       result[index].loggedSetID = record.draft.loggedSetID ?? result[index].loggedSetID
       if let slot = record.fallbackSetIndex { result[index].useAddedSlot(slot, dayID: dayID) }
     } else {

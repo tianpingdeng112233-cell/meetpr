@@ -136,7 +136,9 @@ extension PlanNoticeSessionTests {
     let selected = try #require(model.currentDay)
     let displayed = try #require(model.displayedPlan)
     #expect(displayed.cycleID == (past ? repository.original.cycleID : repository.upcoming.cycleID))
-    #expect(model.pastDayIsReadOnly == past)
+    #expect(!model.pastDayIsReadOnly)
+    #expect(model.canWrite(selected) == !past)
+    #expect(model.currentDrafts?.first.map { model.canWriteRow($0) } == true)
     #expect(FlexibleTrainingDay.canUndo(selected.id, days: model.planDays, now: now) == past)
     let third = StudentPlanView(
       cycleID: UUID(), weekIndex: 1, startDate: now,
@@ -149,7 +151,9 @@ extension PlanNoticeSessionTests {
     #expect(session.presented?.planID == third.cycleID)
     #expect(model.displayedPlan == displayed)
     #expect(model.currentDay == selected)
-    #expect(model.pastDayIsReadOnly == past)
+    #expect(!model.pastDayIsReadOnly)
+    #expect(model.canWrite(selected) == !past)
+    #expect(model.currentDrafts?.first.map { model.canWriteRow($0) } == true)
     #expect(model.isPreviewingPlan == !past)
     #expect(FlexibleTrainingDay.canUndo(selected.id, days: model.planDays, now: now) == past)
     session.accept()

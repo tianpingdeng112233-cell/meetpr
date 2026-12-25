@@ -118,10 +118,11 @@ import Testing
 }
 
 @MainActor
-@Test func allDaySheetReadOnlyExerciseDoesNotTriggerFeedback() async throws {
+@Test(arguments: ["manual", "backfill"])
+func allDaySheetPastExerciseFeedbackRequiresWritableSets(source: String) async throws {
   let base = StudentAddedTestPlan.unsettledDemo()
   let day = base.days[0].replacingCompletion(
-    completedAt: Date().addingTimeInterval(-86_400), source: "manual")
+    completedAt: Date().addingTimeInterval(-86_400), source: source)
   let plan = StudentPlanView(
     cycleID: base.cycleID, weekIndex: base.weekIndex, startDate: base.startDate, days: [day])
   let model = TodayWorkoutViewModel(
@@ -130,8 +131,13 @@ import Testing
     logs: InMemoryStudentTrainingLogRepository())
   await model.load(dayID: day.id, studentID: StudentDemoSeed.studentID)
   let exercise = try #require(model.allDaySheet.first)
-  #expect(await model.toggleAllDayExercise(exercise.id) == false)
-  #expect(model.inlineCompletionFeedback == 0)
+  if source == "manual" {
+    #expect(await model.toggleAllDayExercise(exercise.id))
+    #expect(model.inlineCompletionFeedback == 1)
+  } else {
+    #expect(await model.toggleAllDayExercise(exercise.id) == false)
+    #expect(model.inlineCompletionFeedback == 0)
+  }
   #expect(model.inlineWarningFeedback == 0)
 }
 

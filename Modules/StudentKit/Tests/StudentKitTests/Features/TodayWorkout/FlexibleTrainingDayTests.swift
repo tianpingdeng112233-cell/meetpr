@@ -63,3 +63,30 @@ func flexibleUndoUsesRollingSevenDayWindow(elapsed: TimeInterval, allowed: Bool)
         == (day.completedAt == nil))
   }
 }
+
+@Test @MainActor func finishLaterWritePolicyUsesGymDateAndOnlyPrescribedRows() throws {
+  let calendar = PlanCalendarDayIdentity.utcCalendar
+  let now = try Date("2026-12-25T03:59:59Z", strategy: .iso8601)
+  let day = StudentAddedTestPlan.unsettledDemo().days[0]
+  let old = day.replacingCompletion(completedAt: now.addingTimeInterval(-900_000), source: "manual")
+  var row = try #require(TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: []).first)
+  func writable(_ target: StudentPlanDay, at time: Date) -> Bool {
+    FlexibleTrainingDay.canWrite(target, in: [target], row: row, now: time, calendar: calendar)
+  }
+  #expect(writable(day, at: now))
+  #expect(!FlexibleTrainingDay.canWrite(old, in: [old], now: now, calendar: calendar))
+  #expect(writable(old, at: now))
+  #expect(!writable(day.replacingCompletion(completedAt: now, source: "backfill"), at: now))
+  row.isExtra = true
+  #expect(!writable(old, at: now))
+  row.isExtra = false
+  row.completed = true
+  row.loggedDate = "2026-12-23"
+  #expect(!writable(old, at: now))
+  #expect(writable(day.replacingCompletion(completedAt: now, source: "manual"), at: now))
+  row.loggedDate = "2026-12-24"
+  #expect(writable(old, at: now))
+  #expect(!writable(old, at: now.addingTimeInterval(1)))
+  row.filledBy = "hold"
+  #expect(!writable(old, at: now))
+}

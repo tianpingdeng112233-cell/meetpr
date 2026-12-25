@@ -11,6 +11,7 @@ enum TrainingFlowDemoScenario {
   static var usesPounds: Bool { has("lb") }
 
   static func configure(_ plan: StudentPlanView) -> StudentPlanView {
+    if let scene = FinishLaterDemo.selected { return scene.plan(from: plan) }
     if usesTrainingPage { return trainingPage(plan) }
     guard enabled, plan.days.count > 3,
       let main = plan.days[2].exercises.first,
@@ -58,7 +59,12 @@ enum TrainingFlowDemoScenario {
       planKind: plan.planKind, publishedAt: plan.publishedAt, days: days)
   }
 
-  private static func trainingPageExercises(date: Date) -> [StudentPlanExercise] {
+}
+
+extension TrainingFlowDemoScenario {
+  static func trainingPageExercises(
+    date: Date, offset: Int = 0, squat: Bool = false
+  ) -> [StudentPlanExercise] {
     struct Slot {
       let name: String
       let english: String
@@ -68,7 +74,7 @@ enum TrainingFlowDemoScenario {
       let rpe: Decimal
       var note: String?
     }
-    let slots = [
+    var slots = [
       Slot(
         name: "竞技卧推", english: "Competition Bench Press", sets: 4, reps: 3, weight: nil, rpe: 8,
         note: "脚跟踩稳，杠铃在胸口停稳再推。"),
@@ -80,19 +86,31 @@ enum TrainingFlowDemoScenario {
         name: "绳索面拉", english: "Cable Face Pull", sets: 3, reps: 15, weight: 12.5, rpe: 8,
         note: "手肘抬到肩高，慢慢放回。"),
     ]
+    if squat {
+      slots[0] = Slot(
+        name: "竞技深蹲", english: "Competition Squat", sets: 4, reps: 3,
+        weight: 140, rpe: 8, note: "下去别急，站起来再加速。")
+      slots[2] = Slot(
+        name: "罗马尼亚硬拉", english: "Romanian Deadlift", sets: 3, reps: 8,
+        weight: 110, rpe: 7)
+    }
     return slots.enumerated().map { index, slot in
       let exercise = Exercise(
-        id: identifier(1340 + index), name: slot.name, nameEn: slot.english,
+        id: identifier((squat ? 1350 : 1340) + index), name: slot.name, nameEn: slot.english,
         exerciseType: index == 0 ? .mainLift : index == 1 ? .mainLiftVariation : .accessory,
-        mainLiftFamily: index < 2 ? .bench : nil, isCompetitionLift: index == 0,
+        mainLiftFamily: index == 0 && squat ? .squat : index < 2 ? .bench : nil,
+        isCompetitionLift: index == 0,
         muscleGroups: [], equipment: index == 3 ? [] : [.barbell], createdAt: date)
       return StudentPlanExercise(
-        id: identifier(10 + index), exercise: exercise, sequenceIndex: index,
+        id: identifier(offset + 10 + index), exercise: exercise, sequenceIndex: index,
         prescribedSets: (0..<slot.sets).map { number in
-          PrescribedSet(
-            id: identifier(100 + index * 10 + number), setIndex: number, weightKg: slot.weight,
-            loadMode: slot.weight == nil ? .rpe : .fixedWeight, reps: slot.reps, rpe: slot.rpe)
-        }, notes: slot.note)
+          let backoff = squat && index == 0 && number > 0
+          return PrescribedSet(
+            id: identifier(offset + 100 + index * 10 + number), setIndex: number,
+            weightKg: backoff ? 126 : slot.weight,
+            loadMode: slot.weight == nil ? .rpe : .fixedWeight, reps: backoff ? 5 : slot.reps,
+            rpe: backoff ? 7 : slot.rpe)
+        }, notes: offset == 0 || index == 0 ? slot.note : nil)
     }
   }
 
@@ -164,7 +182,8 @@ enum TrainingFlowDemoScenario {
   static func rangeHistory(studentID: UUID) -> [E1RMHistoryPoint] {
     rangeSources.enumerated().map { index, source in
       E1RMHistoryPoint(
-        id: identifier(1340 + index), studentId: studentID, exerciseId: identifier(1330 + index),
+        id: identifier(1340 + index), studentId: studentID,
+        exerciseId: identifier(1330 + index),
         family: source.family, setLogId: identifier(1350 + index),
         computedAt: Date().addingTimeInterval(-86_400), e1RMKg: source.estimate,
         sourceWeightKg: Double(source.weight), sourceReps: 3, sourceRPE: 8)
@@ -221,7 +240,8 @@ enum TrainingFlowDemoScenario {
   }
 
   static func logs(plan: StudentPlanView, studentID: UUID) -> [StudentSetLog] {
-    plan.days.prefix(3).enumerated().flatMap { dayIndex, day in
+    if let scene = FinishLaterDemo.selected { return scene.logs(in: plan, studentID: studentID) }
+    return plan.days.prefix(3).enumerated().flatMap { dayIndex, day in
       var ordinal = 0
       return day.exercises.enumerated().flatMap { exerciseIndex, exercise in
         exercise.prescribedSets.compactMap { set -> StudentSetLog? in

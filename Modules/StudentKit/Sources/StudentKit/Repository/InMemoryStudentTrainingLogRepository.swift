@@ -65,6 +65,9 @@ public actor InMemoryStudentTrainingLogRepository: StudentTrainingLogRepository 
       logs.append(persisted)
     }
     logsByStudentID[log.studentID] = logs.sorted { $0.loggedAt < $1.loggedAt }
+    if FinishLaterDemo.selected == .silent {
+      await SilentDemoCompletion.shared.record(persisted)
+    }
     return persisted
   }
 

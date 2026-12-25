@@ -54,6 +54,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
   public var assumed: Bool
   public var loggedSetID: UUID?
   public var recordedAt: Date?
+  var loggedDate: String?
   // Optional storage keeps pre-112 queue files decodable.
   private var warmup: Bool?
   public var isWarmup: Bool {
@@ -91,7 +92,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
     filledBy: String? = nil,
     assumed: Bool = false,
     loggedSetID: UUID? = nil,
-    recordedAt: Date? = nil
+    recordedAt: Date? = nil, loggedDate: String? = nil
   ) {
     self.id = id
     self.planExerciseID = planExerciseID
@@ -115,6 +116,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
     self.assumed = assumed
     self.loggedSetID = loggedSetID
     self.recordedAt = recordedAt
+    self.loggedDate = loggedDate
   }
 
   public var allowsPlateLoadingGuidance: Bool {
@@ -153,6 +155,7 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
     self.failed = failed
     loggedSetID = persisted.id
     recordedAt = persisted.loggedAt
+    loggedDate = persisted.loggedDate ?? loggedDate
     filledBy = persisted.filledBy
     assumed = persisted.assumed
   }

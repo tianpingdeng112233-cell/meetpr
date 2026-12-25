@@ -22,7 +22,13 @@ public actor InMemoryStudentPlanRepository: StudentPlanRepository {
   }
 
   public func refreshCurrentPlan(studentID: UUID) async throws -> StudentPlanView? {
-    try await fetchCurrentPlan(studentID: studentID)
+    let plan = try await fetchCurrentPlan(studentID: studentID)
+    guard FinishLaterDemo.selected == .silent, let plan,
+      let completed = await SilentDemoCompletion.shared.consume(for: plan, student: studentID)
+    else { return plan }
+    let updated = updatingDay(plan.days[1].id, in: plan, completedAt: completed, source: "silent")
+    await store.savePublishedProjection(updated, forStudent: studentID)
+    return updated
   }
 
   public func fetchDay(studentID: UUID, dayID: UUID) async throws -> StudentPlanDay? {

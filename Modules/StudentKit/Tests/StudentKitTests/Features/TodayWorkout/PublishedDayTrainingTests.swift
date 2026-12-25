@@ -99,11 +99,11 @@ import ViewInspector
     model.toggleAllDayExpansion(first.planExerciseID)
     let view = try sheet.inspect()
     #expect(presentation.completionAvailability(isEditable: editable).sticky == !completed)
-    #expect(
-      try view.find(viewWithAccessibilityIdentifier: "allDay.row.\(first.id)").isDisabled()
-        == completed)
+    #expect(try !view.find(viewWithAccessibilityIdentifier: "allDay.row.\(first.id)").isDisabled())
+    for identifier in ["allDay.camera.\(first.id)", "allDay.complete.\(first.planExerciseID)"] {
+      _ = try view.find(viewWithAccessibilityIdentifier: identifier)
+    }
     for identifier in [
-      "allDay.camera.\(first.id)", "allDay.complete.\(first.planExerciseID)",
       "allDay.note.\(first.planExerciseID)", "studentAdded.addExercise",
     ] {
       #expect(view.findAll { try $0.accessibilityIdentifier() == identifier }.isEmpty == completed)
@@ -115,8 +115,9 @@ import ViewInspector
       #expect(captured == first.id)
       #expect(noted == first.planExerciseID)
     } else {
-      #expect(await model.ensureLoggedSetID(rowIndex: 0) == nil)
-      #expect(await model.toggleAllDayExercise(first.planExerciseID) == false)
+      #expect(await model.ensureLoggedSetID(rowIndex: 0) != nil)
+      #expect(await model.toggleAllDayExercise(first.planExerciseID))
+      #expect(!(await model.toggleAllDayExercise(first.planExerciseID)))
       #expect(await model.completeCurrentDay() == false)
       model.addExtraSet(exerciseID: first.planExerciseID)
       #expect(model.currentDrafts?.count == drafts.count)

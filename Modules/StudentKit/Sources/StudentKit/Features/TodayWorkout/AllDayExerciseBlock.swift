@@ -22,7 +22,14 @@ struct AllDayExerciseBlock: View {
         group: group, note: note, expanded: expanded, hidesName: hidesName,
         unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
         previousEffort: group.rows.first.flatMap { viewModel?.previousAllDayEffort(for: $0) },
-        editable: editable, writing: viewModel?.allDayWriting == true,
+        editable: editable
+          || (viewModel?.currentDay?.completedAt != nil
+            && viewModel?.currentDay?.completionSource != "backfill"),
+        writing: viewModel?.allDayWriting == true
+          || (!editable
+            && !group.rows.contains {
+              $0.needsTrainingResult && viewModel?.canWriteRow($0) == true
+            }),
         onExpand: onExpand,
         onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } })
       if expanded {
@@ -55,7 +62,8 @@ struct AllDayExerciseBlock: View {
         VStack(spacing: 0) {
           ForEach(group.rows) { draft in
             AllDaySetRow(
-              draft: draft, viewModel: viewModel, editable: editable, onVideo: { onVideo(draft) })
+              draft: draft, viewModel: viewModel,
+              editable: viewModel?.canWriteRow(draft) ?? editable, onVideo: { onVideo(draft) })
             if draft.prescribed.topSetDropKg != nil, let cue = draft.prescribed.visibleCoachNote {
               Text(cue)
                 .font(.MeetPR.body(size: MeetPRFontMetrics.size12))

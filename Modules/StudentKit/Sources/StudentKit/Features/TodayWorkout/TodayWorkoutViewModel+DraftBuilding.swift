@@ -360,7 +360,7 @@ extension TodayWorkoutViewModel {
       filledBy: existingLog?.filledBy,
       assumed: existingLog?.assumed ?? false,
       loggedSetID: existingLog?.id,
-      recordedAt: existingLog?.loggedAt
+      recordedAt: existingLog?.loggedAt, loggedDate: existingLog?.loggedDate
     )
   }
 
