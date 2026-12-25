@@ -6,7 +6,6 @@ import RepositoryContracts
 public actor BackendStudentTrainingLogRepository: StudentTrainingLogRepository {
   private let api: APIClient
   private let session: any SessionStateReader
-  private var addedCache: [UUID: [StudentAddedSetLog]] = [:]
   private let cache: TrainingLogCache
 
   public init(
@@ -105,26 +104,33 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
   public func fetchAllLogs(
     studentID: UUID, in range: ClosedRange<Date>
   ) async throws -> StudentWorkoutLogs {
+    let token = try await session.accessToken()
+    try await requireCurrentStudent(studentID)
     let from = WireFormatting.dateOnlyString(from: range.lowerBound)
     let endDate = WireFormatting.exclusiveEndDateOnlyString(closedUpperBound: range.upperBound)
-    let token = try await session.accessToken()
+    let started = await cache.beginAddedSnapshot()
+    let result: StudentWorkoutLogs
     do {
       let response = try await api.allStudentSetLogs(
         studentID: studentID, from: from, endDate: endDate, accessToken: token)
       let planned = response.planned.map { $0.toDomain() }
-      try await cache.save(logs: planned, studentID: studentID, from: from, endDate: endDate)
-      addedCache[studentID] = response.added
-      return StudentWorkoutLogs(
-        planned: planned, added: response.added,
-        isCompleteLedger: range.lowerBound <= Date(timeIntervalSince1970: 0))
+      let saved: Void? = try? await cache.save(
+        logs: planned, studentID: studentID, from: from, endDate: endDate)
+      let added = await cache.saveAddedLogs(
+        response.added, studentID: studentID, days: from..<endDate, started: started)
+      // The server answered. Failing to store self-added sets must not hold up the sync queue.
+      result = StudentWorkoutLogs(
+        planned: planned, added: added, isAuthoritative: saved != nil,
+        isCompleteLedger: saved != nil && range.lowerBound <= Date(timeIntervalSince1970: 0))
     } catch {
+      // Without the planned rows every recorded set would look undone.
       guard let planned = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate)
       else { throw error }
-      return StudentWorkoutLogs(
-        planned: planned,
-        added: (addedCache[studentID] ?? []).filter { range.contains($0.loggedAt) },
-        isAuthoritative: false)
+      let added = try await cache.loadAddedLogs(studentID: studentID, days: from..<endDate)
+      result = StudentWorkoutLogs(planned: planned, added: added, isAuthoritative: false)
     }
+    try await requireCurrentStudent(studentID)
+    return result
   }
 
   public func recordAddedSet(_ log: StudentAddedSetLog) async throws -> StudentAddedSetLog {
@@ -136,21 +142,18 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
       loggedDate: log.loggedDate, weightKg: log.weightKg, reps: log.reps, rpe: log.rpe,
       actualRIR: log.actualRIR,
       coachRPE: log.coachRPE, completed: log.completed, failed: log.failed)
-    addedCache[log.studentID, default: []].removeAll { $0.id == saved.id }
-    addedCache[log.studentID, default: []].append(saved)
+    // The server acknowledged this POST. A cache failure must not trigger another send.
+    await cache.upsertAddedLog(saved)
     return saved
   }
 
   public func deleteAddedSet(id: UUID, studentID: UUID, videoID: UUID? = nil) async throws {
     let token = try await session.accessToken()
-    if videoID != nil { try await requireCurrentStudent(studentID) }
+    try await requireCurrentStudent(studentID)
     try await api.deleteStudentAddedSet(id: id, videoID: videoID, accessToken: token)
-    if videoID != nil {
-      // A 404 is idempotent only in the same session. A switched account also receives 404.
-      try await requireCurrentStudent(studentID)
-      try await cache.removeLog(id: id, studentID: studentID)
-    }
-    addedCache[studentID]?.removeAll { $0.id == id }
+    // A 404 is idempotent only in the same session. A switched account also receives 404.
+    try await requireCurrentStudent(studentID)
+    try await cache.removeLog(id: id, studentID: studentID)
   }
 
   private func requireCurrentStudent(_ studentID: UUID) async throws {

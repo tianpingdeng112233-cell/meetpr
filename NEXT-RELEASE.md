@@ -12,6 +12,7 @@
 - 自重动作两端写法统一（[#613](https://github.com/tianpingdeng112233-cell/meetpr/pull/613)，spec 137，P1）：每组写「自重」，旁边有「＋ kg」可填额外负重；不填直接打勾，收起后仍写「自重」，不再变成「—」；各组加得不同写「自重+5/10」。[实装记录](docs/journal/2026-12-25-137-ios.md)
 - 训练页休息圆环：删掉圆环旁的首次气泡；第一次弹出休息设置时，圆环保持亮着并提示「长按可再次打开」（[#611](https://github.com/tianpingdeng112233-cell/meetpr/pull/611)，P1，David 2026-12-25 选 B）。发布后补验：老学员覆盖升级后不重弹设置盘、休息时长不变；真机与 VoiceOver。[实装记录](docs/journal/2026-12-25-111-remove-hint-ios.md)
 - 训练页真机反馈修复（[#608](https://github.com/tianpingdeng112233-cell/meetpr/pull/608)，spec 134，P1）：一个动作逐组勾完约 0.6 秒后自动收起，展开下一个没练完的；点绿勾只展开或收起，不再出现「4/4 却没完成」。[实装记录](docs/journal/2026-12-25-134-ios-3.md)
+- 修复自己加的动作断网重开后消失、再加会盖掉原来那组（[#614](https://github.com/tianpingdeng112233-cell/meetpr/pull/614)，P1，防丢数据）。**待补验**：真机断网重开。[实装记录](docs/journal/2026-12-25-added-log-cache.md)
 - 训练途中的视频回看改成全屏（[#616](https://github.com/tianpingdeng112233-cell/meetpr/pull/616)，spec 136，P1）：状态、更换、删除、重试都在底栏；删除已送达的视频会同时从服务器删掉。**待补验**：真机；真账号删除后教练端看不到；VoiceOver。[实装记录](docs/journal/2026-12-25-136-ios.md)
 
 ## 在途（未落线，落线后挪到上一节）

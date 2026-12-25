@@ -423,7 +423,7 @@ struct MeetPRApp: App {
           studentLogs: BackendStudentTrainingLogRepository(
             api: api,
             session: chat.session,
-            cache: TrainingLogCache()
+            cache: .shared
           ),
           studentFeedback: BackendStudentFeedbackRepository(
             api: api,
