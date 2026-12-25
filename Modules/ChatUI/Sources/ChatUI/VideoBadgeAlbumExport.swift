@@ -15,6 +15,10 @@ public final class VideoBadgeAlbumExport {
   public init() {}
 
   public func start(sourceURL: URL, badge: VideoBadgeInfo) {
+    start(badge: badge) { sourceURL }
+  }
+
+  public func start(badge: VideoBadgeInfo, source: @escaping @MainActor () async throws -> URL) {
     #if os(iOS)
       guard !isExporting else { return }
       isExporting = true
@@ -25,6 +29,8 @@ public final class VideoBadgeAlbumExport {
             throw CancellationError()
           }
           guard allowed else { throw VideoBadgePhotoLibraryError.permissionDenied }
+          try Task.checkCancellation()
+          let sourceURL = try await source()
           try Task.checkCancellation()
           let outputURL = try await VideoBadgeExporter().export(
             sourceURL: sourceURL,

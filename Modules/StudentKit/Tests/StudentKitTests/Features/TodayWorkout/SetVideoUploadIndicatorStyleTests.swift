@@ -10,11 +10,11 @@ import Testing
   #expect(SetVideoButtonDestination.resolve(for: nil, cameraAvailable: false) == .details)
 }
 
-@Test func setVideoButtonPreservesExistingUploadManagementRoutes() {
+@Test func setVideoButtonOpensDetailsForEveryAttachment() {
   #expect(SetVideoButtonDestination.resolve(for: .pending, cameraAvailable: true) == .details)
   #expect(SetVideoButtonDestination.resolve(for: .uploading, cameraAvailable: true) == .details)
   #expect(SetVideoButtonDestination.resolve(for: .uploaded, cameraAvailable: true) == .details)
-  #expect(SetVideoButtonDestination.resolve(for: .failed, cameraAvailable: true) == .retry)
+  #expect(SetVideoButtonDestination.resolve(for: .failed, cameraAvailable: true) == .details)
 }
 
 @Test func setVideoUploadIndicatorStyleMapsEveryUploadStatus() {
