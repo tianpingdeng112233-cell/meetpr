@@ -14,11 +14,36 @@ struct CompletedVideoReplayView: View {
   @State private var automaticallyRetried = false
   @State private var isRefreshing = false
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     NavigationStack {
       Group {
-        if let errorMessage {
+        if request.duringTraining {
+          // A server-only clip has no local upload record to edit.
+          VStack(spacing: 0) {
+            SetEntryVideoPlayerView(
+              playback: playback, badge: request.badge, trainingReplay: true,
+              replaySource: { _ in try await model.freshURL(for: request.video) },
+              playbackMessage: errorMessage
+                ?? (playback.hasError && automaticallyRetried && !isRefreshing
+                  ? StudentStrings.localized(.videoAttachmentSection004) : nil),
+              onClose: {
+                var transaction = Transaction()
+                transaction.disablesAnimations = reduceMotion
+                withTransaction(transaction) { dismiss() }
+              },
+              retry: { Task { if errorMessage != nil { await load() } else { await retry() } } })
+            VideoReplayBar(
+              content: .init(
+                state: .attached(cameraAvailable: false, canDelete: false, delivered: true),
+                progress: nil, hasLocalVideo: false),
+              canEdit: false, action: { _ in })
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(.white)
+          .preferredColorScheme(.dark)
+        } else if let errorMessage {
           ContentUnavailableView {
             Label(errorMessage, systemImage: "exclamationmark.triangle")
           } actions: {
@@ -81,7 +106,7 @@ struct CompletedVideoReplayView: View {
       try Task.checkCancellation()
       playback.load(attachmentID: request.id, source: source)
       if !playback.state.isExpanded { playback.state.toggleExpanded() }
-      playback.togglePlayback()
+      if !request.duringTraining { playback.togglePlayback() }
     } catch {
       guard !error.isTaskCancellation else { return }
       errorMessage = StudentStrings.localized(.videoAttachmentSection004)

@@ -4,9 +4,7 @@ import DesignSystem
 import PhotosUI
 import SwiftUI
 
-/// "附视频" block inside SetEntrySheet (spec 027): pick from the photo
-/// library or record with the camera. Successful/background work stays
-/// visually neutral; only a terminal failure surfaces upload semantics.
+/// Shared attachment lifecycle for the set editor and full-screen workout replay.
 @available(iOS 17.0, macOS 14.0, *)
 struct VideoAttachmentSection: View {
   @State private var submission: VideoSubmission
@@ -22,6 +20,13 @@ struct VideoAttachmentSection: View {
   let resolveSetLogID: @MainActor () async -> UUID?
   let onWillPick: (() -> Void)?
 
+  let replay: VideoReplayContext?
+  @State private var lastReplayRow: VideoAttachmentViewModel.RowState?
+  @State private var confirmation: UUID?
+  @State var busy = false
+  @State private var replacingID: UUID?
+  @State var automaticallyRetried = false
+  @State var hasLocalVideo = false
   @State private var resolvedSetLogID: UUID?
   @State private var showingConsent = false
   @State private var showingPhotosPicker = false
@@ -31,9 +36,9 @@ struct VideoAttachmentSection: View {
   @State private var libraryVideoToTrim: VideoTrimSession?
   @State private var activeLibraryTrimSession: VideoTrimSession?
   @State private var pendingSource: PendingSource?
-  @State private var playbackErrorMessage: String?
-  @State private var isLoadingPlayback = false
-  @State private var playbackLoadRevision = 0
+  @State var playbackErrorMessage: String?
+  @State var isLoadingPlayback = false
+  @State var playbackLoadRevision = 0
   /// Covers the picker copy until the manager publishes its pending row.
   @State private var isPreparing = false
   @State private var importTask: Task<Void, Never>?
@@ -53,7 +58,7 @@ struct VideoAttachmentSection: View {
     playback: SetEntryVideoPlayer,
     initialSetLogID: UUID?,
     resolveSetLogID: @escaping @MainActor () async -> UUID?,
-    onWillPick: (() -> Void)? = nil
+    onWillPick: (() -> Void)? = nil, replay: VideoReplayContext? = nil
   ) {
     _submission = State(initialValue: VideoSubmission(studentID: studentID, target: target))
     self.draftID = draftID
@@ -66,60 +71,87 @@ struct VideoAttachmentSection: View {
     self.initialSetLogID = initialSetLogID
     self.resolveSetLogID = resolveSetLogID
     self.onWillPick = onWillPick
+    self.replay = replay
     _resolvedSetLogID = State(initialValue: initialSetLogID)
   }
 
-  private var rowState: VideoAttachmentViewModel.RowState? {
-    videoViewModel.pendingRowState(draftID: draftID, trainingDate: trainingDate, slot: slot)
-      ?? (resolvedSetLogID ?? initialSetLogID).flatMap { videoViewModel.rowStates[$0] }
+  var rowState: VideoAttachmentViewModel.RowState? {
+    videoViewModel.replayRow(
+      draftID: draftID, trainingDate: trainingDate, slot: slot,
+      setID: resolvedSetLogID ?? initialSetLogID,
+      attachmentID: lastReplayRow?.attachment.id ?? replay?.attachment.id)
+  }
+
+  var currentRecord: VideoAttachment? {
+    rowState?.attachment ?? lastReplayRow?.attachment ?? replay?.attachment
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
-      if rowState != nil {
-        // Keep the inline footprint while expanded so the scroll offset is not clamped.
-        SetEntryVideoPlayerView(
-          playback: playback, badge: badge, isInline: true, retry: retryPlayback
+    let message = videoViewModel.processingFailureMessage(forDraftID: draftID)
+    Group {
+      if let replay {
+        let row = rowState ?? lastReplayRow
+        let record = row?.attachment ?? replay.attachment
+        VideoReplayPanel(
+          content: VideoReplayContent(
+            state: presentationState, progress: row?.progress, hasLocalVideo: hasLocalVideo),
+          attachmentID: record.id,
+          canEdit: { replay.canEdit() && rowState?.attachment.id == record.id },
+          busy: busy || isPreparing || videoViewModel.busyReplays.contains(record.id)
+            || showingConsent || showingPhotosPicker,
+          confirmation: $confirmation, pause: playback.pause,
+          replace: {
+            replacingID = record.id
+            requestPick(.library)
+          }, retry: retryAttachment, delete: { removeAttachment(confirmedReplayID: $0) },
+          stage: {
+            SetEntryVideoPlayerView(
+              playback: playback, badge: badge, trainingReplay: true,
+              replaySource: { [videoViewModel] id in
+                try await videoViewModel.playbackSource(attachmentID: id, trainingReplay: true)?.url
+              },
+              playbackMessage: playbackErrorMessage ?? playerFailure,
+              onClose: replay.close, retry: retryPlayback)
+          }
         )
-        .opacity(playback.state.isExpanded ? 0 : 1)
-        .allowsHitTesting(!playback.state.isExpanded)
-        VideoAttachmentV3Controls(
-          state: presentationState,
-          onCamera: { requestPick(.camera) }, onLibrary: { requestPick(.library) },
-          onCancel: removeAttachment, onRetry: retryAttachment, onDelete: removeAttachment)
+        .overlay(alignment: .bottom) {
+          if let failure = deletionFailure(record.id) ?? message {
+            Text(failure).font(.footnote).foregroundStyle(.white).padding()
+              .background(.black.opacity(0.85), in: .rect(cornerRadius: 12))
+              .padding(.bottom, 100).allowsHitTesting(false)
+          }
+        }
+        .accessibilityAction(.escape) {
+          if confirmation != nil { confirmation = nil } else { replay.close() }
+        }
+        .onChange(
+          of: videoViewModel.deletedReplays.contains(
+            lastReplayRow?.attachment.id ?? replay.attachment.id),
+          initial: true
+        ) { _, deleted in
+          if deleted { replay.close() }
+        }
+        .onChange(of: rowState, initial: true) { _, newRow in
+          if let newRow { lastReplayRow = newRow }
+        }
+        .task(id: record.status == .uploading ? record.remoteAttachmentID : nil) {
+          if record.status == .uploading { await videoViewModel.observeTransfer(of: record) }
+        }
+        .onChange(of: playback.hasError) { _, failed in
+          guard failed, !automaticallyRetried else { return }
+          automaticallyRetried = true
+          retryPlayback()
+        }
       } else {
-        HStack(spacing: MeetPRSpacing.space3) {
-          Text(StudentStrings.localized(.videoAttachmentSection001))
-            .font(.MeetPR.body(size: MeetPRFontMetrics.size16, weight: .medium))
-            .foregroundStyle(Color.MeetPR.textPrimary)
-          Spacer()
-          VideoAttachmentV3Controls(
-            state: presentationState,
-            onCamera: { requestPick(.camera) }, onLibrary: { requestPick(.library) },
-            onCancel: removeAttachment, onRetry: retryAttachment, onDelete: removeAttachment)
-        }
-      }
-      if let message = videoViewModel.processingFailureMessage(forDraftID: draftID) {
-        Text(message)
-          .font(.MeetPR.body(size: MeetPRFontMetrics.size11, weight: .medium))
-          .foregroundStyle(Color.MeetPR.danger)
-      }
-      if let playbackErrorMessage {
-        HStack(spacing: MeetPRSpacing.space2) {
-          Text(playbackErrorMessage)
-            .font(.MeetPR.body(size: MeetPRFontMetrics.size11, weight: .medium))
-            .foregroundStyle(Color.MeetPR.danger)
-          Button(StudentStrings.localized(.videoAttachmentSection002), action: playAttachment)
-            .font(.MeetPR.body(size: MeetPRFontMetrics.size11, weight: .semibold))
-            .foregroundStyle(Color.MeetPR.goldRGB.opacity(0.72))
-            .disabled(isLoadingPlayback)
-        }
+        InlineVideoAttachment(
+          hasAttachment: rowState != nil, playback: playback, badge: badge,
+          presentationState: presentationState, processingMessage: message,
+          playbackErrorMessage: playbackErrorMessage, isLoadingPlayback: isLoadingPlayback,
+          retryPlayback: retryPlayback, playAttachment: playAttachment,
+          camera: { requestPick(.camera) }, library: { requestPick(.library) },
+          removeAttachment: { removeAttachment() }, retryAttachment: retryAttachment)
       }
     }
-    .padding(.horizontal, MeetPRSpacing.point14)
-    .padding(.vertical, MeetPRSpacing.point11)
-    .background(Color.MeetPR.surfaceCard)
-    .clipShape(.rect(cornerRadius: MeetPRRadius.card))
     .alert(VideoPrivacyCopy.consentTitle, isPresented: $showingConsent) {
       Button(VideoPrivacyCopy.consentAgree) {
         videoViewModel.recordConsent()
@@ -136,7 +168,11 @@ struct VideoAttachmentSection: View {
     }
     .modifier(
       VideoMissingFileHost(
-        model: videoViewModel,
+        model: videoViewModel, attachmentID: replay == nil ? nil : currentRecord?.id,
+        canRestore: { id in
+          guard let replay else { return true }
+          return replay.canEdit() && rowState?.attachment.id == id
+        },
         context: { _ in
           [
             badge?.exerciseName,
@@ -145,6 +181,7 @@ struct VideoAttachmentSection: View {
             separator: " · ")
         },
         onRestored: {
+          if replay != nil { reloadRestoredVideo() }
           if let record = rowState?.attachment, record.pendingDraftID != nil {
             await videoViewModel.retryPending(
               setLogID: record.setLogID, resolveSetLogID: { await ensureSetLogID() })
@@ -158,20 +195,24 @@ struct VideoAttachmentSection: View {
     .onChange(of: pickedItem) { _, newItem in
       guard let newItem else { return }
       pickedItem = nil
+      if let replay {
+        guard let replacingID, replay.canEdit(), rowState?.attachment.id == replacingID,
+          videoViewModel.beginReplayAction(replacingID)
+        else { return }
+      }
       isPreparing = true
       importTask = Task { await importPicked(newItem) }
     }
-    .onDisappear { importTask?.cancel() }
+    .onDisappear {
+      importTask?.cancel()
+      clearDeletionFailure()
+    }
     .onChange(of: rowState?.attachment.status) { _, status in
       // Once the manager owns a row, its status drives the UI; drop the
       // local placeholder so error/cancel paths can restore the pick buttons.
-      if status != nil { isPreparing = false }
+      if status != nil, replay == nil { isPreparing = false }
     }
-    .task(id: "\(rowState?.attachment.id.uuidString ?? "none")-\(playbackLoadRevision)") {
-      guard rowState != nil else {
-        playback.stop()
-        return
-      }
+    .task(id: "\(currentRecord?.id.uuidString ?? "none")-\(playbackLoadRevision)") {
       await loadPlayback()
     }
     #if os(iOS)
@@ -211,8 +252,8 @@ struct VideoAttachmentSection: View {
 
   private var presentationState: VideoAttachmentV3State {
     VideoAttachmentV3State.resolve(
-      status: rowState.map {
-        VideoDeliveryPresentation.hasFailure($0.attachment) ? .failed : $0.attachment.status
+      status: currentRecord.map {
+        VideoDeliveryPresentation.hasFailure($0) ? .failed : $0.status
       },
       isPreparing: isPreparing,
       cameraAvailable: cameraAvailable
@@ -232,43 +273,9 @@ struct VideoAttachmentSection: View {
 // MARK: - Actions
 
 extension VideoAttachmentSection {
-  private func playAttachment() {
-    playbackLoadRevision += 1
-  }
-
-  private func retryPlayback() {
-    guard playback.player != nil else {
-      playAttachment()
-      return
-    }
-    Task {
-      await playback.retry { attachmentID in
-        try await videoViewModel.freshRemotePlaybackURL(attachmentID: attachmentID)
-      }
-    }
-  }
-
-  private func loadPlayback() async {
-    guard let attachmentID = rowState?.attachment.id else { return }
-    isLoadingPlayback = true
-    playbackErrorMessage = nil
-    defer { isLoadingPlayback = false }
-    do {
-      guard let source = try await videoViewModel.playbackSource(attachmentID: attachmentID) else {
-        guard rowState?.attachment.id == attachmentID else { return }
-        playbackErrorMessage = StudentStrings.localized(.videoAttachmentSection003)
-        return
-      }
-      guard !Task.isCancelled, rowState?.attachment.id == attachmentID else { return }
-      playback.load(attachmentID: attachmentID, source: source)
-    } catch {
-      guard !Task.isCancelled, rowState?.attachment.id == attachmentID else { return }
-      playbackErrorMessage = StudentStrings.localized(.videoAttachmentSection004)
-    }
-  }
-
   private func requestPick(_ source: PendingSource) {
     guard !isPreparing, activeLibraryTrimSession == nil, libraryVideoToTrim == nil else { return }
+    clearDeletionFailure()
     onWillPick?()
     if videoViewModel.hasConsented {
       present(source)
@@ -299,7 +306,7 @@ extension VideoAttachmentSection {
     do {
       movie = try await PickedVideo.load(from: item)
     } catch {
-      isPreparing = false
+      finishPreparation()
       guard !Task.isCancelled else { return }
       VideoProcessingDiagnostics().report(.picker, error: error)
       videoViewModel.reportVideoProcessingFailure(draftID: draftID, error: error)
@@ -307,13 +314,13 @@ extension VideoAttachmentSection {
     }
     guard !Task.isCancelled else {
       if let movie { try? FileManager.default.removeItem(at: movie.url) }
-      isPreparing = false
+      finishPreparation()
       return
     }
     guard let movie else {
       VideoProcessingDiagnostics().report(.picker, code: .noTransferable)
       videoViewModel.reportVideoProcessingFailure()
-      isPreparing = false
+      finishPreparation()
       return
     }
     #if os(iOS)
@@ -328,13 +335,13 @@ extension VideoAttachmentSection {
         onCancel: {
           activeLibraryTrimSession = nil
           libraryVideoToTrim = nil
-          isPreparing = false
+          finishPreparation()
         },
         onFailure: {
           activeLibraryTrimSession = nil
           libraryVideoToTrim = nil
           videoViewModel.reportVideoProcessingFailure()
-          isPreparing = false
+          finishPreparation()
         }
       )
       activeLibraryTrimSession = session
@@ -345,15 +352,20 @@ extension VideoAttachmentSection {
   }
 
   private func attach(sourceURL: URL) async {
+    if let replay {
+      guard replay.canEdit(), let replacingID, rowState?.attachment.id == replacingID else {
+        try? FileManager.default.removeItem(at: sourceURL)
+        finishPreparation()
+        submission.consume()?.fail()
+        return
+      }
+    }
     await videoViewModel.attach(
       sourceURL: sourceURL, draftID: draftID, studentID: studentID,
       trainingDate: trainingDate, slot: slot, receipt: submission.consume(),
       resolveSetLogID: { await ensureSetLogID() })
-    // A local persistence failure may produce no row event. Restore the
-    // controls explicitly so the error remains actionable.
-    if videoViewModel.processingFailureMessage(forDraftID: draftID) != nil {
-      isPreparing = false
-    } else {
+    finishPreparation()
+    if videoViewModel.processingFailureMessage(forDraftID: draftID) == nil {
       #if os(iOS)
         _ = await PermissionNotice.upload.authorize(using: permissionPrompt)
       #endif
@@ -366,33 +378,18 @@ extension VideoAttachmentSection {
       return
     }
     session.cancelled()
-    activeLibraryTrimSession = nil
-    libraryVideoToTrim = nil
+  }
+
+  private func finishPreparation() {
+    if let replacingID { videoViewModel.endReplayAction(replacingID) }
+    replacingID = nil
     isPreparing = false
   }
 
-  private func ensureSetLogID() async -> UUID? {
+  func ensureSetLogID() async -> UUID? {
     if let resolvedSetLogID { return resolvedSetLogID }
     let resolved = await resolveSetLogID()
     resolvedSetLogID = resolved
     return resolved
   }
-
-  private func retryAttachment() {
-    guard let record = rowState?.attachment else { return }
-    Task {
-      if record.pendingDraftID != nil {
-        await videoViewModel.retryPending(
-          setLogID: record.setLogID, resolveSetLogID: { await ensureSetLogID() })
-      } else {
-        await videoViewModel.retry(setLogID: record.setLogID)
-      }
-    }
-  }
-
-  private func removeAttachment() {
-    guard let record = rowState?.attachment else { return }
-    Task { await videoViewModel.remove(setLogID: record.setLogID) }
-  }
-
 }

@@ -7,9 +7,11 @@ struct AllDaySetVideoButton: View {
   let draft: TodayWorkoutSetRowDraft
   let trainingDate: Date
   let editable: Bool
+  var dayCompleted = false
   let uploads: VideoAttachmentViewModel?
   let replay: CompletedVideoReplayModel?
   let onEditVideo: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var rowState: VideoAttachmentViewModel.RowState? {
     uploads?.pendingRowState(
@@ -129,7 +131,12 @@ struct AllDaySetVideoButton: View {
     if let video {
       let row = CompletedDayPresentation.Row(
         draft: draft, unit: .kg, videos: [], local: [], trainingDate: trainingDate)
-      replay?.open(video, badge: row.badge)
+      var transaction = Transaction()
+      let duringTraining = editable && !dayCompleted
+      transaction.disablesAnimations = duringTraining && reduceMotion
+      withTransaction(transaction) {
+        replay?.open(video, badge: row.badge, duringTraining: duringTraining)
+      }
     } else if status == .failed, let attachment {
       Task { await uploads?.retry(setLogID: attachment.setLogID) }
     }

@@ -6,20 +6,49 @@ import SwiftUI
 struct VideoMissingFileHost: ViewModifier {
   let model: VideoAttachmentViewModel
   var enabled = true
+  var attachmentID: UUID?
+  var canRestore: @MainActor (UUID) -> Bool = { _ in true }
   let context: (VideoAttachment) -> String
   var onDismiss: () -> Void = {}
   var onRestored: () async -> Void = {}
 
+  @MainActor var presented: Binding<VideoAttachment?> {
+    Binding(
+      get: {
+        guard enabled, let record = model.missingAttachment,
+          attachmentID == nil || record.id == attachmentID
+        else { return nil }
+        return record
+      },
+      set: { value in
+        if value == nil, enabled, attachmentID == nil || model.missingAttachment?.id == attachmentID
+        {
+          model.missingAttachment = nil
+        }
+      })
+  }
+
+  @MainActor func restore(_ record: VideoAttachment, from url: URL) async {
+    guard presented.wrappedValue?.id == record.id, canRestore(record.id),
+      attachmentID == nil || model.beginReplayAction(record.id)
+    else {
+      try? FileManager.default.removeItem(at: url)
+      return
+    }
+    defer { if let attachmentID { model.endReplayAction(attachmentID) } }
+    if await model.restoreMissingVideo(record, sourceURL: url), canRestore(record.id) {
+      await onRestored()
+    }
+  }
+
   func body(content: Content) -> some View {
     content.sheet(
-      item: Binding(
-        get: { enabled ? model.missingAttachment : nil },
-        set: { if $0 == nil { model.missingAttachment = nil } }
-      ),
+      item: presented,
       onDismiss: onDismiss
     ) { record in
       VideoMissingFileSheet(
-        record: record, context: context(record), model: model, onRestored: onRestored)
+        record: record, context: context(record), model: model,
+        onRestore: { await restore(record, from: $0) })
     }
   }
 }
@@ -28,7 +57,7 @@ private struct VideoMissingFileSheet: View {
   let record: VideoAttachment
   let context: String
   let model: VideoAttachmentViewModel
-  let onRestored: () async -> Void
+  let onRestore: (URL) async -> Void
   @State private var item: PhotosPickerItem?
   @State private var isImporting = false
   @State private var importTask: Task<Void, Never>?
@@ -52,8 +81,10 @@ private struct VideoMissingFileSheet: View {
       if let error = model.lastErrorMessage {
         Text(error).font(.footnote).foregroundStyle(Color.MeetPR.danger)
       }
-      Button(StudentStrings.localized(.videoLeaveForNow)) { model.missingAttachment = nil }
-        .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.minimumHitTarget)
+      Button(StudentStrings.localized(.videoLeaveForNow)) {
+        if model.missingAttachment?.id == record.id { model.missingAttachment = nil }
+      }
+      .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.minimumHitTarget)
     }
     .padding(MeetPRSpacing.space5)
     .presentationDetents([.medium, .large])
@@ -112,7 +143,7 @@ private struct VideoMissingFileSheet: View {
   }
 
   private func restore(_ url: URL) async {
-    if await model.restoreMissingVideo(record, sourceURL: url) { await onRestored() }
+    await onRestore(url)
     isImporting = false
   }
 }

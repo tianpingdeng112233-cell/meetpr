@@ -29,7 +29,8 @@ struct AllDaySetRow: View {
   private var camera: AllDaySetVideoButton {
     AllDaySetVideoButton(
       draft: draft, trainingDate: viewModel?.currentDay?.scheduledDate ?? .distantPast,
-      editable: editable, uploads: uploads, replay: replay, onEditVideo: onVideo)
+      editable: editable, dayCompleted: viewModel?.currentDay?.completedAt != nil,
+      uploads: uploads, replay: replay, onEditVideo: onVideo)
   }
 
   var body: some View {

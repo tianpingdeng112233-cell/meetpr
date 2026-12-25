@@ -308,6 +308,7 @@ extension MockVideoUploadService {
     readPart = read
   }
 
+  func deleteDelivered(attachmentID: UUID, studentID: UUID) { calls.append("deleteDelivered") }
   func abort(attachmentID: UUID) async throws {
     calls.append("abort")
     abortCount += 1
