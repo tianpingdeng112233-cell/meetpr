@@ -809,7 +809,7 @@ public final class TodayWorkoutViewModel {
 
   private func apply(_ snapshot: LoadedDaySnapshot) {
     if restTimer != nil, currentDay?.id != snapshot.day.id { skipRestTimer() }
-    if let completionDayID, completionDayID != snapshot.day.id { completionPhase = nil }
+    dropReward(unlessFor: snapshot.day.id)
     accessoryPreviousLogs = snapshot.accessoryPreviousLogs
     exerciseReferences = snapshot.references
     suggestionE1RMByExercise = snapshot.suggestionE1RMByExercise
@@ -837,10 +837,16 @@ public final class TodayWorkoutViewModel {
     }
   }
 
+  /// A reward left over from another day stays hidden but would still block the page.
+  private func dropReward(unlessFor dayID: UUID) {
+    if let completionDayID, completionDayID != dayID { completionPhase = nil }
+  }
+
   private func apply(
     _ snapshot: LoadedDaySnapshot,
     preservingEditsFrom currentDrafts: [SetRowDraft]
   ) {
+    dropReward(unlessFor: snapshot.day.id)
     let currentByIdentity = Dictionary(
       uniqueKeysWithValues: currentDrafts.map { (draftIdentity(for: $0), $0) }
     )

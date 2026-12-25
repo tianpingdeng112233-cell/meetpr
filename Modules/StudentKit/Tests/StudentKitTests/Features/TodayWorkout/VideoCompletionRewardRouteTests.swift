@@ -40,6 +40,22 @@ import ViewInspector
         studentId: student, date: next.scheduledDate))
   }
 
+  @Test func aRefreshThatMovesToAnotherDayDropsTheOldReward() async throws {
+    let student = UUID()
+    let plan = StudentAddedTestPlan.unsettledDemo()
+    let first = plan.days[0]
+    let next = plan.days[1]
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+      logs: InMemoryStudentTrainingLogRepository())
+    await model.load(dayID: first.id, studentID: student)
+    model.completionPhase = .celebration
+    // Hidden by the day check, a leftover celebration would still swallow every touch.
+    await model.refreshCurrentPlan(dayID: next.id, studentID: student)
+    try #require(model.currentDay?.id == next.id)
+    #expect(model.completionPhase == nil)
+  }
+
   @Test func reviewOpenedBeforeTheDayLoadsStaysWithThatDay() async throws {
     let student = UUID()
     let plan = StudentAddedTestPlan.unsettledDemo()

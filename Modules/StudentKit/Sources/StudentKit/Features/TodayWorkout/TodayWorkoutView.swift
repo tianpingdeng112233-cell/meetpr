@@ -800,8 +800,7 @@ public struct TodayWorkoutView: View {
         studentID: studentID, dayID: workout.day.id,
         initialPhase: phase,
         onFinish: {
-          guard viewModel.completionDayID == workout.day.id,
-            viewModel.currentDay?.id == workout.day.id
+          guard viewModel.completionDayID == workout.day.id, currentDay?.id == workout.day.id
           else { return }
           viewModel.completionPhase = nil
           let waitingForVideos =

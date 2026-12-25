@@ -70,7 +70,11 @@ extension VideoAttachmentSection {
         return
       }
       guard !Task.isCancelled, currentRecord?.id == attachmentID else { return }
-      if case .local = source { hasLocalVideo = true }
+      // A cut-off file still plays from disk but cannot be sent again.
+      if case .local = source {
+        hasLocalVideo = await !videoViewModel.manager.needsReplacement(attachmentID: attachmentID)
+      }
+      guard !Task.isCancelled, currentRecord?.id == attachmentID else { return }
       playback.load(attachmentID: attachmentID, source: source)
     } catch {
       guard !Task.isCancelled, currentRecord?.id == attachmentID else { return }
