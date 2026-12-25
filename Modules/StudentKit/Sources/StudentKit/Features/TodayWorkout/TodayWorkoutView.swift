@@ -373,7 +373,6 @@ public struct TodayWorkoutView: View {
       accessoryPreviousLogs: viewModel.accessoryPreviousLogs,
       sequencePage: sequencePage,
       gymDayToday: gymDayToday,
-      restTimerHeight: 0,
       completionDockTop: completionDockTop,
       videoFailureCount: videoFailurePresentation.failureCount,
       onRetryVideos: retryDayVideos,
