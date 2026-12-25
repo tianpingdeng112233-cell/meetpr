@@ -704,6 +704,7 @@ public struct TodayWorkoutView: View {
       }
       .onChange(of: selectedDayID) { _, newDayID in
         guard newDayID != viewModel.currentDay?.id else { return }
+        viewModel.prepareForWorkoutSelection(dayID: newDayID, studentID: studentID)
         viewModel.setSyncCompletion?.reset()
         editing = nil
         started = false
@@ -773,6 +774,7 @@ public struct TodayWorkoutView: View {
         }
       }
       .onDisappear {
+        viewModel.cancelExerciseAdvance()
         weekDates?.commit()
         viewModel.setSyncCompletion?.reset()
         quickLogToastTask?.cancel()

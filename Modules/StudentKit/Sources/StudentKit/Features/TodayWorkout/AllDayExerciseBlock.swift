@@ -24,10 +24,22 @@ struct AllDayExerciseBlock: View {
         previousEffort: group.rows.first.flatMap { viewModel?.previousAllDayEffort(for: $0) },
         editable: editable, writing: viewModel?.allDayWriting == true,
         onExpand: onExpand,
-        onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } })
+        onComplete: { Task { _ = await viewModel?.toggleAllDayExercise(group.id) } }
+      )
+      .background {
+        if expanded, viewModel?.exerciseScrollTarget == group.id {
+          GeometryReader { proxy in
+            Color.clear.preference(
+              key: ExerciseTitleKey.self,
+              value: ExerciseTitleFrame(id: group.id, frame: proxy.frame(in: .global)))
+          }
+        }
+      }
       if expanded {
         if !note.isEmpty {
-          ExerciseCoachNote(note: note, highlighted: group.node != .completed)
+          ExerciseCoachNote(
+            note: note,
+            highlighted: group.node != .completed || viewModel?.finishingExerciseID == group.id)
         }
         if editable, let first = group.rows.first, !first.isStudentAdded {
           let atLimit = group.rows.filter(\.isWarmup).count >= 5
@@ -170,13 +182,18 @@ private struct AllDayExerciseHeader: View {
             .contentShape(.rect)
         }
         .disabled(writing)
-        .accessibilityLabel(
-          StudentStrings.localized(
-            group.node == .completed ? .allDayUndoExercise : .allDayFinishExercise)
-        )
+        .accessibilityLabel(checkLabel)
         .accessibilityIdentifier("allDay.complete.\(group.id)")
       }
     }
+  }
+
+  private var checkLabel: String {
+    guard group.node == .completed else { return StudentStrings.localized(.allDayFinishExercise) }
+    if group.rows.first?.isStudentAdded == true {
+      return StudentStrings.localized(.allDayUndoExercise)
+    }
+    return StudentStrings.localized(expanded ? .allDayCollapseExercise : .allDayExpandExercise)
   }
 
   private func spokenState(

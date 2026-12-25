@@ -291,6 +291,8 @@ enum StudentStrings {
     static let allDayLastSet = Key("student.allDayLastSet")
     static let allDayOriginal = Key("student.allDayOriginal")
     static let allDayFinishExercise = Key("student.allDayFinishExercise")
+    static let allDayExpandExercise = Key("student.allDayExpandExercise")
+    static let allDayCollapseExercise = Key("student.allDayCollapseExercise")
     static let allDayUndoExercise = Key("student.allDayUndoExercise")
 
     static let bodyWeightTitle = Key("student.bodyWeight.title")
