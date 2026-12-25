@@ -113,16 +113,19 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
         studentID: studentID, from: from, endDate: endDate, accessToken: token)
       let planned = response.planned.map { $0.toDomain() }
       try await cache.save(logs: planned, studentID: studentID, from: from, endDate: endDate)
-      addedCache[studentID] = response.added
+      let added = try await cache.saveAddedLogs(
+        response.added, studentID: studentID, from: from, endDate: endDate)
+      addedCache[studentID] = added
       return StudentWorkoutLogs(
-        planned: planned, added: response.added,
+        planned: planned, added: added,
         isCompleteLedger: range.lowerBound <= Date(timeIntervalSince1970: 0))
     } catch {
       guard let planned = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate)
       else { throw error }
+      let added = await cache.loadAddedLogs(
+        studentID: studentID, from: from, endDate: endDate, including: addedCache[studentID] ?? [])
       return StudentWorkoutLogs(
-        planned: planned,
-        added: (addedCache[studentID] ?? []).filter { range.contains($0.loggedAt) },
+        planned: planned, added: added.filter { range.contains($0.loggedAt) },
         isAuthoritative: false)
     }
   }
@@ -143,13 +146,11 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
 
   public func deleteAddedSet(id: UUID, studentID: UUID, videoID: UUID? = nil) async throws {
     let token = try await session.accessToken()
-    if videoID != nil { try await requireCurrentStudent(studentID) }
+    try await requireCurrentStudent(studentID)
     try await api.deleteStudentAddedSet(id: id, videoID: videoID, accessToken: token)
-    if videoID != nil {
-      // A 404 is idempotent only in the same session. A switched account also receives 404.
-      try await requireCurrentStudent(studentID)
-      try await cache.removeLog(id: id, studentID: studentID)
-    }
+    // A 404 is idempotent only in the same session. A switched account also receives 404.
+    try await requireCurrentStudent(studentID)
+    try await cache.removeLog(id: id, studentID: studentID)
     addedCache[studentID]?.removeAll { $0.id == id }
   }
 
