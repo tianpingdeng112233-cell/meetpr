@@ -2233,7 +2233,6 @@ public final class TodayWorkoutViewModel {
         finishedOpenSetsDayID = nil
       } else if addsResult && allPrescribedSetsRecorded {
         restRing.completeToday()
-        allDayExpansion[day.id] = nil
         finishedOpenSetsDayID = day.id
       }
     }
@@ -3322,6 +3321,12 @@ extension TodayWorkoutViewModel {
     }
   }
 
+  // Added sets can be recorded through the day it was finished. Later only open prescriptions
+  // are left to catch up on (spec 135).
+  private func countsAddedSets(on day: StudentPlanDay) -> Bool {
+    day.completedAt == nil || canWrite(day)
+  }
+
   private var completedAllDayExerciseIDs: Set<UUID> {
     guard let day = currentDay else { return [] }
     let groups = Dictionary(grouping: currentDrafts ?? [], by: \.planExerciseID)
@@ -3331,7 +3336,7 @@ extension TodayWorkoutViewModel {
         if checked == false && canWrite(day) { return nil }
         let work = rows.filter {
           !$0.isWarmup && !$0.isBlankAddedRow
-            && (day.completedAt == nil || !$0.isExtra || $0.isStudentAdded)
+            && (countsAddedSets(on: day) || !$0.isExtra || $0.isStudentAdded)
         }
         if work.isEmpty { return checked == true ? id : nil }
         return work.allSatisfy { !$0.needsTrainingResult && $0.hasSavedRecord } ? id : nil
@@ -3439,12 +3444,11 @@ extension TodayWorkoutViewModel {
   }
 
   // A final prescription can complete the day. Save extras first and settle only once.
-  // After the day is done the check only fills open prescriptions.
   private func rowsToCheck(_ exerciseID: UUID, day: StudentPlanDay) -> [UUID] {
     (currentDrafts ?? []).filter {
       $0.planExerciseID == exerciseID && !$0.isBlankAddedRow && $0.needsTrainingResult
         && (!$0.isWarmup || $0.actualWeight != nil) && canWrite(day, row: $0)
-        && (day.completedAt == nil || $0.isStudentAdded || TrainingSetProgress.isPrescribed($0))
+        && (countsAddedSets(on: day) || TrainingSetProgress.isPrescribed($0))
     }.sorted { $0.isExtra && !$1.isExtra }.map(\.id)
   }
 

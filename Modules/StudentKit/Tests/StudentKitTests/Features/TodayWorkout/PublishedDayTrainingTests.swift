@@ -117,7 +117,7 @@ import ViewInspector
     } else {
       #expect(await model.ensureLoggedSetID(rowIndex: 0) != nil)
       #expect(await model.toggleAllDayExercise(first.planExerciseID))
-      #expect(!(await model.toggleAllDayExercise(first.planExerciseID)))
+      #expect(await model.toggleAllDayExercise(first.planExerciseID))
       #expect(await model.completeCurrentDay() == false)
       model.addExtraSet(exerciseID: first.planExerciseID)
       #expect(model.currentDrafts?.count == drafts.count)
