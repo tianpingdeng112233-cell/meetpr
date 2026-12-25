@@ -29,11 +29,14 @@ extension VideoUploadManager {
     await remove(attachmentID: attachmentID, waitsForPendingBinding: true)
   }
 
-  func remove(attachmentID: UUID, waitsForPendingBinding: Bool, replacing: Bool = false) async {
+  @discardableResult
+  func remove(attachmentID: UUID, waitsForPendingBinding: Bool, replacing: Bool = false) async
+    -> Bool
+  {
     // The teardown below clears the active/retry markers before the record
     // row disappears; a cancelParts-triggered session-finished sweep must not
     // treat that intermediate state as dormant and revive the upload.
-    guard removingRecordIDs.insert(attachmentID).inserted else { return }
+    guard removingRecordIDs.insert(attachmentID).inserted else { return false }
     defer { removingRecordIDs.remove(attachmentID) }
     // Mark intent before waiting: an in-flight bind must stop publishing or
     // uploading, then deletion runs after its last repository write settles.
@@ -48,16 +51,16 @@ extension VideoUploadManager {
     scheduledRetries[attachmentID] = nil
     scheduledRetryGenerations[attachmentID] = nil
     await service.cancelParts(recordID: attachmentID)
-    guard var record = try? await repository.fetch(id: attachmentID) else { return }
+    guard var record = try? await repository.fetch(id: attachmentID) else { return false }
 
     if record.status != .uploaded {
-      guard await abandonRemoteSession(record: &record) else { return }
+      guard await abandonRemoteSession(record: &record) else { return false }
     }
-    guard await removeOwnedFiles(record) else { return }
+    guard await removeOwnedFiles(record) else { return false }
     do {
       try await repository.delete(id: attachmentID)
     } catch {
-      return
+      return false
     }
     // Keep one monotonic tombstone per deleted record. Any suspended fetch or
     // fetchAll snapshot still carries an older persisted generation, so it can
@@ -65,6 +68,7 @@ extension VideoUploadManager {
     advanceUploadGeneration(recordID: attachmentID)
     delivery(replacing ? "replaced" : "removed", record)
     broadcast(.removed(setLogID: record.setLogID, attachmentID: attachmentID))
+    return true
   }
 
   private func removeOwnedFiles(_ record: VideoAttachment) async -> Bool {

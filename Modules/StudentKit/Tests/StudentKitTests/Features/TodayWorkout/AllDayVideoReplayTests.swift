@@ -89,6 +89,7 @@ struct AllDayVideoReplayTests {
     try button.tap()
     #expect(view.deliveredVideoRemoval?.videoID == video.id)
     #expect(replay.selected?.video == .remote(video.id))
+    #expect(replay.selected?.duringTraining == false)
     #expect(!editingOpened)
     #expect(replay.selected?.badge.exerciseName == draft.displayExerciseName)
   }
@@ -218,6 +219,7 @@ struct AllDayVideoReplayTests {
     try view.inspect().find(ViewType.Button.self).tap()
     #expect(view.deliveredVideoRemoval?.videoID == video.id)
     #expect(replay.selected?.video == .remote(video.id))
+    #expect(replay.selected?.duringTraining == true)
   }
 
   private func color(of view: AllDaySetVideoButton) throws -> Color {

@@ -9,6 +9,9 @@ struct SetEntryVideoPlayerView: View {
   let badge: VideoBadgeInfo?
   var isInline = false
   var readOnly = false
+  var trainingReplay = false
+  var replaySources: VideoAttachmentViewModel?
+  var playbackMessage: String?
   var showsPlaybackError = true
   var onClose: (() -> Void)?
   var onReview: (() -> Void)?
@@ -20,7 +23,13 @@ struct SetEntryVideoPlayerView: View {
 
   var body: some View {
     Group {
-      if readOnly || (playback.state.isExpanded && !isInline) {
+      if trainingReplay {
+        VideoReplayStage(
+          playback: playback, badge: badge, saveButton: saveButton,
+          errorMessage: playbackMessage, close: { onClose?() }, retry: retry
+        )
+        .modifier(VideoBadgeExportFeedback(job: albumExport))
+      } else if readOnly || (playback.state.isExpanded && !isInline) {
         SetEntryVideoStage(playback: playback, role: .expanded)
           .ignoresSafeArea()
           .overlay(alignment: .top) {
@@ -63,11 +72,11 @@ struct SetEntryVideoPlayerView: View {
       }
     }
     .accessibilityAction(.escape) {
-      if readOnly { onClose?() } else { playback.state.handleBack() }
+      if readOnly || trainingReplay { onClose?() } else { playback.state.handleBack() }
     }
     #if os(macOS)
       .onExitCommand {
-        if readOnly { onClose?() } else { playback.state.handleBack() }
+        if readOnly || trainingReplay { onClose?() } else { playback.state.handleBack() }
       }
     #endif
   }
@@ -76,7 +85,17 @@ struct SetEntryVideoPlayerView: View {
       let asset = playback.player?.currentItem?.asset as? AVURLAsset
     else { return nil }
     return VideoBadgeSaveButton(isExporting: albumExport.isExporting) {
-      albumExport.start(sourceURL: asset.url, badge: badge)
+      if let replaySources, let id = playback.attachmentID, asset.url.isFileURL,
+        !FileManager.default.fileExists(atPath: asset.url.path)
+      {
+        Task {
+          let refreshed = try? await replaySources.playbackSource(attachmentID: id)
+          guard id == playback.attachmentID else { return }
+          albumExport.start(sourceURL: refreshed?.url ?? asset.url, badge: badge)
+        }
+      } else {
+        albumExport.start(sourceURL: asset.url, badge: badge)
+      }
     }
   }
 
@@ -233,7 +252,7 @@ private struct SetEntryVideoHeader: View {
 }
 
 #if os(iOS)
-  private struct SetEntryVideoSurface: UIViewRepresentable {
+  struct SetEntryVideoSurface: UIViewRepresentable {
     let playback: SetEntryVideoPlayer
     let role: SetEntryVideoPlayer.SurfaceRole
 
@@ -247,7 +266,7 @@ private struct SetEntryVideoHeader: View {
     }
   }
 
-  private final class SetEntryVideoLayerView: UIView {
+  final class SetEntryVideoLayerView: UIView {
     private let videoLayer = AVPlayerLayer()
     private weak var playback: SetEntryVideoPlayer?
     private var role: SetEntryVideoPlayer.SurfaceRole = .inline
@@ -275,7 +294,7 @@ private struct SetEntryVideoHeader: View {
     }
   }
 #elseif os(macOS)
-  private struct SetEntryVideoSurface: NSViewRepresentable {
+  struct SetEntryVideoSurface: NSViewRepresentable {
     let playback: SetEntryVideoPlayer
     let role: SetEntryVideoPlayer.SurfaceRole
 
@@ -289,7 +308,7 @@ private struct SetEntryVideoHeader: View {
     }
   }
 
-  private final class SetEntryVideoLayerView: NSView {
+  final class SetEntryVideoLayerView: NSView {
     private let videoLayer = AVPlayerLayer()
     private weak var playback: SetEntryVideoPlayer?
     private var role: SetEntryVideoPlayer.SurfaceRole = .inline

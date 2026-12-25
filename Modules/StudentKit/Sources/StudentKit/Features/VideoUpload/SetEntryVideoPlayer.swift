@@ -57,6 +57,27 @@ final class SetEntryVideoPlayer {
     if let target, target.player !== player { target.player = player }
   }
 
+  private var resumeAfterScrubbing: Bool?
+
+  func beginScrubbing() {
+    guard resumeAfterScrubbing == nil else { return }
+    resumeAfterScrubbing = state.isPlaying
+    state.pause()
+    player?.pause()
+  }
+
+  func endScrubbing() {
+    let resume = resumeAfterScrubbing == true
+    resumeAfterScrubbing = nil
+    if resume, !state.isPlaying, state.position < state.duration { togglePlayback() }
+  }
+
+  func pause() {
+    resumeAfterScrubbing = nil
+    state.pause()
+    player?.pause()
+  }
+
   func togglePlayback() {
     guard let player else { return }
     if !state.isPlaying, state.duration > 0, state.position >= state.duration {
@@ -106,6 +127,7 @@ final class SetEntryVideoPlayer {
   }
 
   func stop() {
+    resumeAfterScrubbing = nil
     monitor?.cancel()
     monitor = nil
     player?.pause()

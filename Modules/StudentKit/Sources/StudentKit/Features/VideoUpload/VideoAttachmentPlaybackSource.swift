@@ -19,7 +19,7 @@ enum VideoAttachmentPlaybackSource: Equatable, Sendable {
     switch self {
     case .local(let url):
       guard FileManager.default.fileExists(atPath: url.path) else {
-        throw VideoAttachmentPlaybackError.unavailable
+        return try await refreshRemoteURL(attachmentID)
       }
       return url
     case .remote:

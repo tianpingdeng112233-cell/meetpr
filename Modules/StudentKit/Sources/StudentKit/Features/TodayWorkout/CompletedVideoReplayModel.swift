@@ -9,6 +9,7 @@ final class CompletedVideoReplayModel {
     let id = UUID()
     let video: CompletedSetVideo
     let badge: VideoBadgeInfo
+    var duringTraining = false
   }
 
   private(set) var videos: [StudentVideo] = []
@@ -67,8 +68,8 @@ final class CompletedVideoReplayModel {
     return latest
   }
 
-  func open(_ video: CompletedSetVideo, badge: VideoBadgeInfo) {
-    selected = Request(video: video, badge: badge)
+  func open(_ video: CompletedSetVideo, badge: VideoBadgeInfo, duringTraining: Bool = false) {
+    selected = Request(video: video, badge: badge, duringTraining: duringTraining)
   }
 
   func review(for video: CompletedSetVideo) -> CoachFeedback? {

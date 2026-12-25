@@ -177,9 +177,30 @@ public final class VideoAttachmentViewModel {
     await manager.retry(attachmentID: record.id)
   }
 
-  public func remove(setLogID: UUID) async {
-    guard let state = rowStates[setLogID] else { return }
-    await manager.remove(attachmentID: state.attachment.id)
+  @discardableResult
+  public func remove(setLogID: UUID) async -> Bool {
+    guard let state = rowStates[setLogID] else { return false }
+    let id = state.attachment.id
+    guard await manager.remove(attachmentID: id, waitsForPendingBinding: true) else { return false }
+    apply(.removed(setLogID: setLogID, attachmentID: id))
+    return true
+  }
+
+  func replayRow(
+    draftID: UUID, trainingDate: Date, slot: VideoAttachment.SetSlot?, setID: UUID?,
+    attachmentID: UUID?
+  ) -> RowState? {
+    if let pending = pendingRowState(draftID: draftID, trainingDate: trainingDate, slot: slot) {
+      return pending
+    }
+    if let attachmentID,
+      let bound = rowStates.values.first(where: {
+        $0.attachment.id == attachmentID
+      })
+    {
+      return bound
+    }
+    return setID.flatMap { rowStates[$0] }
   }
 
   public func clearRetryError() {
