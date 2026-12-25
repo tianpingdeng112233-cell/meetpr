@@ -50,6 +50,6 @@ func allDayProjectionKeepsExplicitWeightAndEffort(mode: PlanLoadMode) throws {
   #expect(
     text.segments.map(\.load) == [
       mode == .bodyweight
-        ? studentCopy("自重+10", traditional: "自重+10", english: "Bodyweight+10") : "100"
+        ? studentCopy("自重+10", traditional: "自重+10", english: "BW+10") : "100"
     ])
 }
