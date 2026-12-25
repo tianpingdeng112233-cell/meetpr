@@ -43,7 +43,8 @@ import Testing
   #expect(model.expandedAllDayExerciseID == first)
   #expect(model.allDaySheet.first?.node == .completed)
   #expect(await model.toggleAllDayExercise(first))
-  #expect(model.expandedAllDayExerciseID == first)
+  #expect(model.expandedAllDayExerciseID == nil)
+  #expect(model.allDaySheet.first?.node == .completed)
 }
 
 @MainActor
@@ -127,7 +128,7 @@ import Testing
   #expect(model.allDaySheet.first?.node == .completed)
   #expect(model.expandedAllDayExerciseID == nil)
   #expect(await model.toggleAllDayExercise(first.id))
-  #expect(model.allDaySheet.first?.node == .current)
+  #expect(model.allDaySheet.first?.node == .completed)
   #expect(model.expandedAllDayExerciseID == first.id)
   #expect(model.currentDrafts?.first?.actualWeight == 90)
 }

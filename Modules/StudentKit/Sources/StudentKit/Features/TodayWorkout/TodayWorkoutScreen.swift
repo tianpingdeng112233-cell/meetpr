@@ -69,9 +69,10 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
   var onCycleOutlook: (() -> Void)?
 
   @State private var scrollTarget: UUID?
-  @State private var pendingScrollTarget: UUID?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var isManualScrolling = false
-  @State private var scrollBottom: CGFloat = 0
+  @State private var viewport = CGRect.zero
+  private var scrollBottom: CGFloat { viewport.maxY }
   @Environment(WorkoutKeypadSession.self) private var keypad: WorkoutKeypadSession?
   @State private var draggingDate = false
   @State private var feedbackExercises: [UUID] = []
@@ -104,10 +105,29 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
       if let onRefreshAsync { await onRefreshAsync() } else { onRefresh() }
     }
     .background(Color.MeetPR.bgBase)
-    .onGeometryChange(for: CGFloat.self) {
-      $0.frame(in: .global).maxY
+    .onGeometryChange(for: CGRect.self) {
+      $0.frame(in: .global)
     } action: {
-      scrollBottom = $0
+      viewport = $0
+    }
+    // The keypad lives outside the list. Close it with its exercise, or it keeps editing hidden rows.
+    // While a title is waiting to be measured, the handler below closes it: dismissing clears that request.
+    .onChange(of: accessoryViewModel?.expandedAllDayExerciseID) {
+      if accessoryViewModel?.exerciseScrollTarget == nil { keypad?.dismiss() }
+    }
+    .onPreferenceChange(ExerciseTitleKey.self) { title in
+      guard let title, let model = accessoryViewModel, model.exerciseScrollTarget == title.id
+      else { return }
+      model.didCheckExerciseTitle(title.id)
+      let panelTop = keypad?.panelTop ?? 0
+      keypad?.dismiss()
+      guard
+        title.needsScroll(
+          in: viewport, dockTop: completionDockTop, panelTop: panelTop > 0 ? panelTop : nil)
+      else { return }
+      withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+        scrollTarget = title.id
+      }
     }
   }
 

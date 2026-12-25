@@ -107,7 +107,8 @@ import Testing
     ).count
       == exercise.prescribedSets.count)
   #expect(await model.toggleAllDayExercise(exercise.id))
-  #expect(model.allDaySheet.first?.isCollapsed == false)
+  #expect(model.allDaySheet.first?.node == .completed)
+  #expect(model.expandedAllDayExerciseID == exercise.id)
   #expect(model.inlineCompletionFeedback == 1)
   #expect(model.inlineWarningFeedback == 0)
   #expect(

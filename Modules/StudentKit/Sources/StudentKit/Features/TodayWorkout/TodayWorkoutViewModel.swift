@@ -64,10 +64,17 @@ public final class TodayWorkoutViewModel {
     case rpe
   }
 
-  // Remember explicit exercise toggles, never snapshot other exercises' results.
+  // Only student-added exercises can have a manual completion override.
   private var exerciseChecks: [UUID: [UUID: Bool]] = [:]
   private var enteredTrainingDayID: UUID?
   var allDayExpansion: [UUID: UUID] = [:]
+  @ObservationIgnored var exerciseAdvanceSleep: @MainActor (Duration) async -> Void = {
+    try? await Task.sleep(for: $0)
+  }
+  @ObservationIgnored private var exerciseAdvanceTask: Task<Void, Never>?
+  private(set) var finishingExerciseID: UUID?
+  private(set) var exerciseScrollTarget: UUID?
+  @ObservationIgnored private var exerciseInteraction = 0
   var allDayWriting = false
   var allDayEffortChoices: [UUID: ActualEffortMode] = [:]
   let swipeHint: AllDaySwipeHint
@@ -293,6 +300,7 @@ public final class TodayWorkoutViewModel {
     guard canBrowsePlan, isSafe(), let entry = adjacentPlan(forward: forward),
       let studentID = currentStudentID
     else { return }
+    cancelExerciseAdvance()
     let canApply = navigationGuard(isSafe: isSafe)
     do {
       guard var plan = try await plans.fetchPlan(id: entry.id, studentID: studentID), canApply()
@@ -313,12 +321,23 @@ public final class TodayWorkoutViewModel {
     }
   }
 
+  // A nil selection asks the plan to choose a day. Compare again once it is resolved.
+  func prepareForWorkoutSelection(dayID: UUID?, studentID: UUID) {
+    guard currentStudentID != studentID || (dayID != nil && dayID != currentDay?.id) else {
+      return
+    }
+    cancelExerciseAdvance()
+    swipeHint.cancel()
+    lastRestSetID = nil
+  }
+
   func loadBrowsingDay(_ dayID: UUID?) async {
     guard browsingPastPlan || isPreviewingPlan, let studentID = currentStudentID,
       let plan = planProjection
     else {
       return
     }
+    prepareForWorkoutSelection(dayID: dayID, studentID: studentID)
     beginPlanLoad()
     _ = try? await applyPlan(
       plan, dayID: dayID, studentID: studentID,
@@ -327,6 +346,7 @@ public final class TodayWorkoutViewModel {
 
   func returnToCurrentPlan(isSafe: @escaping () -> Bool = { true }) async {
     guard canBrowsePlan, isSafe(), let studentID = currentStudentID else { return }
+    cancelExerciseAdvance()
     let canApply = navigationGuard(isSafe: isSafe)
     let cachedCurrent = handoffCurrentPlan ?? planProjection
     let fetched: StudentPlanView?
@@ -389,10 +409,7 @@ public final class TodayWorkoutViewModel {
     studentID: UUID,
     preloadedPlan: StudentPlanView? = nil
   ) async {
-    if currentStudentID != studentID || currentDay?.id != dayID {
-      swipeHint.cancel()
-      lastRestSetID = nil
-    }
+    prepareForWorkoutSelection(dayID: dayID, studentID: studentID)
     planNotices?.invalidate()
     prepareForLoad(studentID: studentID)
     editedDraftFields = [:]
@@ -461,6 +478,7 @@ public final class TodayWorkoutViewModel {
   }
 
   func refreshCurrentPlan(dayID: UUID?, studentID: UUID) async {
+    prepareForWorkoutSelection(dayID: dayID, studentID: studentID)
     planNotices?.invalidate()
     currentStudentID = studentID
     let ringSettings = restTimerSettings.ringSettings(for: studentID)
@@ -688,6 +706,7 @@ public final class TodayWorkoutViewModel {
     if let updated = plan.days.first(where: { $0.id == snapshot.day.id }) {
       snapshot.day = updated
     }
+    prepareForWorkoutSelection(dayID: snapshot.day.id, studentID: studentID)
     rememberDefaultDay(usesDefaultDay, selection: selection, activePlan: activePlan)
     planProjection = plan
     planDays = plan.days
@@ -1323,6 +1342,7 @@ public final class TodayWorkoutViewModel {
     allDayWriting = true
     defer { allDayWriting = false }
     restRing.completeToday()
+    cancelExerciseAdvance()
     for row in (currentDrafts ?? []) where row.isWarmup && row.actualWeight == nil {
       guard await removeStudentRow(id: row.id) else { return false }
     }
@@ -1362,12 +1382,21 @@ public final class TodayWorkoutViewModel {
     return progress.total > 0 && progress.remaining == 0
   }
 
-  private func finishIfAllRecorded(dayID: UUID) async {
-    guard let day = currentDay, day.id == dayID, day.completedAt == nil,
-      allPrescribedSetsRecorded
+  private func finishIfAllRecorded(dayID: UUID, afterBatch: Bool = false) async {
+    guard !allDayWriting || afterBatch, !isCompletionMutationInFlight,
+      let day = currentDay, day.id == dayID, let studentID = currentStudentID
     else { return }
-    restRing.completeToday()
-    _ = await completeDay(day, presentsCelebration: true)
+    if day.completedAt == nil, allPrescribedSetsRecorded {
+      cancelExerciseAdvance()
+      allDayExpansion[dayID] = nil
+      restRing.completeToday()
+      _ = await completeDay(day, presentsCelebration: true)
+    }
+    // The server can complete the day with the last write. Check locally before fetching
+    // that completion so it cannot suppress the reward. Queued writes refresh on receipt.
+    if setSyncQueue == nil {
+      await refreshCompletion(for: dayID, studentID: studentID)
+    }
   }
 
   /// Completes a specific day. Quick-log passes the day it wrote sets for, so
@@ -1814,7 +1843,7 @@ public final class TodayWorkoutViewModel {
   }
 
   private func replaceCurrentDay(_ day: StudentPlanDay, updatesPlanDays: Bool = true) {
-    // A new completion supersedes earlier manual reopens, but a later reopen must stick.
+    // Reset local student-added checks once when the day becomes complete.
     if currentDay?.id == day.id, currentDay?.completedAt == nil, day.completedAt != nil {
       exerciseChecks[day.id] = nil
     }
@@ -1906,7 +1935,8 @@ public final class TodayWorkoutViewModel {
   // UI merge together makes their required ordering explicit.
   // swiftlint:disable:next function_body_length
   private func performPersist(
-    rowIndex: Int, completed: Bool, failed: Bool, generation: Int, startsRestTimer: Bool
+    rowIndex: Int, completed: Bool, failed: Bool, generation: Int, startsRestTimer: Bool,
+    interaction: Int? = nil
   ) async -> Bool {
     guard let studentID = currentStudentID else {
       actionErrorMessage = StudentStrings.localized(.todayWorkoutViewModel003)
@@ -1978,12 +2008,11 @@ public final class TodayWorkoutViewModel {
         latestDrafts[rowIndex] = draft
       }
       state = .loaded(plan: plan, drafts: latestDrafts)
-      didSaveSet(draft, wasCompleted: previouslyCompleted, startsRestTimer: startsRestTimer)
+      didSaveSet(
+        draft, replacing: drafts[rowIndex], startsRestTimer: startsRestTimer,
+        canAdvance: interaction == exerciseInteraction)
 
       await finishIfAllRecorded(dayID: plan.id)
-      if !isCompletionMutationInFlight {
-        await refreshCompletion(for: plan.id, studentID: studentID)
-      }
 
       return true
     } catch {
@@ -2041,11 +2070,25 @@ public final class TodayWorkoutViewModel {
 
   public func skipRestTimer() { restRing.end() }
 
-  private func didSaveSet(_ row: SetRowDraft, wasCompleted: Bool, startsRestTimer: Bool) {
-    if startsRestTimer && row.completed && !row.failed && !wasCompleted {
+  private func didSaveSet(
+    _ row: SetRowDraft, replacing original: SetRowDraft, startsRestTimer: Bool,
+    canAdvance: Bool = true
+  ) {
+    if startsRestTimer && row.completed && !row.failed && !original.completed {
       lastRestSetID = row.id
     }
     prefillAllDayAnchors()
+    // Both a confirmed write and a durable queue insertion have updated currentDrafts here.
+    if row.needsTrainingResult, finishingExerciseID == row.planExerciseID {
+      cancelExerciseAdvance()
+    }
+    guard canAdvance, !allDayWriting, !row.isExtra, !row.isStudentAdded, !row.isWarmup,
+      original.needsTrainingResult, !row.needsTrainingResult,
+      currentDay?.completedAt != nil || !allPrescribedSetsRecorded,
+      expandedAllDayExerciseID == row.planExerciseID,
+      completedAllDayExerciseIDs.contains(row.planExerciseID)
+    else { return }
+    scheduleExerciseAdvance(after: row.planExerciseID)
   }
 
   var currentRestExercise: SetRowDraft? {
@@ -2446,6 +2489,7 @@ extension TodayWorkoutViewModel {
       return saved
     }
     let previous = pendingPersist
+    let interaction = exerciseInteraction
     // Queued work is only valid for the day it was submitted against: a day
     // switch reloads drafts and rowIndex would address the wrong set.
     let generation = loadGeneration
@@ -2454,7 +2498,7 @@ extension TodayWorkoutViewModel {
       guard let self, self.isCurrentLoad(generation) else { return false }
       return await self.performPersist(
         rowIndex: rowIndex, completed: completed, failed: failed, generation: generation,
-        startsRestTimer: startsRestTimer)
+        startsRestTimer: startsRestTimer, interaction: interaction)
     }
     pendingPersist = task
     return await task.value
@@ -2596,6 +2640,7 @@ extension TodayWorkoutViewModel {
     _ row: SetRowDraft, to drafts: [SetRowDraft], day: StudentPlanDay
   ) -> Bool {
     guard storeUnfilledDraft(row, day: day) else { return false }
+    cancelExerciseAdvance()
     state = .loaded(plan: day, drafts: drafts + [row])
     if let currentStudentID { swipeHint.offer(rowID: row.id, studentID: currentStudentID) }
     return true
@@ -2923,10 +2968,10 @@ extension TodayWorkoutViewModel {
     telemetry.logged(
       drafts[rowIndex], completed: completed, failed: failed, recorder: telemetry.capture())
     recordingGeneration += 1
-    let wasCompleted = drafts[rowIndex].completed
+    let original = drafts[rowIndex]
     drafts[rowIndex] = draft
     state = .loaded(plan: day, drafts: drafts)
-    didSaveSet(draft, wasCompleted: wasCompleted, startsRestTimer: startsRestTimer)
+    didSaveSet(draft, replacing: original, startsRestTimer: startsRestTimer)
     actionErrorMessage = nil
     return true
   }
@@ -3065,6 +3110,7 @@ extension TodayWorkoutViewModel {
   func enterTrainingPage() {
     guard let day = currentDay, enteredTrainingDayID != day.id else { return }
     cancelFinish()
+    cancelExerciseAdvance()
     enteredTrainingDayID = day.id
     allDayExpansion[day.id] = nil
     guard day.completedAt == nil, !pastDayIsReadOnly, canWrite(day) else { return }
@@ -3072,6 +3118,7 @@ extension TodayWorkoutViewModel {
   }
 
   func leaveTrainingPage() {
+    cancelExerciseAdvance()
     enteredTrainingDayID = nil
     cancelFinish()
   }
@@ -3080,6 +3127,7 @@ extension TodayWorkoutViewModel {
     guard !pastDayIsReadOnly else { return }
     guard let day = currentDay else { return }
     lastRestSetID = nil
+    cancelExerciseAdvance()
     if expandedAllDayExerciseID == exerciseID {
       allDayExpansion.removeValue(forKey: day.id)
     } else {
@@ -3092,7 +3140,7 @@ extension TodayWorkoutViewModel {
     let groups = Dictionary(grouping: currentDrafts ?? [], by: \.planExerciseID)
     return Set(
       groups.compactMap { id, rows in
-        let checked = exerciseChecks[day.id]?[id]
+        let checked = rows.first?.isStudentAdded == true ? exerciseChecks[day.id]?[id] : nil
         if checked == false && canWrite(day) { return nil }
         let work = rows.filter { !$0.isWarmup && !$0.isBlankAddedRow }
         if work.isEmpty { return checked == true ? id : nil }
@@ -3145,22 +3193,78 @@ extension TodayWorkoutViewModel {
       drafts: currentDrafts ?? [], collapsed: completedAllDayExerciseIDs)
   }
 
+  func cancelExerciseAdvance() {
+    exerciseScrollTarget = nil
+    exerciseInteraction += 1
+    exerciseAdvanceTask?.cancel()
+    exerciseAdvanceTask = nil
+    finishingExerciseID = nil
+  }
+
+  private func scheduleExerciseAdvance(after exerciseID: UUID) {
+    guard let day = currentDay, completionPhase == nil, !isCompletionMutationInFlight else {
+      return
+    }
+    cancelExerciseAdvance()
+    finishingExerciseID = exerciseID
+    exerciseAdvanceTask = Task { [weak self, exerciseAdvanceSleep] in
+      await exerciseAdvanceSleep(.milliseconds(600))
+      guard !Task.isCancelled, let self else { return }
+      self.finishingExerciseID = nil
+      self.exerciseAdvanceTask = nil
+      guard self.currentDay?.id == day.id, self.expandedAllDayExerciseID == exerciseID else {
+        return
+      }
+      self.advanceExercise(after: exerciseID, day: day)
+    }
+  }
+
+  private func advanceExercise(after exerciseID: UUID, day: StudentPlanDay) {
+    guard let currentDay, currentDay.id == day.id, completionPhase == nil,
+      !isCompletionMutationInFlight, !pastDayIsReadOnly
+    else { return }
+    let groups = allDaySheet
+    guard let index = groups.firstIndex(where: { $0.id == exerciseID }),
+      groups[index].node == .completed
+    else { return }
+    if currentDay.completedAt != nil {
+      allDayExpansion[day.id] = nil
+      return
+    }
+    let next =
+      groups.suffix(from: index + 1).first { $0.node != .completed }
+      ?? groups.prefix(index).first { $0.node != .completed }
+    allDayExpansion[day.id] = next?.id
+    exerciseScrollTarget = next?.id
+  }
+
+  func didCheckExerciseTitle(_ id: UUID) {
+    if exerciseScrollTarget == id { exerciseScrollTarget = nil }
+  }
+
   func toggleAllDayExercise(_ exerciseID: UUID) async -> Bool {
-    guard !pastDayIsReadOnly else { return false }
-    guard let day = currentDay, !allDayWriting,
-      canWrite(day)
+    guard !pastDayIsReadOnly, let day = currentDay, !allDayWriting, canWrite(day)
     else { return false }
-    if completedAllDayExerciseIDs.contains(exerciseID) {
+    guard let group = allDaySheet.first(where: { $0.id == exerciseID }) else { return false }
+    let added = group.rows.first?.isStudentAdded == true
+    if group.node == .completed && !added {
+      toggleAllDayExpansion(exerciseID)
+      return true
+    }
+    cancelExerciseAdvance()
+    if group.node == .completed {
       exerciseChecks[day.id, default: [:]][exerciseID] = false
       allDayExpansion[day.id] = exerciseID
       return true
     }
     allDayWriting = true
     defer { allDayWriting = false }
+    // A final prescription can complete the day. Save extras first and settle only once.
     let ids = (currentDrafts ?? []).filter {
       $0.planExerciseID == exerciseID && !$0.isBlankAddedRow && $0.needsTrainingResult
         && (!$0.isWarmup || $0.actualWeight != nil)
-    }.map(\.id)
+    }.sorted { $0.isExtra && !$1.isExtra }.map(\.id)
+    let interaction = exerciseInteraction
     let operation = telemetry.operation("exercise", day: day.id)
     var changed = 0
     defer { telemetry.finish(operation, affected: changed) }
@@ -3174,9 +3278,12 @@ extension TodayWorkoutViewModel {
       telemetry.result(row, operation: operation, outcome: "completed")
     }
     guard currentDay?.id == day.id else { return false }
-    exerciseChecks[day.id, default: [:]][exerciseID] = true
-    allDayExpansion[day.id] =
-      allDaySheet.drop(while: { $0.id != exerciseID }).dropFirst().first?.id
+    if added {
+      exerciseChecks[day.id, default: [:]][exerciseID] = true
+    } else if changed > 0 {
+      await finishIfAllRecorded(dayID: day.id, afterBatch: true)
+    }
+    if interaction == exerciseInteraction { advanceExercise(after: exerciseID, day: day) }
     inlineCompletionFeedback += 1
     return true
   }
@@ -3225,6 +3332,7 @@ extension TodayWorkoutViewModel {
       !allDayWriting, !isCompletionMutationInFlight, completionPhase == nil,
       finishConfirmation == nil
     else { return }
+    cancelExerciseAdvance()
     if remindsBeforeFinishing, TrainingSetProgress(currentDrafts ?? []).remaining > 0 {
       confirmingDayID = day.id
     } else {
