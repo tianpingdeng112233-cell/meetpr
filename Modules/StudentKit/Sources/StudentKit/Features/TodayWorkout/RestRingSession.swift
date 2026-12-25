@@ -11,8 +11,6 @@ final class RestRingSession {
   private(set) var model = RestRingModel()
   var settings = RestRingSettings()
   var presentation: Presentation?
-  private var hintIsVisible = false
-  var showsHint: Bool { settings.showsHint || hintIsVisible }
   private(set) var clock: Date
   private var foreground = true
   private var pendingBackgroundCompletion = false
@@ -51,7 +49,6 @@ final class RestRingSession {
     guard configuredStudent != student else { return }
     if configuredStudent != nil { end() }
     presentation = nil
-    hintIsVisible = false
     configuredStudent = student
     self.settings = settings
     self.persist = persist
@@ -60,7 +57,6 @@ final class RestRingSession {
 
   func updatePresentationContext(isTrainable: Bool, hasOtherPresentation: Bool) {
     guard isTrainable, !hasOtherPresentation else {
-      hintIsVisible = false
       if presentation == .firstSettings { presentation = nil }
       return
     }
@@ -74,19 +70,7 @@ final class RestRingSession {
     persist(settings)
   }
 
-  func hintDidAppear() {
-    guard settings.showsHint, presentation == nil else { return }
-    hintIsVisible = true
-    settings.didPresentHint()
-    persist(settings)
-  }
-
-  func hintDidDisappear() {
-    hintIsVisible = false
-  }
-
   private func useRing() {
-    hintIsVisible = false
     settings.useRing()
     persist(settings)
   }

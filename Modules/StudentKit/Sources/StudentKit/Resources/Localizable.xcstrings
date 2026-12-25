@@ -36000,6 +36000,29 @@
         }
       }
     },
+    "student.restRingHoldToReopen": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按可再次打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按可再次打開"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold to reopen"
+          }
+        }
+      }
+    },
     "student.restRingMain": {
       "extractionState": "manual",
       "localizations": {
@@ -36249,29 +36272,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rest\nover"
-          }
-        }
-      }
-    },
-    "student.restRingHint": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "轻点开始休息\n长按设置时长"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "輕點開始休息\n長按設定時長"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap to start resting\nHold to set duration"
           }
         }
       }
