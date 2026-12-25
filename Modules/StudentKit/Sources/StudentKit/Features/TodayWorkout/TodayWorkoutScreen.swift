@@ -51,7 +51,6 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
   var accessoryPreviousLogs: [UUID: [Int: StudentSetLog]] = [:]
   var sequencePage: TrainingSequencePage?
   var gymDayToday: Date = WorkoutDatePolicy.gymDayToday()
-  var restTimerHeight: CGFloat = 0
   var completionDockTop: CGFloat?
   var videoFailureCount = 0
   var onRetryVideos: () -> Void = {}
@@ -171,7 +170,7 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
     }
     .padding(.horizontal, MeetPRSpacing.pageHorizontal)
     .padding(.top, MeetPRSpacing.point6)
-    .padding(.bottom, MeetPRSpacing.point28 + inlineCompletionBottomInset)
+    .padding(.bottom, MeetPRSpacing.point28 + completionBottomInset(scrollBottom: scrollBottom))
     .background {
       if keypad?.allowsBackgroundInteraction == true {
         Button {
@@ -187,13 +186,9 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
 
   // Reserve only the dock's actual overlap if NavigationStack does not forward
   // its inset. When safeAreaInset already shrinks the scroll view, this is zero.
-  private var inlineCompletionBottomInset: CGFloat {
-    guard case .workout(let presentation) = content else { return 0 }
-    if case .completed = dayState, let completionDockTop {
-      return max(0, scrollBottom - completionDockTop)
-    }
-    let completion = presentation.completionAvailability(isEditable: dayState.isEditable)
-    return completion.button && !completion.sticky ? restTimerHeight : 0
+  func completionBottomInset(scrollBottom: CGFloat) -> CGFloat {
+    guard let completionDockTop else { return 0 }
+    return max(0, scrollBottom - completionDockTop)
   }
 
   @ViewBuilder
