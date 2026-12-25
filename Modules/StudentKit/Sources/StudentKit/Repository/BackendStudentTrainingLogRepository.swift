@@ -116,12 +116,12 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
       let planned = response.planned.map { $0.toDomain() }
       let saved: Void? = try? await cache.save(
         logs: planned, studentID: studentID, from: from, endDate: endDate)
-      let snapshot = await cache.saveAddedLogs(
+      let added = await cache.saveAddedLogs(
         response.added, studentID: studentID, days: from..<endDate, started: started)
-      let authoritative = saved != nil && snapshot.isAuthoritative
+      // The server answered. Failing to store self-added sets must not hold up the sync queue.
       result = StudentWorkoutLogs(
-        planned: planned, added: snapshot.logs, isAuthoritative: authoritative,
-        isCompleteLedger: authoritative && range.lowerBound <= Date(timeIntervalSince1970: 0))
+        planned: planned, added: added, isAuthoritative: saved != nil,
+        isCompleteLedger: saved != nil && range.lowerBound <= Date(timeIntervalSince1970: 0))
     } catch {
       // Without the planned rows every recorded set would look undone.
       guard let planned = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate)

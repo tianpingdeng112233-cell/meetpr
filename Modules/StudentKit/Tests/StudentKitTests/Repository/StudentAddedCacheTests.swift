@@ -319,7 +319,7 @@ func deletedAddedLogStaysGoneAcrossRangesAndLateFetch(withVideo: Bool) async thr
   }
 }
 
-@Test func failedAddedLogWriteCannotReturnAuthoritativeSnapshot() async throws {
+@Test func unwritableAddedFileKeepsRowsWithoutHoldingUpSync() async throws {
   let fixture = AddedLogFixture(day: UUID(), exercise: UUID())
   defer { try? FileManager.default.removeItem(at: fixture.directory) }
   // Only the added file is unwritable. The planned cache can still be used offline.
@@ -331,8 +331,8 @@ func deletedAddedLogStaysGoneAcrossRangesAndLateFetch(withVideo: Bool) async thr
   let result = try await repository.fetchAllLogs(studentID: fixture.student, in: fixture.range)
   #expect(result.planned.map(\.id) == [plannedID])
   #expect(result.added.map(\.id) == [fixture.setID])
-  #expect(!result.isAuthoritative)
-  #expect(!result.isCompleteLedger)
+  // The sync queue refuses to renumber sets from a snapshot that is not authoritative.
+  #expect(result.isAuthoritative)
 }
 
 @Test func recordedAddedSetOverridesDiskWithoutHidingOtherSets() async throws {
