@@ -261,12 +261,13 @@ extension TrainingPageTests {
       try gate.request(dayID: dayID, actualCompletionDate: "2026-12-26", finishLater: later)
     }
     try changeChoice()
+    #expect(gate.fill(dayID: dayID) == (later ? nil : fill))
     try gate.request(
       dayID: dayID, actualCompletionDate: date, fill: later ? nil : [], finishLater: later)
     let restored = try WorkoutCompletionGate(studentID: student, storage: storage)
     #expect(restored.pendingDays == [dayID])
     #expect(restored.finishesLater(dayID: dayID) == later)
-    #expect(restored.fill(dayID: dayID) == (later ? nil : fill))
+    #expect(restored.fill(dayID: dayID) == (later ? nil : []))
   }
 
   @Test func finishLaterOldDayShowsOnlyActionableExerciseChecks() async throws {

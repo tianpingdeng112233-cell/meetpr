@@ -311,6 +311,7 @@ extension TodayWorkoutViewModel {
         AccessoryWeightHistory.apply(
           to: makeDraft(
             exercise: exercise, set: set, existingLogs: existingLogs,
+            completedDay: day.completedAt != nil,
             suggestions: historyWeightPrefillEnabled ? suggestions : [],
             onboardingProfile: onboardingProfile),
           previousWeight: accessoryHistory[exercise.id]?[set.setIndex]?.weightKg)
@@ -323,12 +324,18 @@ extension TodayWorkoutViewModel {
     exercise: StudentPlanExercise,
     set: PrescribedSet,
     existingLogs: [StudentSetLog],
+    completedDay: Bool = false,
     suggestions: [SetWeightSuggestionRecord] = [],
     onboardingProfile: OnboardingProfile? = nil
   ) -> SetRowDraft {
-    let existingLog = existingLogs.first {
+    let log = existingLogs.first {
       $0.planExerciseID == exercise.id && $0.setIndex == set.setIndex
     }
+    // A cached unfinished edit may predate the completion in the plan.
+    let fill = completedDay ? set.planFill(replacing: log) : nil
+    let existingLog = fill == nil ? log : nil
+    // "Mark all done" saved the student's numbers; a silent finish saved the prescription.
+    let values = fill == "hold" ? log : existingLog
     let suggestedWeight: Decimal?
     if set.topSetDropKg == nil, set.allowsWeightSuggestion, case .rpe = set.intensity {
       suggestedWeight = suggestions.first { $0.planSetID == set.id }?.weightKg
@@ -351,14 +358,14 @@ extension TodayWorkoutViewModel {
       ),
       planExerciseSortOrder: exercise.sequenceIndex,
       prescribed: set,
-      actualWeight: existingLog == nil ? (set.weightKg ?? suggestedWeight) : existingLog?.weightKg,
-      actualReps: existingLog?.reps ?? set.reps ?? set.repsMax,
-      actualRPE: existingLog == nil ? set.initialRPE : existingLog?.rpe,
-      actualRIR: existingLog == nil ? set.initialRIR : existingLog?.actualRIR,
-      completed: existingLog?.completed ?? false,
+      actualWeight: values == nil ? (set.weightKg ?? suggestedWeight) : values?.weightKg,
+      actualReps: values?.reps ?? set.reps ?? set.repsMax,
+      actualRPE: values == nil ? set.initialRPE : values?.rpe,
+      actualRIR: values == nil ? set.initialRIR : values?.actualRIR,
+      completed: existingLog?.completed ?? (fill != nil),
       failed: existingLog?.failed ?? false,
-      filledBy: existingLog?.filledBy,
-      assumed: existingLog?.assumed ?? false,
+      filledBy: existingLog?.filledBy ?? fill,
+      assumed: existingLog?.assumed ?? (fill != nil),
       loggedSetID: existingLog?.id,
       recordedAt: existingLog?.loggedAt, loggedDate: existingLog?.loggedDate
     )
@@ -378,6 +385,10 @@ extension TodayWorkoutViewModel {
 }
 
 extension PrescribedSet {
+  func planFill(replacing log: StudentSetLog?) -> String? {
+    log?.needsTrainingResult == false ? nil : filledBy
+  }
+
   // Newly visible targets must not become the student's recorded effort.
   private var seedsEffort: Bool { weightRange == nil && !isCanonicalBodyweight }
   var initialRPE: Decimal? { seedsEffort ? rpe : nil }

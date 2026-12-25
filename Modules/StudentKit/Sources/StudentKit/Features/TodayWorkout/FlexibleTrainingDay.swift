@@ -13,6 +13,7 @@ enum FlexibleTrainingDay {
     guard let stored = days.first(where: { $0.id == day.id }) else { return false }
     guard let date = day.completedAt ?? stored.completedAt else { return !pastPlan }
     guard (day.completionSource ?? stored.completionSource) != "backfill" else { return false }
+    if row?.isPlanOnlyFill == true { return false }
     if StudentSetLog.gymDay(of: date, calendar: calendar)
       == StudentSetLog.gymDay(of: now, calendar: calendar)
     {
@@ -30,4 +31,9 @@ enum FlexibleTrainingDay {
     guard latest?.id == dayID, let date = latest?.completedAt else { return false }
     return now.timeIntervalSince(date) < completionUndoWindow
   }
+}
+
+extension TodayWorkoutSetRowDraft {
+  // A plan marker alone cannot identify the server record for an edit.
+  var isPlanOnlyFill: Bool { prescribed.filledBy != nil && filledBy != nil && !hasSavedRecord }
 }

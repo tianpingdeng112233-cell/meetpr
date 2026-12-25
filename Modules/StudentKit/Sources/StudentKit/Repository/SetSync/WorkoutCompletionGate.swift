@@ -61,9 +61,12 @@ import RepositoryContracts
   }
 
   let studentID: UUID
+  var recoveryLogs: (any StudentAddedLogRepository)?
+  var onDiscardFinishLater: (@MainActor (UUID, Date?) -> Void)?
   private let storage: any SetSyncStorage
   private var intents: [Intent]
   private var inFlight: Set<UUID> = []
+  private var clearedInFlight: Set<UUID> = []
   private var active = true
   private var generation = 0
 
@@ -112,12 +115,12 @@ import RepositoryContracts
       guard previous.actualCompletionDate == actualCompletionDate else {
         throw PlanDayCompletionError.unavailable
       }
-      // A nil fill on an automatic completion is distinct from an explicit
-      // "mark all done", even when that choice has no overrides.
-      let changedChoice =
+      // An explicit "mark all done" captures the current rows, including an
+      // empty override list. Automatic retries read the saved intent directly.
+      let changed =
         (previous.finishLater == true) != finishLater
-        || (previous.fill == nil && fill != nil)
-      guard previous.preparingSets == true || changedChoice else { return }
+        || (fill != nil && previous.fill != fill)
+      guard previous.preparingSets == true || changed else { return }
       guard previous.completedAt == nil, !inFlight.contains(dayID) else {
         throw PlanDayCompletionError.unavailable
       }
@@ -139,6 +142,32 @@ import RepositoryContracts
     intents = next
   }
 
+  func discardFinishLater(dayID: UUID) throws {
+    guard finishesLater(dayID: dayID), pendingDays.contains(dayID) else { return }
+    // Stop a suspended preflight, but keep the slot and video receipt route
+    // until an already-sent completion has a definitive outcome.
+    if inFlight.contains(dayID) {
+      clearedInFlight.insert(dayID)
+      try save(intents)
+      return
+    }
+    let localCompletion = videoWait(dayID: dayID)?.startedAt
+    try forget(dayID: dayID)
+    onDiscardFinishLater?(dayID, localCompletion)
+  }
+
+  func canResume(dayID: UUID) -> Bool {
+    pendingDays.contains(dayID) && !clearedInFlight.contains(dayID)
+  }
+
+  private func finishAttempt(dayID: UUID) {
+    inFlight.remove(dayID)
+    guard clearedInFlight.remove(dayID) != nil, pendingDays.contains(dayID) else { return }
+    let localCompletion = videoWait(dayID: dayID)?.startedAt
+    intents.removeAll { $0.dayID == dayID }
+    onDiscardFinishLater?(dayID, localCompletion)
+  }
+
   func forget(dayID: UUID) throws {
     guard active else { throw CancellationError() }
     let next = intents.filter { $0.dayID != dayID }
@@ -157,12 +186,14 @@ import RepositoryContracts
     else { return nil }
     inFlight.insert(dayID)
     let sendingGeneration = generation
-    defer { inFlight.remove(dayID) }
+    defer { finishAttempt(dayID: dayID) }
     let result: PlanDayCompletion
     do {
       result = try await complete()
     } catch {
-      if active, generation == sendingGeneration, Self.definitelyRejected(error) {
+      if active, generation == sendingGeneration, !clearedInFlight.contains(dayID),
+        Self.definitelyRejected(error)
+      {
         try resetRejectedResume(dayID: dayID)
       }
       throw error
@@ -177,7 +208,14 @@ import RepositoryContracts
     } else {
       next.removeAll { $0.dayID == dayID }
     }
-    try save(next)
+    do {
+      try save(next)
+    } catch {
+      // The server accepted this cleared attempt. Keep its receipt for the
+      // next notification pass even if storage is temporarily unavailable.
+      if clearedInFlight.contains(dayID) { intents = next }
+      throw error
+    }
     intents = next
     return result
   }
@@ -236,6 +274,48 @@ import RepositoryContracts
   }
 
   private func save(_ next: [Intent]) throws {
-    try storage.write(JSONEncoder().encode(next), account: studentID, name: "completion")
+    // Keep a cleared attempt in memory only. A restart may recover its real
+    // receipt, but must never replay it against newly recorded sets.
+    let durable = next.filter { $0.completedAt != nil || !clearedInFlight.contains($0.dayID) }
+    try storage.write(JSONEncoder().encode(durable), account: studentID, name: "completion")
+  }
+}
+
+extension SetSyncQueue {
+  /// A response may have been lost before process death. If the day is still
+  /// open, a restored "do later" needs at least one confirmed prescribed result.
+  func recoveredCompletion(dayID: UUID, plans: any StudentPlanRepository) async throws
+    -> PlanDayCompletion?
+  {
+    let day: StudentPlanDay?
+    if completionGate.finishesLater(dayID: dayID) {
+      let initialRevision = revision
+      guard let plan = try await plans.fetchPlan(containing: dayID, studentID: studentID),
+        let target = plan.days.first(where: { $0.id == dayID })
+      else { throw CancellationError() }
+      if target.completedAt == nil {
+        guard let logs = completionGate.recoveryLogs else { throw CancellationError() }
+        let history = try await logs.fetchAllLogs(
+          studentID: studentID, in: TodayWorkoutViewModel.planRange(for: plan, now: Date()))
+        guard history.isAuthoritative, revision == initialRevision, !Task.isCancelled,
+          completionGate.finishesLater(dayID: dayID), pendingCount(dayID: dayID) == 0
+        else { throw CancellationError() }
+        let rows = TodayWorkoutViewModel.makeDrafts(for: target, existingLogs: history.planned)
+        guard TrainingSetProgress(rows).done > 0 else {
+          try completionGate.discardFinishLater(dayID: dayID)
+          throw CancellationError()
+        }
+      }
+      day = target
+    } else {
+      guard completionGate.fill(dayID: dayID) == nil,
+        completionGate.actualCompletionDate(dayID: dayID) == nil
+      else { return nil }
+      day = try await plans.fetchDay(studentID: studentID, dayID: dayID)
+    }
+    guard let day, let date = day.completedAt else { return nil }
+    return PlanDayCompletion(
+      id: dayID, dayID: dayID, studentID: studentID,
+      source: day.completionSource ?? "manual", completedAt: date)
   }
 }

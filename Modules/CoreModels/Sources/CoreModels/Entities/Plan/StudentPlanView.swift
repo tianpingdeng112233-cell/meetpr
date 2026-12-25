@@ -263,6 +263,7 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
   public let restSeconds: Int?
   /// Original student-visible coach cue for this set (spec 043 §G).
   public let coachNote: String?
+  public let filledBy: String?
 
   public init(
     id: UUID,
@@ -284,7 +285,8 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     repsMax: Int? = nil,
     rpe: Decimal? = nil,
     restSeconds: Int? = nil,
-    coachNote: String? = nil
+    coachNote: String? = nil,
+    filledBy: String? = nil
   ) {
     self.id = id
     self.setIndex = setIndex
@@ -309,6 +311,7 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     self.repsMax = repsMax
     self.restSeconds = restSeconds
     self.coachNote = coachNote
+    self.filledBy = filledBy
   }
 
   public init(from decoder: Decoder) throws {
@@ -347,6 +350,7 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
       ?? (loadMode == .bodyweight)
     restSeconds = try container.decodeIfPresent(Int.self, forKey: .restSeconds)
     coachNote = try container.decodeIfPresent(String.self, forKey: .coachNote)
+    filledBy = try container.decodeIfPresent(String.self, forKey: .filledBy)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -373,18 +377,18 @@ public struct PrescribedSet: Codable, Hashable, Sendable, Identifiable {
     try container.encodeDecimalStringIfPresent(rpe, forKey: .rpe)
     try container.encodeIfPresent(restSeconds, forKey: .restSeconds)
     try container.encodeIfPresent(coachNote, forKey: .coachNote)
+    try container.encodeIfPresent(filledBy, forKey: .filledBy)
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
-    case setIndex, setNumber
-    case setType
+    case setIndex, setNumber, setType
     case weightKg
     case intensity
     case weightRange, usesLegacyBodyweightMarker
     case topSetDropKg, percentageAnchor, loadMode
     case refRowKey, refSetNumber, refActualKg, pctLift
-    case reps, repsMax, rpe, restSeconds, coachNote
+    case reps, repsMax, rpe, restSeconds, coachNote, filledBy
   }
 
   /// Compatibility accessor for legacy RPE-only consumers. Other intensity

@@ -8,7 +8,10 @@ import RepositoryContracts
   private weak var queue: SetSyncQueue?
   let videos: VideoUploadManager
   private let plans: any StudentPlanRepository
-  var recoveryLogs: (any StudentAddedLogRepository)?
+  var recoveryLogs: (any StudentAddedLogRepository)? {
+    get { queue?.completionGate.recoveryLogs }
+    set { queue?.completionGate.recoveryLogs = newValue }
+  }
   private(set) var completed: [UUID: PlanDayCompletion] = [:]
   private(set) var revision = 0
   var isCurrentAccount: @MainActor () async -> Bool = { true }
@@ -100,18 +103,15 @@ import RepositoryContracts
     dayID: UUID, wait: WorkoutCompletionGate.VideoWait,
     queue: SetSyncQueue, generation: Int
   ) async throws -> PlanDayCompletion {
-    if queue.completionGate.fill(dayID: dayID) == nil,
-      queue.completionGate.actualCompletionDate(dayID: dayID) == nil,
-      let day = try await plans.fetchDay(studentID: queue.studentID, dayID: dayID),
-      let date = day.completedAt
-    {
-      return PlanDayCompletion(
-        id: dayID, dayID: dayID, studentID: queue.studentID,
-        source: day.completionSource ?? "manual", completedAt: date)
+    let laterRevision = queue.completionGate.finishesLater(dayID: dayID) ? queue.revision : nil
+    if let result = try await queue.recoveredCompletion(dayID: dayID, plans: plans) {
+      return result
     }
     // Both groups and videos may have changed while the plan read was suspended.
     let latest = try await dayVideos(dayID: dayID, wait: wait, queue: queue)
     guard active, generation == self.generation, await isCurrentAccount(),
+      queue.completionGate.canResume(dayID: dayID),
+      laterRevision == nil || laterRevision == queue.revision,
       queue.pendingCount(dayID: dayID) == 0, latest.delivered
     else { throw CancellationError() }
     return try await plans.completeDay(

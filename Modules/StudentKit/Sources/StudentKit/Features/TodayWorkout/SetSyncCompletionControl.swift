@@ -27,28 +27,36 @@ struct SetSyncCompletionControl: View {
       }
       .accessibilityIdentifier("setSync.syncing")
     case .failed:
-      VStack(spacing: MeetPRSpacing.space3) {
-        HStack(alignment: .top, spacing: MeetPRSpacing.space2) {
-          Image(systemName: "exclamationmark.triangle.fill")
-          VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
-            Text(StudentStrings.localized(.setSyncFailedTitle)).bold()
-            Text(StudentStrings.localized(.setSyncFailedBody)).font(.subheadline)
-              .foregroundStyle(Color.MeetPR.textSecondary)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.body)
-        .foregroundStyle(Color.MeetPR.failure)
-        .padding(MeetPRSpacing.space4)
-        .background(Color.MeetPR.failureSoft, in: .rect(cornerRadius: MeetPRRadius.control))
-        Button(StudentStrings.localized(.setSyncRetry), action: onComplete)
-          .font(.body).bold()
-          .frame(maxWidth: .infinity)
-          .frame(minHeight: MeetPRSpacing.point52)
-          .foregroundStyle(Color.MeetPR.inkOnGold)
-          .background(Color.MeetPR.goldCTA, in: .capsule)
-      }
-      .accessibilityIdentifier("setSync.failed")
+      SetSyncFailureControl(onRetry: onComplete)
     }
+  }
+}
+
+struct SetSyncFailureControl: View {
+  let onRetry: () -> Void
+
+  var body: some View {
+    VStack(spacing: MeetPRSpacing.space3) {
+      HStack(alignment: .top, spacing: MeetPRSpacing.space2) {
+        Image(systemName: "exclamationmark.triangle.fill")
+        VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
+          Text(StudentStrings.localized(.setSyncFailedTitle)).bold()
+          Text(StudentStrings.localized(.setSyncFailedBody)).font(.subheadline)
+            .foregroundStyle(Color.MeetPR.textSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .font(.body)
+      .foregroundStyle(Color.MeetPR.failure)
+      .padding(MeetPRSpacing.space4)
+      .background(Color.MeetPR.failureSoft, in: .rect(cornerRadius: MeetPRRadius.control))
+      Button(StudentStrings.localized(.setSyncRetry), action: onRetry)
+        .font(.body).bold()
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: MeetPRSpacing.point52)
+        .foregroundStyle(Color.MeetPR.inkOnGold)
+        .background(Color.MeetPR.goldCTA, in: .capsule)
+    }
+    .accessibilityIdentifier("setSync.failed")
   }
 }

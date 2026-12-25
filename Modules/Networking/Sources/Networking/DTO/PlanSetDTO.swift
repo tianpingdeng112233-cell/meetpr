@@ -28,6 +28,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
   public let restSeconds: Int?
   /// Student-visible coach cue (spec 043 §G); `nil` from pre-043 backends.
   public let coachNote: String?
+  public let filledBy: String?
   public let createdAt: Date
 
   public init(
@@ -56,6 +57,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     setType: SetType,
     restSeconds: Int? = nil,
     coachNote: String? = nil,
+    filledBy: String? = nil,
     createdAt: Date
   ) {
     self.id = id
@@ -83,6 +85,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     self.setType = setType
     self.restSeconds = restSeconds
     self.coachNote = coachNote
+    self.filledBy = filledBy
     self.createdAt = createdAt
   }
 
@@ -116,6 +119,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     setType = try container.decode(SetType.self, forKey: .setType)
     restSeconds = try container.decodeIfPresent(Int.self, forKey: .restSeconds)
     coachNote = try container.decodeIfPresent(String.self, forKey: .coachNote)
+    filledBy = try container.decodeIfPresent(String.self, forKey: .filledBy)
     createdAt = try container.decode(Date.self, forKey: .createdAt)
   }
 
@@ -146,6 +150,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     try container.encode(setType, forKey: .setType)
     try container.encodeIfPresent(restSeconds, forKey: .restSeconds)
     try container.encodeIfPresent(coachNote, forKey: .coachNote)
+    try container.encodeIfPresent(filledBy, forKey: .filledBy)
     try container.encode(createdAt, forKey: .createdAt)
   }
 
@@ -164,6 +169,7 @@ public struct PlanSetDTO: Codable, Equatable, Sendable {
     case setType
     case restSeconds
     case coachNote
+    case filledBy
     case createdAt
   }
 }

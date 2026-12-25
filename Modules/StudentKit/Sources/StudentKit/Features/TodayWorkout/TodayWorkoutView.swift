@@ -218,15 +218,15 @@ public struct TodayWorkoutView: View {
         if showing { weekDates?.commit() }
       }
       .overlay {
-        if let day = currentDay, viewModel.finishedOpenSetsDayID == day.id, isVisible {
+        if let day = currentDay, viewModel.confirmedOpenSetsDayID == day.id, isVisible {
           PlanNoticeToast(text: StudentStrings.localized(.openSetsDone), dockTop: completionDockTop)
         } else if let planNotices, let toast = planNotices.toast, isVisible {
           PlanNoticeToast(
             text: PlanNoticeText(toast, coach: nil).toast, dockTop: completionDockTop)
         }
       }
-      .task(id: viewModel.finishedOpenSetsDayID) {
-        guard viewModel.finishedOpenSetsDayID != nil else { return }
+      .task(id: viewModel.confirmedOpenSetsDayID) {
+        guard viewModel.confirmedOpenSetsDayID != nil else { return }
         try? await Task.sleep(for: .seconds(2))
         if !Task.isCancelled { viewModel.clearFinishedOpenSets() }
       }
@@ -461,6 +461,7 @@ public struct TodayWorkoutView: View {
                 || viewModel.setSyncQueue?.completionGate.pendingDays.contains(presentation.day.id)
                   == true,
               coordinator: viewModel.setSyncCompletion,
+              onRetrySets: viewModel.retryRejectedSets,
               videoCompletion: videoCompletionPresentation, onRetryVideos: retryDayVideos
             )
             .id(presentation.day.id)

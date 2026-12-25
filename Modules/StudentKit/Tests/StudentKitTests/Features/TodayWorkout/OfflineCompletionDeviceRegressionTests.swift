@@ -264,7 +264,8 @@ extension OfflineCompletionDeviceRegressionTests {
     }
   }
 
-  @Test func finishLaterRetrySendsTheStoredFillForTheSameChoice() async throws {
+  @Test(arguments: [false, true])
+  func finishLaterRetryUsesVisibleFillForTheSameChoice(hadOverride: Bool) async throws {
     let student = StudentDemoSeed.studentID
     let plan = StudentAddedTestPlan.unsettledDemo()
     let day = plan.days[0]
@@ -282,11 +283,40 @@ extension OfflineCompletionDeviceRegressionTests {
         planExerciseID: row.planExerciseID, setIndex: row.prescribed.setIndex,
         weightKg: 80, reps: 5, rpe: nil)
     ]
-    try queue.completionGate.request(dayID: day.id, fill: fill)
+    try queue.completionGate.request(dayID: day.id, fill: hadOverride ? fill : [])
     model.updateWeight(rowIndex: 0, weight: 95)
+    model.updateReps(rowIndex: 0, reps: 5)
     #expect(await model.completeCurrentDay())
+    let expected = DayCompletionFill(
+      planExerciseID: row.planExerciseID, setIndex: row.prescribed.setIndex,
+      weightKg: 95, reps: 5, rpe: row.actualRPE)
+    #expect(plans.sentFills == [[expected]])
+    let saved = try #require(model.currentDrafts?.first)
+    #expect(saved.actualWeight == 95)
+    let review = WorkoutCompletionPresentation(
+      day: day, drafts: [saved], references: [:], weekCode: "W1D1", coachName: nil)
+    #expect(review.totalVolumeText == "475")
+  }
+
+  @Test func finishLaterAutomaticRetryKeepsPersistedFill() async throws {
+    let student = StudentDemoSeed.studentID
+    let plan = StudentAddedTestPlan.unsettledDemo()
+    let day = plan.days[0]
+    let plans = OfflineTogglePlanRepository(
+      base: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])))
+    let storage = MemorySetSyncStorage()
+    let gate = try WorkoutCompletionGate(studentID: student, storage: storage)
+    let fill = [
+      DayCompletionFill(
+        planExerciseID: day.exercises[0].id, setIndex: 0, weightKg: 80, reps: 5, rpe: nil)
+    ]
+    try gate.request(dayID: day.id, fill: fill)
+    let queue = try SetSyncQueue(studentID: student, storage: storage) { .planned($0.plannedLog) }
+    let session = StudentSetSyncSession(queue: queue, plans: plans, onLogout: {})
+    session.start()
+    defer { session.stop() }
+    try await waitForSetSync { queue.completionGate.pendingDays.isEmpty }
     #expect(plans.sentFills == [fill])
-    #expect(model.currentDrafts?.first?.actualWeight == 80)
   }
 
   @Test func finishLaterExplicitFillAfterFailedAutomaticCompletion() async throws {

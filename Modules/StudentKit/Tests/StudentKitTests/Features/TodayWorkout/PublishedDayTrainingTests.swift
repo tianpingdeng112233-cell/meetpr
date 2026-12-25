@@ -1,10 +1,138 @@
 import CoreModels
 import Foundation
+import Networking
 import SwiftUI
 import Testing
 import ViewInspector
 
 @testable import StudentKit
+
+extension PublishedDayTrainingTests {
+  @Test func finishLaterRecoveryWaitsForConfirmedLogs() async throws {
+    let student = StudentDemoSeed.studentID
+    let plan = StudentAddedTestPlan.unsettledDemo()
+    let day = plan.days[0]
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let logs = SettledDayLogs()
+    logs.authoritative = false
+    let queue = try SetSyncQueue(studentID: student, storage: MemorySetSyncStorage()) {
+      .planned($0.plannedLog)
+    }
+    let harness = VideoUploadHarness()
+    let session = StudentSetSyncSession(
+      queue: queue, plans: plans, videos: harness.manager, onLogout: {})
+    defer { session.stop() }
+    queue.videoCompletion?.recoveryLogs = logs
+    let rows = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
+    try queue.completionGate.request(dayID: day.id, finishLater: true)
+    try queue.completionGate.waitForVideos(
+      dayID: day.id, trainingDate: day.date, startedAt: .now,
+      scope: WorkoutVideoScope(drafts: rows))
+    await queue.videoCompletion?.refresh()
+    #expect(queue.completionGate.pendingDays == [day.id])
+    _ = try await logs.recordSet(
+      TodayWorkoutViewModel.makeLog(
+        from: rows[0], studentID: student, completed: true, failed: false, loggedAt: day.date))
+    await queue.videoCompletion?.refresh()
+    #expect(queue.completionGate.pendingDays == [day.id])
+    #expect(try await plans.fetchDay(studentID: student, dayID: day.id)?.completedAt == nil)
+    logs.authoritative = true
+    await queue.videoCompletion?.refresh()
+    #expect(queue.completionGate.pendingDays.isEmpty)
+    #expect(try await plans.fetchDay(studentID: student, dayID: day.id)?.completedAt != nil)
+  }
+
+  @Test func finishLaterPlanOnlyFillsAreReadOnlyUntilRealLogsArrive() async throws {
+    let student = StudentDemoSeed.studentID
+    let plan = try await cachedFillPlan(student: student)
+    let day = plan.days[0]
+    let now = try #require(day.completedAt)
+    let logs = SettledDayLogs()
+    logs.authoritative = false
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+      logs: logs, now: { now })
+    await model.load(dayID: day.id, studentID: student)
+    let rows = try #require(model.currentDrafts)
+    #expect(!model.canWriteRow(rows[0]))
+    #expect(model.canWriteRow(rows[4]))
+    _ = try await logs.recordSet(
+      TodayWorkoutViewModel.makeLog(
+        from: rows[0], studentID: student, completed: true, failed: true, loggedAt: now))
+    logs.authoritative = true
+    await model.refreshCurrentPlan(dayID: day.id, studentID: student)
+    let result = try #require(model.currentDrafts?.first)
+    #expect(result.failed && result.filledBy == nil)
+    #expect(model.canWriteRow(result))
+  }
+
+  private func cachedFillPlan(student: UUID) async throws -> StudentPlanView {
+    let fixture = intensityProjectionFixture()
+    let tree = fixture.tree
+    let completed = PlanDay(
+      id: tree.days[0].id, planID: tree.plan.id, dayOfWeek: 1, weekNumber: 1, sortOrder: 0,
+      completedAt: tree.plan.startDate, completionSource: "silent")
+    let sets = try (1...5).map { number in
+      let source = number == 5 ? "null" : (number == 2 ? "\"hold\"" : "\"silent\"")
+      let data = Data(
+        """
+        {"id":"\(UUID())","plan_exercise_id":"\(tree.exercises[0].id)",
+         "set_number":\(number),"target_reps":5,"intensity_mode":"weight","target_value":"80",
+         "set_type":"working","filled_by":\(source),"created_at":"2026-08-12T12:00:00Z"}
+        """.utf8)
+      return try MeetPRCodec.decoder.decode(PlanSetDTO.self, from: data).toDomain()
+    }
+    let plan = StudentPlanProjection.project(
+      tree: TrainingPlanTree(
+        plan: tree.plan, days: [completed], exercises: tree.exercises, sets: sets),
+      catalog: [fixture.catalogExercise], weekIndex: 1)
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try await StudentPlanCache(directory: directory).save(plan: plan, studentID: student)
+    let restored = await StudentPlanCache(directory: directory).loadPlan(studentID: student)
+    return try #require(restored)
+  }
+
+  @Test func finishLaterOfflineRestartRespectsPlanFillsAndRealResults() async throws {
+    let student = StudentDemoSeed.studentID
+    let plan = try await cachedFillPlan(student: student)
+    let day = plan.days[0]
+    let logs = SettledDayLogs()
+    logs.authoritative = false
+    var rows = TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: [])
+    rows[1].actualReps = 6
+    rows[1].actualRPE = 7
+    for index in 0...3 {
+      rows[index].actualWeight = 95
+      _ = try await logs.recordSet(
+        TodayWorkoutViewModel.makeLog(
+          from: rows[index], studentID: student, completed: index == 3, failed: index == 2,
+          loggedAt: day.date))
+    }
+    let queue = try SetSyncQueue(studentID: student, storage: MemorySetSyncStorage()) {
+      .planned($0.plannedLog)
+    }
+    let model = TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+      logs: logs, setSyncQueue: queue)
+    #expect(model.openSetCount(for: day) == 1)
+    await model.load(dayID: day.id, studentID: student)
+    let drafts = try #require(model.currentDrafts)
+    #expect(drafts.map(\.filledBy) == ["silent", "hold", nil, nil, nil])
+    #expect(drafts[0].completed && drafts[0].assumed && drafts[0].actualWeight == 80)
+    // "Mark all done" stored what the student had typed, so the stale row still has the numbers.
+    #expect(drafts[1].completed && drafts[1].assumed && drafts[1].actualWeight == 95)
+    #expect(drafts[1].actualReps == 6 && drafts[1].actualRPE == 7)
+    #expect(drafts[2].failed && drafts[3].completed && drafts[3].actualWeight == 95)
+    #expect(model.openSetCount(for: day) == 1)
+    #expect(!model.canWriteRow(drafts[0]) && !model.canWriteRow(drafts[1]))
+    #expect(await model.commitSet(rowIndex: 0) == false)
+    #expect(await model.commitSet(rowIndex: 4))
+    #expect(queue.pendingCount(dayID: day.id) == 1)
+    #expect(model.openSetCount(for: day) == 0)
+    #expect(model.allDaySheet.first?.node == .completed)
+  }
+}
 
 @MainActor
 @Suite struct PublishedDayTrainingTests {

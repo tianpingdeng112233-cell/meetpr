@@ -6,6 +6,78 @@ import Testing
 @testable import StudentKit
 
 @MainActor
+@Test(arguments: [false, true], [false, true])
+func finishLaterRecoveryRequiresAPrescribedResult(videoWait: Bool, failed: Bool) async throws {
+  let student = StudentDemoSeed.studentID
+  let plan = StudentAddedTestPlan.unsettledDemo()
+  let day = plan.days[0]
+  let plans = SlowCompletionMutationRepository(plan: plan)
+  await plans.releaseComplete()
+  let row = try #require(TodayWorkoutViewModel.makeDrafts(for: day, existingLogs: []).first)
+  let logs = InMemoryStudentTrainingLogRepository(seed: [
+    TodayWorkoutViewModel.makeLog(
+      from: row, studentID: student, completed: false, failed: failed, loggedAt: day.date)
+  ])
+  let storage = MemorySetSyncStorage()
+  let gate = try WorkoutCompletionGate(studentID: student, storage: storage)
+  try gate.request(dayID: day.id, finishLater: true)
+  if videoWait {
+    try gate.waitForVideos(
+      dayID: day.id, trainingDate: day.date, startedAt: .now,
+      scope: WorkoutVideoScope(drafts: [row]))
+  }
+  let queue = try SetSyncQueue(studentID: student, storage: storage) { .planned($0.plannedLog) }
+  let harness = VideoUploadHarness()
+  let session = StudentSetSyncSession(
+    queue: queue, plans: plans, videos: harness.manager, onLogout: {})
+  queue.videoCompletion?.recoveryLogs = logs
+  session.start()
+  defer { session.stop() }
+  try await waitForSetSync { queue.completionGate.pendingDays.isEmpty }
+  #expect(await plans.completeCallCount == (failed ? 1 : 0))
+  let result = try await plans.fetchDay(studentID: student, dayID: day.id)
+  #expect((result?.completedAt != nil) == failed)
+  let restarted = try WorkoutCompletionGate(studentID: student, storage: storage)
+  #expect(restarted.pendingDays.isEmpty)
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func finishLaterClearingLastResultDiscardsFailedRequestImmediately(queued: Bool) async throws {
+  let student = StudentDemoSeed.studentID
+  let plan = StudentAddedTestPlan.unsettledDemo()
+  let day = plan.days[0]
+  let plans = SlowCompletionMutationRepository(plan: plan)
+  await plans.releaseComplete(failing: true)
+  let logs = InMemoryStudentTrainingLogRepository()
+  let storage = MemorySetSyncStorage()
+  let queue = try SetSyncQueue(studentID: student, storage: storage) {
+    .planned(try await logs.recordSet($0.plannedLog))
+  }
+  let model = TodayWorkoutViewModel(plans: plans, logs: logs, setSyncQueue: queued ? queue : nil)
+  await model.load(dayID: day.id, studentID: student)
+  let row = try #require(model.currentDrafts?.first)
+  #expect(await model.commitSet(rowIndex: 0))
+  await queue.drain()
+  await model.requestFinish()
+  await model.confirmFinish(skipReminder: false, later: true)
+  #expect(await plans.completeCallCount == 1)
+  #expect(model.currentDay?.completedAt == nil)
+  await model.cycleSetResult(id: row.id)
+  #expect(model.currentDrafts?.first?.failed == true)
+  #expect(queue.completionGate.finishesLater(dayID: day.id) == queued)
+  await model.cycleSetResult(id: row.id)
+  #expect(TrainingSetProgress(model.currentDrafts ?? []).done == 0)
+  let restored = try WorkoutCompletionGate(studentID: student, storage: storage)
+  #expect(restored.pendingDays.isEmpty)
+  #expect(await model.commitSet(rowIndex: 0))
+  await queue.drain()
+  await model.requestFinish()
+  #expect(model.finishConfirmation?.done == 1)
+  #expect(await plans.completeCallCount == 1)
+}
+
+@MainActor
 @Test func completionPresentsCelebrationWhileSendingThenConfirmsReceipt() async throws {
   let plan = StudentDemoSeed.makePlanView()
   let cursorID = try #require(StudentPlanSequence.cursorDay(in: plan)?.id)

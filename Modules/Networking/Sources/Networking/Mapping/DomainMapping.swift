@@ -116,6 +116,7 @@ extension PlanSetDTO {
       setType: setType,
       restSeconds: restSeconds,
       coachNote: coachNote,
+      filledBy: filledBy,
       createdAt: createdAt
     )
   }
