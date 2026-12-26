@@ -43,10 +43,13 @@ struct WorkoutKeypadCell: Identifiable, Sendable {
     }
   }
 
+  var allDaySetTitle: String {
+    StudentStrings.replacing(isWarmup ? .warmupContext : .loadTypeSet, values: [String(number)])
+  }
+
   var context: String {
     let title = isBodyweight ? inlineTitle : fieldTitle + (unit.map { " " + $0.lowercased() } ?? "")
-    return StudentStrings.replacing(
-      isWarmup ? .warmupContext : .keypadContext, values: [name, String(number), title])
+    return StudentStrings.replacing(.keypadContext, values: [name, String(number), title])
   }
 
   static func cells(
