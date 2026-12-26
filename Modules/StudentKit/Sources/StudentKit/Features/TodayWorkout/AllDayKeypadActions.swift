@@ -68,14 +68,6 @@ extension WorkoutKeypadSession {
     if let target { openAllDay(draft: target, viewModel: viewModel, field: .weight) }
   }
 
-  func openAllDayEffort(viewModel: TodayWorkoutViewModel) {
-    guard let cell = current,
-      let draft = viewModel.currentDrafts?.first(where: { $0.id == cell.rowID })
-    else { return }
-    let field = effortField(for: cell.rowID) ?? .rpe
-    openAllDay(draft: draft, viewModel: viewModel, field: field)
-  }
-
   func configureAllDayActions(draft: TodayWorkoutSetRowDraft, viewModel: TodayWorkoutViewModel) {
     let rows = (viewModel.currentDrafts ?? []).filter { $0.planExerciseID == draft.planExerciseID }
     let count = rows.filter { draft.isWarmup ? $0.isWarmup : $0.isExtra && !$0.isWarmup }.count
@@ -83,8 +75,21 @@ extension WorkoutKeypadSession {
       draft.isStudentAdded
       ? rows.count < StudentAddedRows.limit
       : count < (draft.isWarmup ? 5 : StudentAddedRows.limit)
+    guard let address = current?.id, let effort = effortField(for: draft.id) else { return }
+    let rowID = draft.id
+    let dayID = viewModel.currentDay?.id
     allDayActions = MeetPRAllDayPadActions(
-      effortField: effortField(for: draft.id) ?? .rpe,
+      exerciseName: draft.displayExerciseName, doneTitle: StudentStrings.localized(.allDayDone),
+      effortField: effort,
+      effortText: { [weak viewModel] in
+        let row = viewModel?.currentDrafts?.first { $0.id == rowID }
+        return row?.allDayEffortText(for: effort) ?? ""
+      },
+      onPickEffort: { [weak self] text in
+        guard let self, current?.id == address else { return }
+        actionMessage = nil
+        apply(text, to: WorkoutKeypadCell(rowID: rowID, field: effort, value: ""))
+      },
       canAdd: belowLimit && viewModel.currentDay.map { viewModel.canWrite($0) } == true,
       onAdd: { [weak self, weak viewModel] in
         if let viewModel { self?.addAllDaySet(viewModel: viewModel) }
@@ -95,8 +100,17 @@ extension WorkoutKeypadSession {
       onFillDown: { [weak self, weak viewModel] in
         if let viewModel { self?.fillAllDay(.downward, viewModel: viewModel) }
       },
-      onEffort: { [weak self, weak viewModel] in
-        if let viewModel { self?.openAllDayEffort(viewModel: viewModel) }
+      onDone: { [weak self, weak viewModel] in
+        guard let self, let viewModel, current?.id == address else { return }
+        dismiss()
+        Task {
+          // The circle can change the result while the pad is open. Never cycle an existing one.
+          guard viewModel.currentDay?.id == dayID,
+            let row = viewModel.currentDrafts?.first(where: { $0.id == rowID }),
+            TrainingSetProgress.isPrescribed(row), row.needsTrainingResult, !row.failed
+          else { return }
+          await viewModel.cycleSetResult(id: rowID)
+        }
       })
   }
 }

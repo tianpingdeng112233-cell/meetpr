@@ -2,6 +2,12 @@ import CoreModels
 import DesignSystem
 import Foundation
 
+extension TodayWorkoutSetRowDraft {
+  func allDayEffortText(for field: MeetPRNumberPad.Field) -> String {
+    field == .rir ? actualRIR.map(String.init) ?? "" : actualRPE.map(SetEntryValue.text) ?? ""
+  }
+}
+
 extension WorkoutKeypadCell {
   static func allDayCells(
     draft: TodayWorkoutSetRowDraft, unit: UnitPreference = .kg,
@@ -21,9 +27,7 @@ extension WorkoutKeypadCell {
         name: draft.displayExerciseName, number: SetDisplayNumber.number(for: draft)),
       Self(
         rowID: draft.id, field: effort,
-        value: effort == .rir
-          ? draft.actualRIR.map(String.init) ?? ""
-          : draft.actualRPE.map(SetEntryValue.text) ?? "",
+        value: draft.allDayEffortText(for: effort),
         name: draft.displayExerciseName, number: SetDisplayNumber.number(for: draft)),
     ]
   }
@@ -64,10 +68,13 @@ extension WorkoutKeypadSession {
       allowsEmptyWeight: viewModel.allowsEmptyAllDayWeight(for: draft),
       allowsBackgroundInteraction: true,
       onCommit: { cell, text in
+        // Active edits previewed on each digit. A cross-field pick starts at the latest value.
+        let before =
+          cell.field == field ? draft : viewModel.currentDrafts?.first { $0.id == cell.rowID }
         save(cell, text)
-        guard cell.rowID == draft.id, dayID == viewModel.currentDay?.id else { return }
+        guard cell.rowID == draft.id, dayID == viewModel.currentDay?.id, let before else { return }
         viewModel.telemetry.edited(
-          before: draft, after: viewModel.currentDrafts?.first { $0.id == cell.rowID },
+          before: before, after: viewModel.currentDrafts?.first { $0.id == cell.rowID },
           field: cell.field, day: dayID)
       })
     configureAllDayActions(draft: draft, viewModel: viewModel)

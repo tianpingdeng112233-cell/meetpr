@@ -35891,19 +35891,19 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "{0} · 热身第 {1} 组 · {2}"
+            "value": "热身第 {0} 组"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "{0} · Warm-up set {1} · {2}"
+            "value": "Warm-up set {0}"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "{0} · 熱身第 {1} 組 · {2}"
+            "value": "熱身第 {0} 組"
           }
         }
       }

@@ -19,9 +19,11 @@ struct WorkoutKeypadOverlay: View {
           .ignoresSafeArea()
         }
 
+        let allDay = session.allDayActions != nil
+        let context = allDay ? cell.allDaySetTitle : cell.context
         MeetPRNumberPad(
           field: cell.field, text: cell.value,
-          contextText: cell.context + (session.actionMessage.map { " · " + $0 } ?? ""),
+          contextText: context + (session.actionMessage.map { " · " + $0 } ?? ""),
           unit: cell.unit,
           commitTitle: session.next.map {
             StudentStrings.replacing(.keypadNext, values: [$0.fieldTitle])
@@ -32,7 +34,7 @@ struct WorkoutKeypadOverlay: View {
           allDayActions: session.allDayActions
         )
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(cell.context)
+        .accessibilityLabel(allDay ? cell.name + " · " + context : context)
         .accessibilityAddTraits(session.allowsBackgroundInteraction ? [] : .isModal)
         .accessibilityAction(.escape) { session.dismiss() }
         .accessibilityFocused($focusedCell, equals: cell.id)

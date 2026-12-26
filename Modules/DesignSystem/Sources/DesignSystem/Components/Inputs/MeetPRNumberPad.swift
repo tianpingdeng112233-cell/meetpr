@@ -163,7 +163,7 @@ public struct MeetPRNumberPad: View {
       }
     }
     .padding(.horizontal, MeetPRSpacing.space4)
-    .padding(.top, MeetPRSpacing.point14)
+    .padding(.top, allDayActions == nil ? MeetPRSpacing.point14 : MeetPRSpacing.space4)
     .padding(.bottom, MeetPRSpacing.point22)
     .background(Color.MeetPR.surfaceCard)
     .clipShape(
