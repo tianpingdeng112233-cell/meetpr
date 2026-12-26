@@ -38,13 +38,15 @@ final class WeekDateDrag {
   private(set) var feedback = 0
   private(set) var returning = false
   private(set) var charging: Int?
+  private var liftedAt = Date.distantPast
   private var locked = false
   private var candidate: Date?
   private var onRightEdge = false
   private var dwell: Task<Void, Never>?
 
-  func lift(source: Date, targets: [Date]) {
+  func lift(source: Date, targets: [Date], at time: Date = .now) {
     clear()
+    liftedAt = time
     self.source = source
     monday = TrainingSequenceLayout.monday(containing: source)
     self.targets = Set(targets)
@@ -62,12 +64,11 @@ final class WeekDateDrag {
     guard let monday, strip.width > 80 else { return }
     point = CGPoint(
       x: min(strip.width - 20, max(20, location.x)), y: min(23, max(-6, location.y - 46)))
-    let near = (-70...strip.height + 70).contains(location.y)
     let edge = location.x < 40 ? -1 : (location.x > strip.width - 40 ? 1 : 0)
-    if edge == 0 || !near { locked = false }
-    charge(near && !locked && edge != 0 && canTurn(edge) ? edge : nil)
-    onRightEdge = near && edge == 1
-    guard near, edge == 0 else {
+    if edge == 0 { locked = false }
+    charge(!locked && edge != 0 && canTurn(edge) ? edge : nil)
+    onRightEdge = edge == 1
+    guard edge == 0 else {
       candidate = nil
       over = nil
       return
@@ -124,24 +125,34 @@ final class WeekDateDrag {
     else { return }
     if source == nil || returning {
       lift(
-        source: item.day.date, targets: editing.page.dropDates(for: item.id, window: editing.window)
+        source: item.day.date,
+        targets: editing.page.dropDates(for: item.id, window: editing.window),
+        at: value.time
       )
     }
     track(value.location, strip: size)
   }
 
-  func finish(item: TrainingSequenceDay, editing: WeekDateEditing, select: () -> Void) {
+  func finish(
+    at time: Date, translation: CGSize, item: TrainingSequenceDay, editing: WeekDateEditing,
+    select: () -> Void
+  ) {
     editing.setPressing(false)
     guard source != nil, !returning else {
       select()
       return
     }
-    if let over {
+    let quickVerticalSwipe =
+      time < liftedAt.addingTimeInterval(0.3) && abs(translation.height) > abs(translation.width)
+    if quickVerticalSwipe {
+      over = nil
+    } else if let over {
       clear()
       editing.move(item.id, over)
       return
+    } else if blockedByNextPlan(item: item, editing: editing) {
+      editing.blocked()
     }
-    if blockedByNextPlan(item: item, editing: editing) { editing.blocked() }
     if let frame = frames[item.day.date] {
       charge(nil)
       monday = nil
@@ -188,7 +199,9 @@ struct WeekDateTouch: View {
           }
           .onEnded { value in
             drag.update(value, item: item, editing: editing)
-            drag.finish(item: item, editing: editing, select: select)
+            drag.finish(
+              at: value.time, translation: value.translation, item: item, editing: editing,
+              select: select)
           }
       )
       .onChange(of: pressing) { _, active in
