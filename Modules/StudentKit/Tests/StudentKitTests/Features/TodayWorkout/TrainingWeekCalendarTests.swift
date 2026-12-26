@@ -10,9 +10,9 @@ import Testing
     let previousMonday = try Date("2026-12-14T00:00:00Z", strategy: .iso8601)
     let drag = WeekDateDrag()
     let strip = CGSize(width: 375, height: 64)
-    let leftEdge = CGPoint(x: 15, y: 42)
+    let leftEdge = CGPoint(x: 15, y: 364)
     drag.lift(source: dates[1], targets: [previousMonday, dates[2]])
-    drag.track(CGPoint(x: 365, y: 42), strip: strip)
+    drag.track(CGPoint(x: 365, y: -300), strip: strip)
     #expect(drag.monday == dates[0])
     try await waitUntilOnMain(timeoutMilliseconds: 10_000) { drag.monday == dates[2] }
     #expect(drag.monday == dates[2])
@@ -20,7 +20,7 @@ import Testing
     #expect(drag.canTurn(-1))
     #expect(!drag.canTurn(1))
     #expect(drag.over == nil)
-    drag.track(CGPoint(x: 59, y: 42), strip: strip)
+    drag.track(CGPoint(x: 59, y: 364), strip: strip)
     #expect(drag.over == dates[2])
     drag.track(leftEdge, strip: strip)
     try await waitUntilOnMain(timeoutMilliseconds: 10_000) { drag.monday == dates[0] }
@@ -31,7 +31,7 @@ import Testing
     // Another week is available. Staying on the same arrow must not arm a second turn.
     #expect(drag.canTurn(-1))
     let feedback = drag.feedback
-    drag.track(leftEdge, strip: strip)
+    drag.track(CGPoint(x: 15, y: 42), strip: strip)
     #expect(drag.charging == nil)
     try await Task.sleep(for: .milliseconds(600))
     #expect(drag.monday == dates[0])
@@ -39,6 +39,37 @@ import Testing
     #expect(drag.charging == nil)
     drag.clear()
     #expect(drag.monday == nil)
+  }
+
+  @MainActor @Test func releaseCancelsOnlyQuickVerticalSwipesAndReturnsToSource() throws {
+    let days = try calendarDays(["2026-12-21", "2026-12-22"])
+    let page = TrainingSequenceLayout.page(days: [days[0]], selectedDayID: nil)
+    let item = page.days[0]
+    let window = TrainingDateWindow(from: days[0].date, to: days[1].date)
+    var moves: [Date] = []
+    let editing = WeekDateEditing(
+      page: page, window: window, move: { _, date in moves.append(date) }, setPressing: { _ in },
+      blocked: { Issue.record("Unexpected next-plan warning") })
+    let drag = WeekDateDrag()
+    let strip = CGSize(width: 375, height: 64)
+    let start = days[0].date
+    func release(x: CGFloat, vertical: CGFloat, after seconds: TimeInterval) {
+      drag.lift(source: start, targets: page.dropDates(for: item.id, window: window), at: start)
+      drag.track(CGPoint(x: 103, y: 364), strip: strip)
+      #expect(drag.over == days[1].date)
+      drag.track(CGPoint(x: x, y: 32 + vertical), strip: strip)
+      drag.finish(
+        at: start.addingTimeInterval(seconds), translation: CGSize(width: x - 61, height: vertical),
+        item: item, editing: editing, select: { Issue.record("Unexpected tap") })
+    }
+    release(x: 103, vertical: -332, after: 0.299)
+    release(x: 366, vertical: 400, after: 0.2)
+    release(x: 61, vertical: 332, after: 0.5)
+    #expect(moves.isEmpty)
+    release(x: 103, vertical: 332, after: 0.3)
+    release(x: 103, vertical: -332, after: 0.6)
+    release(x: 103, vertical: 42, after: 0.1)
+    #expect(moves == [days[1].date, days[1].date, days[1].date])
   }
 
   @Test func dragPageShowsNextMondayWithoutChangingSelection() throws {
@@ -197,11 +228,11 @@ import Testing
     let editing = WeekDateEditing(
       page: page, window: window, move: { _, _ in }, setPressing: { _ in }, blocked: {})
     drag.lift(source: days[0].date, targets: page.dropDates(for: days[0].id, window: window))
-    drag.track(CGPoint(x: 145, y: 40), strip: CGSize(width: 375, height: 64))
+    drag.track(CGPoint(x: 145, y: -300), strip: CGSize(width: 375, height: 64))
     #expect(editing.previewDates(for: drag).contains(saturday))
     #expect(!drag.canTurn(-1))
     #expect(!drag.canTurn(1))
-    drag.track(CGPoint(x: 366, y: 40), strip: CGSize(width: 375, height: 64))
+    drag.track(CGPoint(x: 366, y: 364), strip: CGSize(width: 375, height: 64))
     #expect(drag.blockedByNextPlan(item: page.days[0], editing: editing))
   }
 
