@@ -1,6 +1,7 @@
 #if DEMO_MODE && DEMO_USER_STUDENT
   import CoreModels
   import Foundation
+  import StudentKit
 
   /// A single pass creates the prescription and its actual sets with matching slot identities.
   struct DemoShowcaseTraining {
@@ -229,7 +230,6 @@
       }
       return points
     }
-
   }
 
   extension DemoShowcaseTraining {
@@ -245,6 +245,7 @@
         offset ?? ((week - 1) * 7 + [0, 2, 4, 6][slot] - 44), from: today)
       let completed = offset.map { $0 < 0 } ?? (session < 25)
       let movements = Movement.schedule[slot]
+      let warmedUp = completed ? date.addingTimeInterval(17 * 3600) : nil
       var exercises: [StudentPlanExercise] = []
       for (index, movement) in movements.enumerated() {
         let row = session * 10 + index
@@ -279,7 +280,10 @@
         dayOfWeek: offset.map { ($0 + 12) % 7 + 1 } ?? (slot + 1), sortOrder: session,
         date: DemoShowcase.planDate(date),
         completedAt: completed ? date.addingTimeInterval(19 * 3600) : nil,
-        completionSource: completed ? "manual" : nil, exercises: exercises)
+        completionSource: completed ? "manual" : nil,
+        warmup: offset == nil
+          ? StudentDemoSeed.showcaseWarmup(for: movements.first?.family, doneAt: warmedUp) : nil,
+        exercises: exercises)
     }
 
     fileprivate static func crossWeekPlan(

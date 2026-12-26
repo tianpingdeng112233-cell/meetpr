@@ -32,6 +32,11 @@ struct AllDaySheetView: View {
   @State private var removal: UUID?
   @State private var previewExpanded: UUID?
 
+  private func warmup(for day: StudentPlanDay) -> PreTrainingWarmup? {
+    if let viewModel { return viewModel.warmup(for: day) }
+    return day.warmup
+  }
+
   private func pickerDidDismiss() { pickerIsPresented = false }
 
   private var groups: [AllDayExercise] {
@@ -43,12 +48,26 @@ struct AllDaySheetView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space4) {
-      AllDaySummary(
-        isToday: presentation.day.id == viewModel?.defaultDayID
-          || (viewModel?.defaultDayID == nil
-            && Calendar.current.isDate(presentation.day.date, inSameDayAs: today)),
-        day: presentation.day, planDays: viewModel?.planDays ?? [], exercises: groups.count,
-        sets: groups.flatMap(\.rows).filter { !$0.isWarmup }.count, editable: editable)
+      let day = presentation.day
+      if day.exercises.contains(where: { !$0.prescribedSets.isEmpty }),
+        let routine = warmup(for: day), !routine.isEmpty
+      {
+        WarmupEntry(
+          presentation: WarmupPresentation(routine),
+          animateCompletion: viewModel?.justFinishedWarmupID == day.id,
+          consumeFeedback: { viewModel?.justFinishedWarmupID = nil },
+          open: { viewModel?.showWarmup(for: day) }
+        )
+        .id(day.id)
+        .padding(.horizontal, MeetPRSpacing.compactPageHorizontal - MeetPRSpacing.pageHorizontal)
+      } else {
+        AllDaySummary(
+          isToday: presentation.day.id == viewModel?.defaultDayID
+            || (viewModel?.defaultDayID == nil
+              && Calendar.current.isDate(presentation.day.date, inSameDayAs: today)),
+          day: presentation.day, planDays: viewModel?.planDays ?? [], exercises: groups.count,
+          sets: groups.flatMap(\.rows).filter { !$0.isWarmup }.count, editable: editable)
+      }
       ForEach(groups) { group in
         let exercise = presentation.exercises.first { $0.id == group.id }
         HStack(alignment: .top, spacing: MeetPRSpacing.point13) {

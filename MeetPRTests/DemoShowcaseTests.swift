@@ -9,6 +9,16 @@
     // Sunday near the spring DST change. The cursor must follow the supplied day.
     let today = Date(timeIntervalSince1970: 1_774_785_600)
 
+    @Test func showcaseWarmupsFollowTheCursor() throws {
+      let plan = DemoShowcase(today: today).plan
+      let cursor = try #require(StudentPlanSequence.cursorDay(in: plan))
+      #expect(cursor.warmup?.count == 13)
+      #expect(cursor.warmup?.doneAt == nil)
+      #expect(plan.days[24].warmup?.count == 20)
+      #expect(plan.days[24].warmup?.doneAt != nil)
+      #expect(plan.days[26].warmup == nil)
+    }
+
     @Test func twelveWeeksOpenAtWeekSevenDayTwo() throws {
       let scene = DemoShowcase(today: today)
       let weeks = Dictionary(grouping: scene.plan.days, by: \.weekNumber)

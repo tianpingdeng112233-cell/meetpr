@@ -29,6 +29,21 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
     _ = now
   }
 
+  public func completeWarmup(id: UUID, studentID: UUID) async throws -> PreTrainingWarmup {
+    let receipt = try await api.completeWarmup(id: id, accessToken: studentToken(for: studentID))
+    return receipt.resolvingNames(in: catalog)
+  }
+
+  public func freshWarmupPlan(id: UUID, studentID: UUID) async throws -> StudentPlanView? {
+    let token = try await studentToken(for: studentID)
+    let detail = try await api.plan(id: id, accessToken: token)
+    guard detail.plan.id == id, detail.plan.traineeID == studentID,
+      detail.plan.status == .published
+    else { return nil }
+    return StudentPlanProjection.project(
+      tree: detail.toDomain(), catalog: try await exerciseCatalog(accessToken: token), weekIndex: 1)
+  }
+
   public func weightSuggestions(studentID: UUID, dayID: UUID) async throws
     -> [SetWeightSuggestionRecord]
   {
@@ -314,7 +329,7 @@ extension BackendStudentPlanRepository: WeekDateRepository {
     return result
   }
 
-  private func weekDateToken(for studentID: UUID) async throws -> String {
+  private func studentToken(for studentID: UUID) async throws -> String {
     let token = try await session.accessToken()
     guard try await session.currentUser().id == studentID else { throw APIError.authInvalid }
     return token
@@ -324,7 +339,7 @@ extension BackendStudentPlanRepository: WeekDateRepository {
     let result = try await api.updateTrainingDates(
       planID: batch.planID,
       days: batch.changes.map { .init(dayID: $0.dayID, from: $0.from, to: $0.target) },
-      accessToken: weekDateToken(for: studentID))
+      accessToken: studentToken(for: studentID))
     dateWrites.record(result, for: batch.planID)
     if let plan = await cache.loadPlan(studentID: studentID), plan.cycleID == batch.planID {
       try? await cache.save(plan: result.applying(to: plan), studentID: studentID)
@@ -333,11 +348,11 @@ extension BackendStudentPlanRepository: WeekDateRepository {
   }
 
   func hasSeenWeekDateIntro(studentID: UUID) async throws -> Bool {
-    try await api.hasSeenWeekDateIntro(accessToken: weekDateToken(for: studentID))
+    try await api.hasSeenWeekDateIntro(accessToken: studentToken(for: studentID))
   }
 
   func markWeekDateIntroSeen(studentID: UUID) async throws {
-    try await api.markWeekDateIntroSeen(accessToken: weekDateToken(for: studentID))
+    try await api.markWeekDateIntroSeen(accessToken: studentToken(for: studentID))
   }
 }
 

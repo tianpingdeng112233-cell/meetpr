@@ -50,6 +50,12 @@ enum StudentStrings {
     static let finishReminder = Key("student.finishReminder")
     static let finishUndo = Key("student.finishUndo")
     static let exerciseCoach = Key("student.exerciseCoach")
+    static let routineTitle = Key("student.routineTitle")
+    static let routineCount = Key("student.routineCount", one: "student.routineCount.one")
+    static let routineIntro = Key("student.routineIntro")
+    static let routineFinish = Key("student.routineFinish")
+    static let routineFinished = Key("student.routineFinished")
+    static let routineDone = Key("student.routineDone")
     static let tempo = Key("student.tempo")
     static let tempoSeconds = Key("student.tempoSeconds")
     static let setResultProgress = Key(

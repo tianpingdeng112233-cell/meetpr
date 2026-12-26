@@ -78,6 +78,8 @@ public struct TodayWorkoutView: View {
   @State private var exerciseNoteSent = false
   @State private var exerciseNote: ExerciseRefV1?
   @Environment(ExerciseNoteNavigation.self) private var exerciseNavigation: ExerciseNoteNavigation?
+  @Environment(WarmupSync.self) private var warmupSync: WarmupSync?
+  private let onWarmupVisibility: (Bool) -> Void
   @State private var showingHistory = false
   @State private var historyViewModel: TrainingHistoryViewModel
   @State private var showingNotifications = false
@@ -121,16 +123,17 @@ public struct TodayWorkoutView: View {
     notifications: StudentNotificationsCoordinator? = nil,
     onOpenPlanNotification: @escaping () -> Void = {},
     onPlanChanged: @escaping (StudentPlanView) -> Void = { _ in },
+    onWarmupVisibility: @escaping (Bool) -> Void = { _ in },
     onOpenCoach: @escaping () -> Void = {}
   ) {
     self.isVisible = isVisible
+    self.onWarmupVisibility = onWarmupVisibility
     self.studentID = studentID
     self.plans = plans
     self.logs = logs
     if let onboarding {
       self.coachRPEReconciler = E1RMCoachRPEReconciler(
-        logs: logs,
-        onboarding: onboarding,
+        logs: logs, onboarding: onboarding,
         plans: plans,
         catalogReader: plans as? any ExerciseCatalogReading,
         e1rm: e1rm
@@ -214,6 +217,10 @@ public struct TodayWorkoutView: View {
       .onChange(of: weekDates?.selectionRevision) { _, _ in
         selectedDayID = viewModel.currentDay?.id
       }
+      .onChange(of: viewModel.warmupRoute != nil, initial: true) { _, visible in
+        onWarmupVisibility(visible)
+        if visible { keypad?.dismiss() }
+      }
       .onChange(of: showingHistory) { _, showing in
         if showing { weekDates?.commit() }
       }
@@ -257,7 +264,7 @@ public struct TodayWorkoutView: View {
         RestTimerOverlay(
           session: viewModel.restRing,
           available: isVisible && restRingAvailable,
-          hidden: keypad?.current != nil || editing != nil,
+          hidden: keypad?.current != nil || editing != nil || viewModel.warmupRoute != nil,
           hasOtherPresentation: restRingPresentationBlocked || weekDates?.showIntro == true
             || planNotices?.presented != nil,
           seconds: viewModel.currentRestSeconds,
@@ -410,6 +417,13 @@ public struct TodayWorkoutView: View {
         .onChange(of: videoCompletionRevision) { _, _ in
           Task { await viewModel.receiveVideoCompletion() }
         }
+        .navigationDestination(item: $viewModel.warmupRoute) { route in
+          if let day = viewModel.warmupDay(for: route), let routine = viewModel.warmup(for: day) {
+            WarmupPage(presentation: WarmupPresentation(routine), finish: viewModel.finishWarmup)
+          } else {
+            Color.clear.onAppear { viewModel.warmupRoute = nil }
+          }
+        }
         .navigationDestination(isPresented: $showingHistory) {
           AllHistoryScreen(viewModel: historyViewModel, studentID: studentID)
         }
@@ -433,7 +447,7 @@ public struct TodayWorkoutView: View {
     .task { await replay.load(studentID: studentID) }
     .safeAreaInset(edge: .bottom) {
       VStack(spacing: 0) {
-        if case .workout(let presentation) = screenContent {
+        if viewModel.warmupRoute == nil, case .workout(let presentation) = screenContent {
           let filling = viewModel.completionPhase == .celebration
           let dockContent: TrainingCompletionDockContent =
             filling && !showingHistory
@@ -638,6 +652,8 @@ public struct TodayWorkoutView: View {
         if old?.id != request?.id, request != nil { Task { await enterTrainingIfSafe() } }
       }
       .task {
+        viewModel.connectWarmups(studentID: studentID, session: warmupSync)
+        if warmupSync == nil { viewModel.warmups?.start(network: UploadNetworkMonitor()) }
         planNotices?.connect(studentID: studentID, request: bindFirstRun?.request)
         viewModel.planNotices = planNotices
         viewModel.weekDates = weekDates
@@ -767,6 +783,7 @@ public struct TodayWorkoutView: View {
         }
       }
       .onDisappear {
+        if warmupSync == nil { viewModel.warmups?.stop() }
         viewModel.cancelExerciseAdvance()
         weekDates?.commit()
         viewModel.setSyncCompletion?.reset()
@@ -989,6 +1006,10 @@ public struct TodayWorkoutView: View {
 
   private func reloadCurrentDay() async {
     await replay.load(studentID: studentID)
+    if viewModel.isPreviewingPlan || viewModel.browsingPastPlan {
+      await viewModel.refreshBrowsingWarmups()
+      return
+    }
     await loadWorkout(for: nil)
   }
 
@@ -1369,7 +1390,8 @@ public struct TodayWorkoutView: View {
   }
 
   private var safeHandoffBoundary: Bool {
-    !showsTargetEditor && !showingCycleOutlook && editing == nil && quickLogRoute == nil
+    viewModel.warmupRoute == nil && !showsTargetEditor && !showingCycleOutlook
+      && editing == nil && quickLogRoute == nil
       && directCameraTarget == nil
       && pendingDirectCameraTarget == nil && preparingVideoSetID == nil
       && weightEntry?.isPresented != true
@@ -1472,6 +1494,7 @@ public struct TodayWorkoutView: View {
   }
 
   private func refreshWorkoutPlan() async {
+    viewModel.warmups?.retry()
     guard safeHandoffBoundary else {
       pendingNoticeRefresh = planNotices?.request != nil
       return

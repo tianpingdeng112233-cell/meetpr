@@ -25,6 +25,8 @@ public struct StudentRootView: View {
   @State private var weekDates: WeekDateSession
   @State private var workoutKeypad = WorkoutKeypadSession()
   @State private var profileNavigationActive = false
+  @State private var warmupActive = false
+  @State private var warmupSync: WarmupSync
   private let invitation: StudentBindingInvitation?
   private let studentID: UUID
   private let plans: any StudentPlanRepository
@@ -125,6 +127,7 @@ public struct StudentRootView: View {
     self.profileCoach = activeCoach
     self.studentID = studentID
     self.plans = plans
+    _warmupSync = State(initialValue: WarmupSync(studentID: studentID, plans: plans))
     let demo = plans is InMemoryStudentPlanRepository ? PlanNoticeDemo.selected : nil
     _planNotices = State(initialValue: PlanNoticeSession(demo: demo))
     _weekDates = State(initialValue: WeekDateSession(studentID: studentID, plans: plans))
@@ -254,6 +257,10 @@ extension StudentRootView {
         }
       }
       .modifier(FinishConfirmationHost(presentation: finishConfirmation))
+      .task {
+        if invitation == nil { warmupSync.start(network: UploadNetworkMonitor()) }
+      }
+      .onDisappear { warmupSync.stop() }
       .task(id: profileCoach?.coachID) {
         weekDates.connect(notifications)
         await weekDates.flush()
@@ -277,7 +284,10 @@ extension StudentRootView {
         }
       }
       .onChange(of: scenePhase) { _, phase in
-        if phase == .active { Task { await meetResults.load() } }
+        if phase == .active {
+          warmupSync.retry()
+          Task { await meetResults.load() }
+        }
       }
   }
 
@@ -323,8 +333,10 @@ extension StudentRootView {
           notifications: notifications,
           onOpenPlanNotification: openPlanNotification,
           onPlanChanged: propagatePlanProjection,
+          onWarmupVisibility: { warmupActive = $0 },
           onOpenCoach: { if notifications != nil { selectedTab = .coach } }
         )
+        .environment(warmupSync)
         .environment(weekDates)
         .environment(planNotices)
         .environment(finishConfirmation)
@@ -389,12 +401,17 @@ extension StudentRootView {
 
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    // The hosted tab stops at the safe area. Without the tab bar, the window shows below it.
+    .background {
+      if selectedTab == .training, warmupActive { Color.MeetPR.bgBase.ignoresSafeArea() }
+    }
     .buttonStyle(PressScaleButtonStyle())
     .onPreferenceChange(CalendarTabBarHiddenKey.self) { calendarTabs = $0 }
     .onPreferenceChange(ReportTabBarHiddenKey.self) { reportHidesTabBar = $0 }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if !calendarTabs.contains(selectedTab) && !(selectedTab == .coach && reportHidesTabBar)
         && (selectedTab != .profile || !profileNavigationActive)
+        && (selectedTab != .training || !warmupActive)
       {
         MeetPRTabBar(
           selection: Binding(
