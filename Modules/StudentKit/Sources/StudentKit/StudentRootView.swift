@@ -401,6 +401,10 @@ extension StudentRootView {
 
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    // The hosted tab stops at the safe area. Without the tab bar, the window shows below it.
+    .background {
+      if selectedTab == .training, warmupActive { Color.MeetPR.bgBase.ignoresSafeArea() }
+    }
     .buttonStyle(PressScaleButtonStyle())
     .onPreferenceChange(CalendarTabBarHiddenKey.self) { calendarTabs = $0 }
     .onPreferenceChange(ReportTabBarHiddenKey.self) { reportHidesTabBar = $0 }
