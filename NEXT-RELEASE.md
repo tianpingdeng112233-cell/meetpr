@@ -23,6 +23,7 @@
 
 - **#496 法律文本 v2026-12-01 与重新同意（iOS）**：首启提示同时列隐私政策与用户协议、法律版本变化时老用户重新同意、国内/Global 登录页与教练「我的」加用户协议链接。原提交 `44ab7fb1` 已落线，2026-11-28 David 圈选 1.0(44) 时决定不随本班发，已在发版线 revert。重新上车 = revert 那笔 revert，并重跑 AppShell/CoachKit 测试（CoachRootView 与 #508 有相邻改动）。线上 `meetpr.app/terms` 已是 v1.0、2026-12-01 生效。[实装记录](docs/journal/2026-11-24-legal-consent-ios.md)
 
+- **练前热身：同一天两练各记各的（spec 139，1.0(57) 起可做）**：`WarmupSync` 按「计划＋周＋星期」记完成，同一天排两次训练且都有热身时，做完一次两次都会变绿。教练网页现在一天只有一格，线上碰不到；放开一天两练之前必须先改。安卓平时按训练日 id 记，不受影响，只有教练重建当天后的改送（`warmup-outbox.ts` 的 `replaceMissing`）会取到同一天的第一练，两端一起改。
 - **收 ATS 明文豁免（接 #513）**：国内版已改用 https 域名，`NSAllowsArbitraryLoads` 仍开着。收紧前要先确认视频、头像、封面等资源地址全部是 https，且老地址下线计划已定。旧 hold/https-migration-2026-07-09 分支不复活。
 - **spec 062 学员端统一收件口**:SPEC 已落仓(8639ce9,Draft/T3),实装未开工,待排期。
 - **学员端 wellness 五档量表 + energy 档(PR #273,CI 绿)**:硬前置 backend #95(迁移 0047)
