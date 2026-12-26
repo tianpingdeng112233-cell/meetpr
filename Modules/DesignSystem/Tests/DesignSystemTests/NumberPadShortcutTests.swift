@@ -7,16 +7,61 @@ import ViewInspector
 @MainActor
 @Suite("Number pad shortcuts")
 struct NumberPadShortcutTests {
+  @Test(arguments: [MeetPRNumberPad.Field.weight, .reps], [MeetPRNumberPad.Field.rpe, .rir])
+  func allDayShowsEffortPicksWhileEditingOtherFields(
+    field: MeetPRNumberPad.Field, effort: MeetPRNumberPad.Field
+  ) throws {
+    let pad = MeetPRNumberPad(
+      field: field, text: "12", contextText: "Set 3", unit: nil,
+      onTextCommit: { _ in }, onCancel: {},
+      allDayActions: .init(
+        exerciseName: "Squat", doneTitle: "Done", effortField: effort, effortText: { "" },
+        onPickEffort: { _ in }, onAdd: {}, onFillUp: {}, onFillDown: {}, onDone: {})
+    )
+    let picks = try pad.inspect().findAll(ViewType.Button.self) {
+      (try? $0.accessibilityIdentifier().hasPrefix("numberPad.quick.")) == true
+    }
+    let values =
+      effort == .rir
+      ? ["0", "1", "2", "3", "4", "5"]
+      : ["6", "6.5", "7", "7.5", "8", "8.5", "9", "9.5", "10"]
+    #expect(
+      try picks.map { try $0.accessibilityIdentifier() } == values.map { "numberPad.quick." + $0 })
+    _ = try pad.inspect().find(text: effort == .rir ? "RIR" : "RPE")
+    _ = try pad.inspect().find(text: "Squat")
+  }
+
+  @Test func otherPresentationsHaveNoAllDayKeys() throws {
+    let pads = [
+      MeetPRNumberPad(value: 75, onCommit: { _ in }, onCancel: {}),
+      MeetPRNumberPad(field: .rpe, value: 8, onCommit: { _ in }, onCancel: {}),
+      MeetPRNumberPad(
+        field: .reps, text: "5", contextText: "Row", unit: nil,
+        onTextCommit: { _ in }, onCancel: {}),
+    ]
+    for pad in pads {
+      let keys = try pad.inspect().findAll(ViewType.Button.self) {
+        (try? $0.accessibilityIdentifier().hasPrefix("numberPad.")) == true
+      }
+      #expect(keys.isEmpty)
+    }
+  }
+
   @Test func allDayRIRHasSixQuickPicksAndNoNextAction() throws {
     let pad = MeetPRNumberPad(
-      field: .rir, text: "2", contextText: "Squat", unit: nil, commitTitle: "Next",
+      field: .rir, text: "2", contextText: "Set 3", unit: nil, commitTitle: "Next",
       onTextCommit: { _ in }, onCancel: {},
-      allDayActions: .init(effortField: .rir, onAdd: {}, onFillUp: {}, onFillDown: {}, onEffort: {})
+      allDayActions: .init(
+        exerciseName: "Squat", doneTitle: "Done", effortField: .rir, effortText: { "" },
+        onPickEffort: { _ in }, onAdd: {}, onFillUp: {}, onFillDown: {}, onDone: {})
     )
     let picks = try pad.inspect().findAll(ViewType.Button.self) {
       (try? $0.accessibilityIdentifier().hasPrefix("numberPad.quick.")) == true
     }
     #expect(picks.count == 6)
+    #expect(try pad.inspect().find(text: "RIR").string() == "RIR")
+    #expect(try pad.inspect().find(text: " · Set 3").string() == " · Set 3")
+    #expect(try pad.inspect().find(text: "Done").string() == "Done")
     #expect(try pad.inspect().findAll(ViewType.Text.self) { try $0.string() == "Next" }.isEmpty)
     #expect(
       try pad.inspect().find(viewWithAccessibilityIdentifier: "numberPad.digit..").button()
@@ -27,17 +72,18 @@ struct NumberPadShortcutTests {
     var actions: [String] = []
     var selected: String?
     let pad = MeetPRNumberPad(
-      field: .rpe, text: "8", contextText: "Squat", unit: nil,
+      field: .rpe, text: "8", contextText: "Set 3", unit: nil,
       onTextCommit: { _ in }, onCancel: { actions.append("dismiss") },
       onTextChange: { selected = $0 },
       allDayActions: .init(
-        effortField: .rpe, onAdd: { actions.append("add") },
+        exerciseName: "Squat", doneTitle: "Done", effortField: .rpe, effortText: { "" },
+        onPickEffort: { _ in }, onAdd: { actions.append("add") },
         onFillUp: { actions.append("up") }, onFillDown: { actions.append("down") },
-        onEffort: { actions.append("effort") }))
-    for key in ["add", "fillUp", "fillDown", "effort", "dismiss"] {
+        onDone: { actions.append("done") }))
+    for key in ["add", "fillUp", "fillDown", "done", "dismiss"] {
       try pad.inspect().find(viewWithAccessibilityIdentifier: "numberPad.\(key)").button().tap()
     }
-    #expect(actions == ["add", "up", "down", "effort", "dismiss"])
+    #expect(actions == ["add", "up", "down", "done", "dismiss"])
     let picks = try pad.inspect().findAll(ViewType.Button.self) {
       (try? $0.accessibilityIdentifier().hasPrefix("numberPad.quick.")) == true
     }

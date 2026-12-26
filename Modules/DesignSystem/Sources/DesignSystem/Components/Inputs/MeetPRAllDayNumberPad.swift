@@ -6,24 +6,38 @@ struct MeetPRAllDayNumberPad: View {
   let context: String
   let actions: MeetPRAllDayPadActions
   let onChange: (String) -> Void
-  @State private var input: NumberPadTextInput?
   @State private var feedback = 0
 
   private var currentInput: NumberPadTextInput {
-    input ?? NumberPadTextInput(value: initialText, field: field)
+    actions.editedInput ?? NumberPadTextInput(value: initialText, field: field)
   }
 
   var body: some View {
     VStack(spacing: MeetPRSpacing.space3) {
-      Text(context)
-        .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
-        .foregroundStyle(Color.MeetPR.textSecondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .lineLimit(3)
-      if field == .rpe || field == .rir {
-        MeetPRNumberPadQuickPicks(field: field, selected: currentInput.text) { value in
-          input = NumberPadTextInput(value: value, field: field)
-          onChange(value)
+      HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.zero) {
+        Text(actions.effortField == .rir ? "RIR" : "RPE")
+          .font(.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .semibold))
+          .foregroundStyle(Color.MeetPR.textPrimary)
+          .fixedSize()
+        Spacer(minLength: MeetPRSpacing.space4)
+        Text(actions.exerciseName)
+          .truncationMode(.tail)
+          .frame(minWidth: MeetPRSpacing.space4, alignment: .trailing)
+        Text(" · " + context)
+          .layoutPriority(1)
+          .minimumScaleFactor(0.75)
+      }
+      .lineLimit(1)
+      .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
+      .foregroundStyle(Color.MeetPR.textSecondary)
+      MeetPRNumberPadQuickPicks(
+        field: actions.effortField,
+        selected: field == actions.effortField ? currentInput.text : actions.effortText()
+      ) { value in
+        if field == actions.effortField {
+          change(NumberPadTextInput(value: value, field: field))
+        } else {
+          actions.onPickEffort(value)
           feedback += 1
         }
       }
@@ -53,9 +67,20 @@ struct MeetPRAllDayNumberPad: View {
             title: DesignSystemStrings.numberPadFill,
             subtitle: DesignSystemStrings.numberPadDown, key: "fillDown",
             action: actions.onFillDown)
-          MeetPRNumberPadFunctionKey(
-            title: actions.effortField == .rir ? "RIR" : "RPE", key: "effort",
-            selected: field == .rpe || field == .rir, action: actions.onEffort)
+          Button(action: actions.onDone) {
+            HStack(spacing: MeetPRSpacing.space1) {
+              Image(systemName: "checkmark").accessibilityHidden(true)
+              Text(actions.doneTitle)
+            }
+            .font(.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity)
+            .frame(height: MeetPRSpacing.point52)
+            .foregroundStyle(Color.MeetPR.inkOnCTAFill)
+            .background(Color.MeetPR.success, in: .rect(cornerRadius: MeetPRRadius.control))
+          }
+          .accessibilityIdentifier("numberPad.done")
         }
         .containerRelativeFrame(.horizontal, count: 4, spacing: MeetPRSpacing.space2)
       }
@@ -66,7 +91,7 @@ struct MeetPRAllDayNumberPad: View {
   }
 
   private func change(_ value: NumberPadTextInput) {
-    input = value
+    actions.editedInput = value
     onChange(value.text)
     feedback += 1
   }
@@ -76,7 +101,6 @@ private struct MeetPRNumberPadFunctionKey: View {
   let title: String
   var subtitle: String?
   let key: String
-  var selected = false
   let action: () -> Void
 
   var body: some View {
@@ -91,20 +115,11 @@ private struct MeetPRNumberPadFunctionKey: View {
       .lineLimit(1)
       .minimumScaleFactor(0.75)
       .frame(maxWidth: .infinity)
-      .frame(height: 52)
-      .foregroundStyle(selected ? Color.MeetPR.goldText : Color.MeetPR.textPrimary)
-      .background(
-        selected ? Color.MeetPR.goldRGB.opacity(0.14) : Color.MeetPR.surfaceRaised,
-        in: .rect(cornerRadius: MeetPRRadius.control)
-      )
-      .overlay {
-        if selected {
-          RoundedRectangle(cornerRadius: MeetPRRadius.control).strokeBorder(Color.MeetPR.gold500)
-        }
-      }
+      .frame(height: MeetPRSpacing.point52)
+      .foregroundStyle(Color.MeetPR.textPrimary)
+      .background(Color.MeetPR.surfaceRaised, in: .rect(cornerRadius: MeetPRRadius.control))
     }
     .accessibilityIdentifier("numberPad.\(key)")
-    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }
 
@@ -114,7 +129,7 @@ private struct MeetPRNumberPadQuickPicks: View {
   let onSelect: (String) -> Void
 
   var body: some View {
-    HStack(spacing: MeetPRSpacing.space1) {
+    HStack(spacing: MeetPRSpacing.point3) {
       ForEach(
         field == .rir
           ? ["0", "1", "2", "3", "4", "5"]
@@ -128,7 +143,7 @@ private struct MeetPRNumberPadQuickPicks: View {
             .minimumScaleFactor(0.75)
             .lineLimit(1)
             .frame(maxWidth: .infinity)
-            .frame(height: 44)
+            .frame(height: MeetPRSpacing.minimumHitTarget)
             .foregroundStyle(
               Double(selected) == Double(value)
                 ? Color.MeetPR.inkOnCTAFill : Color.MeetPR.textPrimary
