@@ -108,3 +108,18 @@ private struct CompletionBody: Encodable {
   let fill: [DayCompletionFill]?
   let fillRemaining: Bool?
 }
+
+private struct WarmupCompletionDTO: Decodable {
+  let warmup: WarmupReferenceDTO
+  let warmupContents: [String: WarmupTemplateDTO]
+}
+
+extension APIClient {
+  public func completeWarmup(id: UUID, accessToken: String) async throws -> PreTrainingWarmup {
+    let response: WarmupCompletionDTO = try await post(
+      path: "/plans/days/\(id.uuidString)/warmup/complete", accessToken: accessToken)
+    guard let result = response.warmup.resolve(response.warmupContents), result.doneAt != nil
+    else { throw APIError.invalidResponse }
+    return result
+  }
+}

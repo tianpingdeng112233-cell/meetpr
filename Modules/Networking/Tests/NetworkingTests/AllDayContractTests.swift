@@ -85,7 +85,8 @@ private func allDayContractSamples() throws -> [String: [String: Any]] {
 
 @Test func allDayRequestsAdvertiseNullableWeightCapability() async throws {
   let client = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
-    #expect(request.value(forHTTPHeaderField: "X-MeetPR-Caps") == "set-weight-nullable,tempo")
+    #expect(
+      request.value(forHTTPHeaderField: "X-MeetPR-Caps") == "set-weight-nullable,tempo,warmup")
     return APIResponse(data: Data("{}".utf8), statusCode: 200)
   }
   _ = try await client.getResponse(path: "/plans", accessToken: "fixture-token")

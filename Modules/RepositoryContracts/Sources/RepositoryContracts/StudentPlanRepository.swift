@@ -53,6 +53,9 @@ public struct PlanDayCompletion: Equatable, Sendable {
 /// Access to the student's current published plan and sequence completion mutations.
 /// `studentID` is the current user's; the UI layer reads it from Session and passes it in.
 public protocol StudentPlanRepository: Sendable {
+  func completeWarmup(id: UUID, studentID: UUID) async throws -> PreTrainingWarmup
+  /// Rebuilding a day invalidates its ID. A cached plan cannot resolve its successor.
+  func freshWarmupPlan(id: UUID, studentID: UUID) async throws -> StudentPlanView?
   func weightSuggestions(studentID: UUID, dayID: UUID) async throws -> [SetWeightSuggestionRecord]
   func fetchPlan(id: UUID, studentID: UUID) async throws -> StudentPlanView?
   /// Resolves an existing day's owner without selecting a different current cycle.
@@ -76,6 +79,14 @@ public protocol StudentPlanRepository: Sendable {
 }
 
 extension StudentPlanRepository {
+  public func completeWarmup(id: UUID, studentID: UUID) async throws -> PreTrainingWarmup {
+    throw PlanDayCompletionError.unavailable
+  }
+
+  public func freshWarmupPlan(id: UUID, studentID: UUID) async throws -> StudentPlanView? {
+    try await fetchPlan(id: id, studentID: studentID)
+  }
+
   public func fetchPlan(containing dayID: UUID, studentID: UUID) async throws -> StudentPlanView? {
     let plan = try await fetchCurrentPlan(studentID: studentID)
     return plan?.days.contains { $0.id == dayID } == true ? plan : nil

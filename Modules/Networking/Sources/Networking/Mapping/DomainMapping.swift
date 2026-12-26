@@ -46,7 +46,7 @@ extension PlanDTO {
 
 extension PlanWithChildrenDTO {
   public func toDomain() -> TrainingPlanTree {
-    let mappedDays = days.map { $0.toDomain() }
+    let mappedDays = days.map { $0.toDomain(warmup: $0.warmup?.resolve(warmupContents)) }
     let mappedExercises = days.flatMap(\.exercises).map { $0.toDomain() }
     let mappedSets = days.flatMap(\.exercises).flatMap(\.sets).map { $0.toDomain() }
 
@@ -60,7 +60,7 @@ extension PlanWithChildrenDTO {
 }
 
 extension PlanDayDTO {
-  public func toDomain() -> PlanDay {
+  public func toDomain(warmup: PreTrainingWarmup? = nil) -> PlanDay {
     PlanDay(
       id: id,
       planID: planID,
@@ -71,7 +71,7 @@ extension PlanDayDTO {
       shiftedToDate: shiftedToDate,
       completedAt: completedAt,
       actualCompletionDate: actualCompletionDate,
-      completionSource: completionSource
+      completionSource: completionSource, warmup: warmup
     )
   }
 }

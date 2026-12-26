@@ -275,7 +275,7 @@ extension APIClient {
     var request = request
     let language = preferredLocalization.map { InterfaceLanguage(localization: $0) } ?? .current
     request.setValue(language.rawValue, forHTTPHeaderField: "X-MeetPR-Locale")
-    request.setValue("set-weight-nullable,tempo", forHTTPHeaderField: "X-MeetPR-Caps")
+    request.setValue("set-weight-nullable,tempo,warmup", forHTTPHeaderField: "X-MeetPR-Caps")
     let authorization = try await authorizationStore.capture(for: unauthorizedAccessToken)
     var token = unauthorizedAccessToken
     var response = try await send(request, authorization: authorization)

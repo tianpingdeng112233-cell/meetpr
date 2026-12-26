@@ -159,10 +159,15 @@ public final class TodayWorkoutViewModel {
   private let now: @Sendable () -> Date
   private let completionSleep: @MainActor @Sendable () async -> Void
   private var currentStudentID: UUID?
+  private(set) var warmups: WarmupSync?
+  var warmupRoute: WarmupRoute?
+  var justFinishedWarmupID: UUID?
+
   private var loadGeneration = 0
   private var weekDateRevisionAtLoad = 0
 
   private func beginPlanLoad() {
+    warmups?.retry()
     loadGeneration += 1
     // Capture before fetching the plan, profile and workout logs in parallel.
     weekDateRevisionAtLoad = weekDates?.writes.revision ?? 0
@@ -354,6 +359,7 @@ public final class TodayWorkoutViewModel {
 
   // A nil selection asks the plan to choose a day. Compare again once it is resolved.
   func prepareForWorkoutSelection(dayID: UUID?, studentID: UUID) {
+    connectWarmups(studentID: studentID)
     guard currentStudentID != studentID || (dayID != nil && dayID != currentDay?.id) else {
       return
     }
@@ -539,6 +545,7 @@ public final class TodayWorkoutViewModel {
           canApplyLoad(generation, recordingGeneration: startingRecordingGeneration)
         else { return }
         if let list = fresh.handoff { pagingHandoff = list }
+        if browsing { await refreshBrowsingWarmups() }
         await receivePlanNotices(source, studentID: studentID)
         return
       }
@@ -3778,5 +3785,81 @@ extension TodayWorkoutViewModel {
       effortDefaults.set(false, forKey: FinishReminder.key(currentStudentID))
     }
     _ = await completeCurrentDay(later: later)
+  }
+}
+
+struct WarmupRoute: Hashable {
+  let planID: UUID
+  let dayID: UUID
+}
+
+extension TodayWorkoutViewModel {
+  func connectWarmups(studentID: UUID, session: WarmupSync? = nil) {
+    if warmups?.studentID == studentID, session == nil || session === warmups { return }
+    warmups?.stop()
+    warmupRoute = nil
+    justFinishedWarmupID = nil
+    let sync = session?.studentID == studentID ? session : nil
+    warmups = sync ?? WarmupSync(studentID: studentID, plans: plans)
+    warmups?.onRefresh = { [weak self] slot, refreshed in
+      guard let self, self.currentStudentID == studentID,
+        let plan = self.planProjection, plan.cycleID == slot.planID
+      else { return }
+      // Do not start a new day load here: its generation would cancel an
+      // in-flight selection or replace the student's in-progress set input.
+      self.replaceWarmups(in: plan) { day in
+        guard WarmupSync.Slot(day, planID: plan.cycleID) == slot else { return day.warmup }
+        return refreshed?.warmup
+      }
+    }
+  }
+
+  func refreshBrowsingWarmups() async {
+    guard let plan = planProjection, let studentID = currentStudentID else { return }
+    warmups?.retry()
+    guard let fresh = try? await plans.freshWarmupPlan(id: plan.cycleID, studentID: studentID),
+      fresh.cycleID == plan.cycleID, currentStudentID == studentID, planProjection == plan
+    else { return }
+    replaceWarmups(in: plan) { day in
+      fresh.days.first { $0.weekNumber == day.weekNumber && $0.dayOfWeek == day.dayOfWeek }?.warmup
+    }
+  }
+
+  private func replaceWarmups(
+    in plan: StudentPlanView, using update: (StudentPlanDay) -> PreTrainingWarmup?
+  ) {
+    let updated = plan.updatingDates { day in
+      var copy = day
+      copy.warmup = update(day)
+      return copy
+    }
+    planProjection = updated
+    planDays = updated.days
+  }
+
+  func warmup(for day: StudentPlanDay) -> PreTrainingWarmup? {
+    guard let plan = planProjection, let warmups else { return day.warmup }
+    // The recording state keeps its drafts while a refresh replaces the projection.
+    let latest = plan.days.first { $0.id == day.id } ?? day
+    return warmups.routine(for: latest, planID: plan.cycleID)
+  }
+
+  func showWarmup(for day: StudentPlanDay) {
+    guard let plan = planProjection, warmup(for: day) != nil else { return }
+    warmupRoute = WarmupRoute(planID: plan.cycleID, dayID: day.id)
+  }
+
+  func warmupDay(for route: WarmupRoute) -> StudentPlanDay? {
+    guard let plan = planProjection, plan.cycleID == route.planID else { return nil }
+    return plan.days.first { $0.id == route.dayID }
+  }
+
+  func finishWarmup() {
+    guard let route = warmupRoute, let day = warmupDay(for: route),
+      let warmups, let routine = warmup(for: day), routine.doneAt == nil
+    else { return }
+    guard warmups.finish(day, planID: route.planID) else { return }
+    justFinishedWarmupID = day.id
+    warmupRoute = nil
   }
 }

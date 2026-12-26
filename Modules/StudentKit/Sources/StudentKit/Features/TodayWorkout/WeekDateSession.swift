@@ -26,7 +26,7 @@ extension StudentPlanDay {
       date: scheduledDate, coachDate: target == coach ? nil : coach,
       shiftedToDate: target == scheduledDate ? nil : target, completedAt: completedAt,
       actualCompletionDate: actualCompletionDate, completionSource: completionSource,
-      exercises: exercises)
+      warmup: warmup, exercises: exercises)
   }
 }
 

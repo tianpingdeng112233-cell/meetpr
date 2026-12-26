@@ -40,6 +40,21 @@ public actor InMemoryStudentPlanRepository: StudentPlanRepository {
     return StudentPlanSequence.orderedDays(in: plan)
   }
 
+  public func completeWarmup(id: UUID, studentID: UUID) async throws -> PreTrainingWarmup {
+    guard let plan = try await fetchCurrentPlan(studentID: studentID),
+      var routine = plan.days.first(where: { $0.id == id })?.warmup
+    else { throw PlanDayCompletionError.unavailable }
+    if routine.doneAt != nil { return routine }
+    routine.doneAt = now()
+    let updated = plan.updatingDates { day in
+      var updated = day
+      if day.id == id { updated.warmup = routine }
+      return updated
+    }
+    await store.savePublishedProjection(updated, forStudent: studentID)
+    return routine
+  }
+
   public func completeDay(id: UUID, studentID: UUID) async throws -> PlanDayCompletion {
     try await completeDay(id: id, studentID: studentID, actualCompletionDate: nil)
   }

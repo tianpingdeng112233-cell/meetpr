@@ -113,6 +113,7 @@ public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
   public let plan: PlanDTO
   public var actualCompletionDateEnabled = false
   public var dateWindow: TrainingDateWindow?
+  var warmupContents: [String: WarmupTemplateDTO]?
   public let days: [PlanDayDTO]
 
   public init(plan: PlanDTO, days: [PlanDayDTO]) {
@@ -127,6 +128,8 @@ public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
       try container.decodeIfPresent(Bool.self, forKey: .actualCompletionDateEnabled) ?? false
     dateWindow = try container.decodeIfPresent(
       TrainingDateWindow.self, forKey: .dateWindow)
+    warmupContents = try? container.decode(
+      [String: WarmupTemplateDTO].self, forKey: .warmupContents)
     days = try container.decodeIfPresent([PlanDayDTO].self, forKey: .days) ?? []
   }
 
@@ -135,11 +138,12 @@ public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(actualCompletionDateEnabled, forKey: .actualCompletionDateEnabled)
     try container.encodeIfPresent(dateWindow, forKey: .dateWindow)
+    try container.encodeIfPresent(warmupContents, forKey: .warmupContents)
     try container.encode(days, forKey: .days)
   }
 
   private enum CodingKeys: String, CodingKey {
-    case days, actualCompletionDateEnabled, dateWindow
+    case days, actualCompletionDateEnabled, dateWindow, warmupContents
   }
 }
 
@@ -154,6 +158,7 @@ public struct PlanDayDTO: Codable, Equatable, Sendable {
   public let completedAt: Date?
   public let actualCompletionDate: String?
   public let completionSource: String?
+  var warmup: WarmupReferenceDTO?
   public let exercises: [PlanExerciseDTO]
 
   public init(
@@ -191,7 +196,7 @@ public struct PlanDayDTO: Codable, Equatable, Sendable {
     case coachDate, shiftedToDate
     case completedAt
     case actualCompletionDate, completionSource
-    case exercises
+    case exercises, warmup
   }
 }
 

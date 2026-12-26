@@ -96,12 +96,11 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
   public let completedAt: Date?
   public let actualCompletionDate: String?
   public let completionSource: String?
+  public var warmup: PreTrainingWarmup?
   public let exercises: [StudentPlanExercise]
 
   /// Student-facing recommended date, including the latest coach-authored shift (spec 080).
-  public var date: Date {
-    shiftedToDate ?? scheduledDate
-  }
+  public var date: Date { shiftedToDate ?? scheduledDate }
 
   public init(
     id: UUID,
@@ -114,6 +113,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     completedAt: Date? = nil,
     actualCompletionDate: String? = nil,
     completionSource: String? = nil,
+    warmup: PreTrainingWarmup? = nil,
     exercises: [StudentPlanExercise]
   ) {
     self.id = id
@@ -126,6 +126,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     self.completedAt = completedAt
     self.actualCompletionDate = actualCompletionDate
     self.completionSource = completionSource
+    self.warmup = warmup
     self.exercises = exercises
   }
 
@@ -141,6 +142,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
     actualCompletionDate = try container.decodeIfPresent(String.self, forKey: .actualCompletionDate)
     completionSource = try container.decodeIfPresent(String.self, forKey: .completionSource)
+    warmup = try? container.decode(PreTrainingWarmup.self, forKey: .warmup)
     exercises = try container.decode([StudentPlanExercise].self, forKey: .exercises)
   }
 
@@ -159,20 +161,17 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
       completedAt: completedAt,
       actualCompletionDate: actualDate,
       completionSource: source,
-      exercises: exercises
+      warmup: warmup, exercises: exercises
     )
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id
-    case weekNumber
-    case dayOfWeek
-    case sortOrder
+    case id, weekNumber, dayOfWeek, sortOrder
     case scheduledDate = "date"
     case coachDate, shiftedToDate
     case completedAt
     case actualCompletionDate, completionSource
-    case exercises
+    case exercises, warmup
   }
 }
 

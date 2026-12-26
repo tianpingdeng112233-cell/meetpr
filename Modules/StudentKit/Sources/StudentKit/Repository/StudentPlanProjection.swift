@@ -88,7 +88,7 @@ enum StudentPlanProjection {
       completedAt: day.completedAt,
       actualCompletionDate: day.actualCompletionDate,
       completionSource: day.completionSource,
-      exercises: exercises
+      warmup: day.warmup?.resolvingNames(in: exerciseByID), exercises: exercises
     )
   }
 
@@ -237,5 +237,21 @@ enum StudentPlanProjection {
     let offset = (day.weekNumber - 1) * 7 + (day.dayOfWeek - 1)
     return calendar.date(byAdding: .day, value: offset, to: firstScheduledDate)
       ?? firstScheduledDate
+  }
+}
+
+extension PreTrainingWarmup {
+  func resolvingNames(in catalog: [UUID: Exercise]) -> Self {
+    let resolved = sections.map { section in
+      Section(
+        section.title,
+        exercises: section.exercises.map { item in
+          guard let id = item.exerciseID, let exercise = catalog[id] else { return item }
+          return Movement(
+            exercise.name, volume: item.volume, note: item.note, exerciseID: id,
+            nameEn: exercise.nameEn, isCatalog: exercise.createdByCoachID == nil)
+        })
+    }
+    return Self(sections: resolved, doneAt: doneAt)
   }
 }
