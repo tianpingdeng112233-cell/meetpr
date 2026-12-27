@@ -409,6 +409,7 @@ public struct TodayWorkoutView: View {
       handoffSummary: viewModel.handoff?.plans.first { $0.id == viewModel.displayedPlan?.cycleID },
       browsingUpcoming: viewModel.isPreviewingPlan,
       showsReturnToCurrent: viewModel.isPreviewingPlan || viewModel.browsingPastPlan,
+      restRingVisible: restRingAvailable,
       onCycleOutlook: viewModel.showsCycleOutlook ? { showingCycleOutlook = true } : nil
 
     )

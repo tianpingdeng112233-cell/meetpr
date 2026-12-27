@@ -151,7 +151,6 @@ struct TrainingAddButton: View {
   var showsPlus = true
   let action: () -> Void
   @Environment(\.isEnabled) private var enabled
-  @ScaledMetric(relativeTo: .body) private var size: CGFloat = 15
 
   var body: some View {
     Button(action: action) {
@@ -160,7 +159,7 @@ struct TrainingAddButton: View {
         Text(StudentStrings.localized(title).replacing("＋ ", with: ""))
           .fixedSize(horizontal: false, vertical: true)
       }
-      .font(.MeetPR.body(size: size + (wide ? 1 : 0), weight: .semibold))
+      .font(.MeetPR.body(size: wide ? 16 : 15, weight: .semibold))
       .padding(.leading, 13).padding(.trailing, 17).padding(.vertical, 5)
       .frame(maxWidth: wide ? .infinity : nil, minHeight: wide ? 50 : 40)
       .foregroundStyle(Color.MeetPR.goldText)

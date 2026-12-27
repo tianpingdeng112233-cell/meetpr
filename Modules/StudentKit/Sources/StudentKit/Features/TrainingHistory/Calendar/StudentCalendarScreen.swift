@@ -28,10 +28,21 @@ struct StudentCalendarScreen: View {
         CalendarDayList(data: data, selection: selection, open: open)
       },
       empty: {
-        Label(StudentStrings.localized(.e1rmSourceHistoryEmpty), systemImage: "calendar")
-          .foregroundStyle(Color.MeetPR.textSecondary)
-          .frame(maxWidth: .infinity, minHeight: 76)
-          .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 16))
+        HStack(spacing: 12) {
+          Image(systemName: "calendar").font(.system(size: 19, weight: .medium))
+            .foregroundStyle(Color.MeetPR.workoutActionText)
+            .frame(width: 44, height: 44)
+            .background(Color.MeetPR.workoutAction, in: .circle)
+            .accessibilityHidden(true)
+          Text(StudentStrings.localized(.e1rmSourceHistoryEmpty))
+            .font(.MeetPR.body(size: 16, weight: .semibold))
+            .foregroundStyle(Color.MeetPR.textPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 16))
+        // The card floats over a page of the same color.
+        .shadow(color: .black.opacity(0.16), radius: 17, y: 10)
       },
       trailing: { month in
         Button {

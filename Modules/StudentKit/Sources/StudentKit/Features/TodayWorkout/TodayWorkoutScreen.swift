@@ -66,6 +66,8 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
   var handoffSummary: StudentPlanHandoff.Entry?
   var browsingUpcoming = false
   var showsReturnToCurrent = false
+  /// The floating rest ring would cover the end of the full-width add button.
+  var restRingVisible = false
   var onCycleOutlook: (() -> Void)?
 
   @State private var scrollTarget: UUID?
@@ -173,7 +175,7 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
     }
     .padding(.horizontal, MeetPRSpacing.pageHorizontal)
     .padding(.top, MeetPRSpacing.point6)
-    .padding(.bottom, MeetPRSpacing.point28 + completionBottomInset(scrollBottom: scrollBottom))
+    .padding(.bottom, contentBottom + completionBottomInset(scrollBottom: scrollBottom))
     .background {
       if keypad?.allowsBackgroundInteraction == true {
         Button {
@@ -185,6 +187,12 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
         .accessibilityHidden(true)
       }
     }
+  }
+
+  private var contentBottom: CGFloat {
+    restRingVisible
+      ? RestRingMetrics.diameter + MeetPRSpacing.space3 + MeetPRSpacing.space2
+      : MeetPRSpacing.point28
   }
 
   // Reserve only the dock's actual overlap if NavigationStack does not forward
