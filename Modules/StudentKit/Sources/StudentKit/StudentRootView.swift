@@ -487,13 +487,14 @@ extension StudentRootView {
       }
       await runImportedHistoryBackfill()
     }
-    .task {
-      guard invitation == nil else { return }
-      for await destination in UploadFailureNavigation.shared.events {
-        uploadFailureDestination = destination
-        uploadFailureNavigationToken += 1
-        selectedTab = .training
+    .onChange(of: PendingUploadFailure.shared.target, initial: true) {
+      guard invitation == nil, let destination = PendingUploadFailure.shared.consume(for: studentID)
+      else {
+        return
       }
+      uploadFailureDestination = destination
+      uploadFailureNavigationToken += 1
+      selectedTab = .training
     }
     .onChange(of: selectedTab, initial: true) { oldTab, newTab in
       guard invitation == nil else { return }

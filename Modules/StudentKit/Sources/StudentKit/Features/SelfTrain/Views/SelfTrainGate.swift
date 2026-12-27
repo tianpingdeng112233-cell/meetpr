@@ -82,7 +82,10 @@ import SwiftUI
         .environment(\.submitStudentAppFeedback, demo ? { @Sendable _ in } : feedback)
         .task {
           store.stopped = false
-          if pendingInvite || invitation || push != nil {
+          store.onAccountDeleted = onLogout
+          if pendingInvite || invitation || push != nil
+            || PendingUploadFailure.shared.claim(for: store.student)
+          {
             store.goToCoach()
             invitation = false
           }
@@ -93,6 +96,9 @@ import SwiftUI
             store.goToCoach()
             invitation = false
           }
+        }
+        .onChange(of: PendingUploadFailure.shared.target) {
+          store.routeUploadFailure(.shared)
         }
         .onChange(of: push) { _, route in if route != nil { store.goToCoach() } }
         .onChange(of: phase) { _, value in

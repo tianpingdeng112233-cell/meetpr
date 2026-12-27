@@ -14,6 +14,19 @@ public final class DeleteAccountViewModel {
 
   public static let requiredWord = StudentStrings.localized(.accountSecurityViewModels001)
 
+  private weak var selfTrain: SelfTrainStore?
+  private(set) var showsPendingWarning = false
+  private(set) var uploading = false
+  var unsentCount: Int { selfTrain?.unsentSets ?? 0 }
+
+  convenience init(
+    account: any AccountRepository, selfTrain: SelfTrainStore?,
+    onDeleted: @escaping @MainActor () async -> Void
+  ) {
+    self.init(account: account, onDeleted: onDeleted)
+    self.selfTrain = selfTrain
+  }
+
   public var confirmationText = ""
   public private(set) var state: State = .idle
 
@@ -34,10 +47,34 @@ public final class DeleteAccountViewModel {
 
   public func submit() async {
     guard canSubmit else { return }
+    if selfTrain?.ledger.dirty.isEmpty == false {
+      showsPendingWarning = true
+      return
+    }
+    await delete()
+  }
+
+  func cancelPendingWarning() { showsPendingWarning = false }
+
+  func uploadBeforeDeletion() async {
+    guard showsPendingWarning, !uploading else { return }
+    uploading = true
+    await selfTrain?.flush()
+    uploading = false
+    if selfTrain?.ledger.dirty.isEmpty != false { showsPendingWarning = false }
+  }
+
+  func deleteWithoutUploading() async {
+    guard showsPendingWarning, canSubmit, !uploading else { return }
+    showsPendingWarning = false
+    await delete()
+  }
+
+  private func delete() async {
     state = .deleting
     do {
       try await account.deleteAccount()
-      await onDeleted()
+      await (selfTrain?.onAccountDeleted ?? onDeleted)()
     } catch {
       state = .failed(StudentStrings.localized(.accountSecurityViewModels002))
     }

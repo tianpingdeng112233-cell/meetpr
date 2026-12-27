@@ -40,7 +40,7 @@ struct SelfProfile: View {
             Button {
               feedback = true
             } label: {
-              Label(selfText("profile.feedback"), systemImage: "message")
+              Label(String(localized: "profile.feedback", bundle: .module), systemImage: "message")
                 .font(.subheadline.bold()).padding(.horizontal, 16).frame(minHeight: 44)
                 .selfAction()
             }

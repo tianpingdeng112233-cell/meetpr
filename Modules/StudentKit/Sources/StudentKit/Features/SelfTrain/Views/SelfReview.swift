@@ -12,7 +12,9 @@ struct SelfReview: View {
         SelfVolume(workout: workout)
         Text(selfText("review.performance")).font(.subheadline)
         ForEach(workout.performed) { move in
-          SelfPerformance(ledger: store.ledger, workout: workout, move: move)
+          SelfPerformance(
+            version: store.performanceVersion, ledger: store.ledger, workout: workout, move: move
+          ).equatable()
         }
         Text(selfText("review.reflect")).font(.subheadline)
         VStack(alignment: .leading, spacing: 12) {
@@ -99,7 +101,12 @@ private struct SelfVolume: View {
   }
 }
 
-private struct SelfPerformance: View {
+private struct SelfPerformance: View, Equatable {
+  let version: Int
+  nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.version == rhs.version && lhs.workout.id == rhs.workout.id && lhs.move == rhs.move
+  }
+
   let ledger: SelfLedger
   let workout: SelfWorkout
   let move: SelfMove

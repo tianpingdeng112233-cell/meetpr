@@ -82,8 +82,7 @@ private struct SelfPadHeader: View {
   let row: SelfSet
 
   var body: some View {
-    let effort = row.rpe.map(selfNumber)
-    let detail = EffortExplainer.content(for: .rpe).rows.first { $0.value == effort }?.description
+    let detail = row.rpe.map { SetEntryRPE.descriptions[SetEntryRPE.index(for: $0)] }
     let number =
       row.warmup ? selfText("workout.warmupSet") : selfText("workout.setN", ["n": move.number(row)])
     ViewThatFits(in: .horizontal) {

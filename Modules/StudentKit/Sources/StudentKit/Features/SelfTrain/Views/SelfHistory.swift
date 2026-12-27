@@ -3,52 +3,83 @@ import SwiftUI
 
 struct SelfHistory: View {
   let store: SelfTrainStore
-  @State private var date = SelfClock.date(SelfClock.offset(SelfClock.day(.now), by: -1))
   @State private var stats = false
-  @State private var past = false
+  @State private var openedList = false
+  @State private var month = SelfClock.day(.now)
+  @State private var past: String?
   @State private var detail: SelfWorkout?
+  @AppStorage private var mode: WorkoutCalendarMode
+  private let key: String
+
+  init(store: SelfTrainStore) {
+    self.store = store
+    key = "selfTrain.history." + store.student.uuidString
+    _mode = AppStorage(wrappedValue: .names, key)
+  }
+
   var body: some View {
-    ScrollView {
-      LazyVStack(alignment: .leading, spacing: 12) {
-        HStack {
-          Text(selfText("tab.history")).font(.MeetPR.display(size: 32))
-          Spacer()
-          Button(selfText("history.stats")) { stats = true }.padding(.horizontal, 16).frame(
-            minHeight: 44
-          ).selfAction()
-        }
-        if store.canStart {
-          DatePicker(
-            selfText("history.logDay"), selection: $date,
-            in: ...SelfClock.date(SelfClock.offset(SelfClock.day(.now), by: -1)),
-            displayedComponents: .date)
-          Button(selfText("history.logDay")) {
-            if let picker = store.picker {
-              picker(.backfill(SelfClock.key(date)))
-            } else {
-              past = true
+    let data = store.ledger.calendar(today: SelfClock.day(.now))
+    WorkoutCalendar(
+      data: data, storageKey: key, onTap: tap,
+      listContent: { date in
+        SelfCalendarList(store: store, day: SelfClock.key(date.wrappedValue)) { detail = $0 }
+          .onAppear {
+            guard !openedList else { return }
+            openedList = true
+            if date.wrappedValue == data.today, let latest = data.workouts.max() {
+              date.wrappedValue = latest
             }
-          }.padding().selfAction()
-        }
-        if store.ledger.history.isEmpty { SelfStartEmpty(store: store) }
-        ForEach(store.ledger.history) { workout in
-          Button {
-            detail = workout
-          } label: {
-            HStack {
-              Text(workout.day)
-              Text(store.ledger.title(workout)).bold()
-              Spacer()
-              if workout.coached { Text(selfText("history.coachTag")).font(.caption) }
-              Image(systemName: "chevron.right")
-            }.padding().background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 16))
           }
+      },
+      empty: { SelfStartEmpty(store: store) },
+      trailing: { selected in
+        Button {
+          month = SelfClock.key(selected)
+          stats = true
+        } label: {
+          Label(selfText("history.stats"), systemImage: "chart.bar.fill")
+            .font(.subheadline.bold()).padding(.horizontal, 14).frame(minHeight: 44).selfAction()
         }
-      }.padding(18)
-    }.sheet(isPresented: $past) { SelfStartList(store: store, past: SelfClock.key(date)) }
-      .selfDetail(store: store, workout: $detail)
-      .selfPage(presented: $stats) { SelfStatistics(store: store) }
-      .refreshable { await store.refresh() }
+      }
+    )
+    // Empty cells still need tap targets, so the shared calendar's days map isn't empty.
+    .onChange(of: mode) { if mode != .list { openedList = false } }
+    .onChange(of: store.picker) { if store.picker != nil { stats = false } }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      if data.workouts.isEmpty && mode != .list {
+        SelfFlexibleRow {
+          Image(systemName: "calendar").foregroundStyle(Color.MeetPR.goldText)
+          Text(selfText("history.empty")).font(.headline)
+          Spacer(minLength: 0)
+          Button {
+            store.picker = .start
+          } label: {
+            Text(selfText("history.start")).font(.subheadline.bold())
+              .padding(.horizontal, 14).frame(minHeight: 44).selfAction()
+          }
+        }.padding(14).selfPanel().padding(16)
+      }
+    }
+    .confirmationDialog(
+      selfText("history.logDay"),
+      isPresented: Binding(get: { past != nil }, set: { if !$0 { past = nil } }),
+      presenting: past
+    ) { day in
+      Button(selfText("history.logDay")) { store.picker = .backfill(day) }
+      Button(selfText("workout.cancel"), role: .cancel) {}
+    }
+    .selfDetail(store: store, workout: $detail)
+    .selfPage(presented: $stats) { SelfStatistics(store: store, selected: month) }
+    .refreshable { await store.refresh() }
+  }
+
+  private func tap(_ target: SelfCalendarAction) {
+    switch target {
+    case .start: store.picker = .start
+    case .resume: store.returnToWorkout()
+    case .log(let day): past = day
+    case .detail(let day): detail = store.ledger.history.first { $0.day == day }
+    }
   }
 }
 
@@ -58,7 +89,7 @@ struct SelfStartEmpty: View {
     SelfEmpty(
       title: selfText("history.empty"),
       action: store.active == nil ? selfText("history.start") : nil,
-      perform: store.picker.map { picker in { picker(.start) } })
+      perform: { store.picker = .start })
   }
 }
 

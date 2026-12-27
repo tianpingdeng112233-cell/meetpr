@@ -12,6 +12,7 @@ struct AccountSecuritySection: View {
   let onLogout: (@MainActor () async -> Void)?
   var showsDeleteAccount = true
 
+  @Environment(SelfTrainStore.self) private var selfTrain: SelfTrainStore?
   @Environment(BindGateViewModel.self) private var bindGate: BindGateViewModel?
   @Environment(StudentSetSyncSession.self) private var setSync: StudentSetSyncSession?
   @State private var confirmsUnbind = false
@@ -107,7 +108,7 @@ struct AccountSecuritySection: View {
           tint: Color.MeetPR.dangerMuted
         ) {
           deleteAccountPresentation = DeleteAccountPresentation(
-            viewModel: DeleteAccountViewModel(account: account) {
+            viewModel: DeleteAccountViewModel(account: account, selfTrain: selfTrain) {
               await onLogout?()
             }
           )
@@ -299,6 +300,16 @@ struct DeleteAccountSheet: View {
           Button(StudentStrings.localized(.accountSecuritySheets013)) { dismiss() }
             .disabled(viewModel.state == .deleting)
         }
+      }
+    }
+    .disabled(viewModel.showsPendingWarning)
+    .overlay {
+      if viewModel.showsPendingWarning {
+        SetSyncLogoutDialog(
+          count: viewModel.unsentCount, isUnbinding: false, isUploading: viewModel.uploading,
+          upload: { Task { await viewModel.uploadBeforeDeletion() } },
+          logout: { Task { await viewModel.deleteWithoutUploading() } },
+          cancel: viewModel.cancelPendingWarning, deletingAccount: true)
       }
     }
   }

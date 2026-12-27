@@ -75,6 +75,7 @@ struct SetSyncLogoutDialog: View {
   let upload: () -> Void
   let logout: () -> Void
   let cancel: () -> Void
+  var deletingAccount = false
 
   var body: some View {
     ZStack {
@@ -90,7 +91,8 @@ struct SetSyncLogoutDialog: View {
           .font(.headline).bold()
           Text(
             StudentStrings.localized(
-              isUnbinding ? .unbindSync : .setSyncLogoutBody)
+              deletingAccount
+                ? .accountSecuritySheets005 : isUnbinding ? .unbindSync : .setSyncLogoutBody)
           )
           .font(.subheadline)
           .foregroundStyle(Color.MeetPR.textSecondary)
@@ -105,7 +107,8 @@ struct SetSyncLogoutDialog: View {
               StudentStrings.localized(
                 isUploading
                   ? .setSyncUploading
-                  : (isUnbinding ? .unbindUpload : .setSyncLogoutUpload))
+                  : deletingAccount
+                    ? .allDayUpload : (isUnbinding ? .unbindUpload : .setSyncLogoutUpload))
             ).bold()
           }
           .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
@@ -114,8 +117,13 @@ struct SetSyncLogoutDialog: View {
         .disabled(isUploading)
         Divider()
         if !isUnbinding {
-          Button(StudentStrings.localized(.setSyncLogoutNow), action: logout)
-            .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
+          Button(
+            StudentStrings.localized(
+              deletingAccount ? .accountSecuritySheets012 : .setSyncLogoutNow),
+            action: logout
+          )
+          .disabled(deletingAccount && isUploading)
+          .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
           Divider()
         }
         Button(StudentStrings.localized(.addedCancel), action: cancel)

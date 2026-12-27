@@ -53,7 +53,7 @@ struct SelfHome: View {
           SelfEmpty(
             title: selfText("home.noDays"), symbol: "dumbbell",
             action: store.active == nil ? selfText("home.newDay") : nil,
-            perform: store.picker.map { picker in { picker(.createDay) } })
+            perform: { store.picker = .createDay })
         } else {
           VStack(spacing: 0) {
             ForEach(days) { day in
@@ -64,13 +64,13 @@ struct SelfHome: View {
           }.padding(.vertical, 2).selfPanel().clipShape(.rect(cornerRadius: 16))
           if store.active == nil {
             Button {
-              store.picker?(.createDay)
+              store.picker = .createDay
             } label: {
               Label(selfText("home.newDay"), systemImage: "plus").font(.body.bold())
                 .frame(maxWidth: .infinity, minHeight: 50).foregroundStyle(Color.MeetPR.goldText)
                 .background(Color.MeetPR.surfaceCard, in: .capsule)
                 .overlay { Capsule().stroke(Color.MeetPR.gold500) }
-            }.disabled(store.picker == nil).padding(.top, 12)
+            }.disabled(!store.canCreateDay).opacity(store.canCreateDay ? 1 : 0.45).padding(.top, 12)
           }
         }
         SelfTotalCard(data: SelfTrendData(ledger: ledger, kind: .e1rm, today: today)) {
@@ -88,7 +88,6 @@ private struct SelfWeek: View {
   let store: SelfTrainStore
   let today: String
   @Binding var detail: SelfWorkout?
-  @State private var selected: String?
   @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
@@ -107,18 +106,13 @@ private struct SelfWeek: View {
             store.returnToWorkout()
           } else if let last {
             detail = last
-          } else if let picker = store.picker {
-            picker(key == today ? .start : .backfill(key))
           } else {
-            selected = key
+            store.picker = key == today ? .start : .backfill(key)
           }
         } label: {
           SelfWeekCell(day: key, today: key == today, name: last.map(store.ledger.title))
         }.disabled(key > today || (last == nil && key < today && !store.canStart))
       }
-    }
-    .sheet(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
-      SelfStartList(store: store, past: selected == today ? nil : selected)
     }
   }
 }
@@ -238,33 +232,5 @@ private struct SelfDayRow: View {
           enabled: !playing && ledger.days.contains(day), rowID: day.id, tapState: $swipe,
           closeRequest: close, hint: nil, onDelete: { store.deleteDay(day) },
           actionTitle: selfText("home.delete")))
-  }
-}
-struct SelfStartList: View {
-  @Environment(\.dismiss) private var dismiss
-  let store: SelfTrainStore
-  let past: String?
-  var body: some View {
-    NavigationStack {
-      List {
-        Section(selfText("home.days")) {
-          ForEach(store.ledger.playDays) { day in
-            Button(day.name) {
-              dismiss()
-              store.play(day, past: past)
-            }
-          }
-        }
-        Section(selfText("history.again")) {
-          ForEach(store.ledger.history) { workout in
-            Button(store.ledger.title(workout) + " · " + workout.day) {
-              dismiss()
-              store.repeatLast(workout, past: past)
-            }
-          }
-        }
-      }.disabled(!store.canStart)
-        .navigationTitle(selfText(past == nil ? "tab.start" : "history.logDay"))
-    }
   }
 }

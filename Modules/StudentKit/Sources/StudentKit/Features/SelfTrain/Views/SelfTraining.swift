@@ -33,12 +33,12 @@ struct SelfTraining: View {
           if workout.exercises.isEmpty { Text(selfText("workout.noExercise")).padding() }
           Button(selfText("workout.addExercise"), systemImage: "plus") {
             cell = nil
-            store.picker?(.add(Set(workout.exercises.map(\.id))))
+            store.picker = .add
           }
           .frame(maxWidth: .infinity, minHeight: 50)
           .foregroundStyle(Color.MeetPR.goldText)
           .overlay { Capsule().stroke(Color.MeetPR.gold500) }
-          .disabled(store.picker == nil || workout.exercises.count >= 30)
+          .disabled(workout.exercises.count >= 30)
           Color.clear.frame(height: 100)
         }.scrollTargetLayout().padding(.horizontal, 18)
       }
@@ -55,7 +55,8 @@ struct SelfTraining: View {
         if !workout.backfilled {
           RestTimerOverlay(
             session: store.ring, available: true, hidden: cell != nil || focus != nil,
-            hasOtherPresentation: confirmation != nil || history != nil || filming != nil,
+            hasOtherPresentation: confirmation != nil || history != nil || filming != nil
+              || store.picker != nil,
             seconds: store.restSeconds(workout.exercises.first { !$0.collapsed }?.id),
             headerBottom: 0, dockTop: nil)
         }
@@ -194,7 +195,7 @@ private struct SelfExerciseTitle: View {
   @State private var close = 0
   var body: some View {
     let label = store.ledger.label(move.id)
-    let previous = store.ledger.previous(move.id).first
+    let previous = store.latestMoves[move.id]
     Button {
       guard swipe == .idle else {
         close += 1
@@ -271,7 +272,7 @@ private struct SelfExerciseFooter: View {
       } label: {
         Text(selfText("workout.history")).frame(maxWidth: .infinity, minHeight: 44)
           .background(Color.MeetPR.surfaceKey, in: .rect(cornerRadius: 10))
-      }.disabled(store.ledger.previous(move.id).isEmpty)
+      }.disabled(store.latestMoves[move.id] == nil)
     }.font(.subheadline.bold()).padding(.horizontal, 14).padding(.top, 7).padding(.bottom, 12)
       .background(
         Color.MeetPR.surfaceCard, in: .rect(bottomLeadingRadius: 16, bottomTrailingRadius: 16)

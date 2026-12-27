@@ -22,6 +22,7 @@ extension SelfTrainStore {
       })
     else { return }
     choice = false
+    picker = nil
     showWorkout = false
     rewardID = nil
     schedule(immediate: true)
@@ -73,6 +74,15 @@ extension SelfTrainStore {
       do { try await send(item) } catch APIError.httpStatus(let code, _)
         where [400, 404, 422].contains(code)
       {
+        parked.append(item)
+      } catch APIError.httpStatus(409, let body) {
+        struct Rejection: Decodable { let error: String }
+        guard case .day(_, .some) = item,
+          (try? JSONDecoder().decode(Rejection.self, from: body))?.error == "SELF_DAY_LIMIT"
+        else {
+          retry = min(60, retry * 2)
+          return
+        }
         parked.append(item)
       } catch {
         retry = min(60, retry * 2)
@@ -187,13 +197,20 @@ extension SelfTrainStore {
     } catch {}
   }
 
+  func loadCatalog() async {
+    guard !loadingCatalog, !stopped else { return }
+    loadingCatalog = true
+    defer { loadingCatalog = false }
+    if let catalog = try? await api.exercises(accessToken: token()).exercises {
+      commit { state in for exercise in catalog { state.catalog[exercise.id] = exercise } }
+    }
+  }
+
   func pullHistory(foreground: Bool = false, now: Date = .now) async {
     guard !pulling, !stopped else { return }
     pulling = true
     defer { pulling = false }
-    if let catalog = try? await api.exercises(accessToken: token()).exercises {
-      commit { state in for exercise in catalog { state.catalog[exercise.id] = exercise } }
-    }
+    await loadCatalog()
     if !foreground || now.timeIntervalSince(lastFullPull ?? .distantPast) >= 600 {
       lastFullPull = now
       let tomorrow = SelfClock.offset(SelfClock.key(now), by: 1)

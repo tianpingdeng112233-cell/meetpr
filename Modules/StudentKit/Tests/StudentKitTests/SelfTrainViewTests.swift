@@ -27,7 +27,7 @@ import ViewInspector
     let done = try #require(store.ledger.history.first)
     _ = try SelfReward(store: store, workout: done).inspect().find(text: selfText("reward.today"))
     _ = try SelfReview(store: store, workout: done).inspect().find(text: selfText("review.title"))
-    _ = try SelfHistory(store: store).inspect().find(text: selfText("tab.history"))
+    _ = try SelfHistory(store: store).inspect().find(text: selfText("history.stats"))
     #expect(FeedbackCategory.allCases.first == .catalog)
   }
 }
@@ -39,7 +39,7 @@ extension SelfTrainViewTests {
       student: UUID(), file: file, api: .shared, persona: .regular, token: { "demo" })
     defer { store.stop() }
     let day = try #require(store.ledger.playDays.first)
-    _ = try SelfStartList(store: store, past: nil).inspect().find(text: day.name)
+    _ = try SelfExercisePicker(store: store, request: .start).inspect().find(ExercisePicker.self)
     store.play(day)
     let workout = try #require(store.active)
     let move = try #require(workout.exercises.first)

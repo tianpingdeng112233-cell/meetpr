@@ -5,6 +5,7 @@ import Observation
 
 @Observable @MainActor final class SelfTrainStore {
   let student: UUID
+  var onAccountDeleted: (@MainActor () async -> Void)?
   private let storage: SelfStorage
   private var persisted = false
   let api: APIClient
@@ -17,6 +18,7 @@ import Observation
   var coachIntent = false
   var stopped = false
   var modeVersion = 0
+  @ObservationIgnored var pickerCache: (blocked: Set<UUID>, catalog: ExercisePickerCatalog)?
   @ObservationIgnored var sending = false
   @ObservationIgnored var parked: [SelfWrite] = []
   @ObservationIgnored var undoSource: SelfWorkout?
@@ -27,13 +29,16 @@ import Observation
   @ObservationIgnored var retry = 1
   @ObservationIgnored var scheduled: Task<Void, Never>?
   @ObservationIgnored var restore: SelfWorkout?
+  private(set) var latestMoves: [UUID: (SelfWorkout, SelfMove)] = [:]
+  private(set) var performanceVersion = 0
   var active: SelfWorkout? { ledger.active }
   var pending: Bool {
     !ledger.dirty.isEmpty || ledger.modePending || !ledger.dirtyDays.isEmpty
       || !ledger.dirtyEntries.isEmpty
   }
   var canStart: Bool { active?.checked.isEmpty != false }
-  var picker: ((SelfPickerRequest) -> Void)?
+  var picker: SelfPickerRequest?
+  var loadingCatalog = false
   var showWorkout = false
   var rewardID: UUID?
   var reviewing = false
@@ -66,6 +71,17 @@ import Observation
     storageError = failed
     unreadable = failed
     ring.capture = { nil }
+    indexHistory()
+  }
+
+  private func indexHistory() {
+    var result: [UUID: (SelfWorkout, SelfMove)] = [:]
+    for workout in ledger.history {
+      for move in workout.exercises where result[move.id] == nil && !move.checked.isEmpty {
+        result[move.id] = (workout, move)
+      }
+    }
+    latestMoves = result
   }
 
   func configureRing() {
@@ -84,7 +100,17 @@ import Observation
       try storage.write(&copy, replacing: persisted ? ledger : nil)
       persisted = true
       storageError = false
+      let historyChanged =
+        copy.slots.history != ledger.slots.history
+        || copy.slots.coached != ledger.slots.coached
+      if historyChanged || copy.slots.catalog != ledger.slots.catalog
+        || copy.entries != ledger.entries
+      {
+        pickerCache = nil
+        performanceVersion += 1
+      }
       ledger = copy
+      if historyChanged { indexHistory() }
       return true
     } catch {
       storageError = true
@@ -168,7 +194,12 @@ import Observation
   func reflect(_ reflection: SelfReflection) {
     guard let rewardID, var workout = ledger.workouts[rewardID] else { return }
     workout.reflection = reflection
-    commit { $0.save(workout) }
+    commit {
+      $0.save(workout)
+      if let revision = $0.dirty[workout.id] {
+        $0.reflectionEdit = .init(id: workout.id, revision: revision, reflection: reflection)
+      }
+    }
     schedule()
   }
 

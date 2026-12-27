@@ -24,7 +24,6 @@ struct SelfShell: View {
   let services: SelfProfileServices
   let logout: @MainActor () async -> Void
   @State private var tab = SelfTab.home
-  @State private var start = false
   var body: some View {
     ZStack(alignment: .bottom) {
       if let id = store.rewardID, let workout = store.ledger.workouts[id] {
@@ -38,7 +37,8 @@ struct SelfShell: View {
       } else {
         VStack(spacing: 0) {
           switch tab {
-          case .home, .exercises: SelfHome(store: store)
+          case .home: SelfHome(store: store)
+          case .exercises: SelfExercisePicker(store: store, request: .browse)
           case .history: SelfHistory(store: store)
           case .profile:
             SelfProfile(
@@ -48,7 +48,7 @@ struct SelfShell: View {
           if let workout = store.active {
             SelfLiveCard(store: store, workout: workout)
           }
-          SelfNavigation(store: store, tab: $tab, start: $start)
+          SelfNavigation(store: store, tab: $tab)
         }
       }
       if let text = store.toast, text != selfText("workout.fillReps") {
@@ -68,8 +68,12 @@ struct SelfShell: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .foregroundStyle(Color.MeetPR.textPrimary).background(Color.MeetPR.bgBase.ignoresSafeArea())
     .onChange(of: store.rewardID) { _, value in if value != nil { tab = .home } }
-    .sheet(isPresented: $start) {
-      SelfStartList(store: store, past: nil).presentationDetents([.medium, .large])
+    .accessibilityHidden(store.picker != nil)
+    .allowsHitTesting(store.picker == nil)
+    .overlay {
+      if let request = store.picker {
+        SelfExercisePicker(store: store, request: request).id(request)
+      }
     }
   }
 }
@@ -77,7 +81,6 @@ struct SelfShell: View {
 private struct SelfNavigation: View {
   let store: SelfTrainStore
   @Binding var tab: SelfTab
-  @Binding var start: Bool
   var body: some View {
     HStack(spacing: 0) {
       ForEach([SelfTab.home, .exercises, .history, .profile], id: \.rawValue) { item in
@@ -87,10 +90,8 @@ private struct SelfNavigation: View {
           Button {
             if live {
               store.togglePause()
-            } else if let picker = store.picker {
-              picker(.start)
             } else {
-              start = true
+              store.picker = .start
             }
           } label: {
             Image(systemName: live ? (paused ? "play.fill" : "pause.fill") : "plus")
@@ -99,7 +100,7 @@ private struct SelfNavigation: View {
           }.accessibilityLabel(selfText(live ? (paused ? "tab.resume" : "tab.pause") : "tab.start"))
         }
         Button {
-          if item == .exercises { store.picker?(.browse) } else { tab = item }
+          tab = item
         } label: {
           VStack(spacing: 4) {
             Image(systemName: item.icon).font(.title3)
@@ -107,7 +108,6 @@ private struct SelfNavigation: View {
           }.frame(maxWidth: .infinity, minHeight: 46)
             .foregroundStyle(tab == item ? Color.MeetPR.goldText : Color.MeetPR.textSecondary)
         }
-        .disabled(item == .exercises && store.picker == nil)
         .accessibilityAddTraits(tab == item ? .isSelected : [])
       }
     }.padding(.vertical, 8).background(Color.MeetPR.surfaceCard)

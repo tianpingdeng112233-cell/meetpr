@@ -95,8 +95,10 @@ extension SelfTrainStore {
     schedule()
   }
 
+  var canCreateDay: Bool { ledger.days.count < 50 }
+
   func setDay(_ day: SelfDayDTO, remove: Bool = false) {
-    guard remove || ledger.days.count < 50 || ledger.days.contains(where: { $0.id == day.id })
+    guard remove || canCreateDay || ledger.days.contains(where: { $0.id == day.id })
     else { return }
     commit {
       $0.days.removeAll { $0.id == day.id }

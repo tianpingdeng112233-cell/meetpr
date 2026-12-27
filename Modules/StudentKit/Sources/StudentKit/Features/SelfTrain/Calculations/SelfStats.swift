@@ -50,8 +50,8 @@ struct SelfStats: Sendable {
       return text("dayName.suffix", ["x": label])
     }
     if let first = moves.first {
-      let category = first.muscleGroups.first ?? .core
-      return text("dayName.suffix", ["x": text("muscle." + category.rawValue)])
+      let category = ExerciseCategory.primary(first) ?? .muscle(.core)
+      return text("dayName.suffix", ["x": category.dayTitle(language)])
     }
     return text("dayName.numbered", ["n": String(number)])
   }
@@ -73,5 +73,24 @@ struct SelfStats: Sendable {
         "n": String(move.working.count), "r": String(top.reps ?? 0),
         "w": selfNumber(top.weight ?? 0),
       ], language: language)
+  }
+}
+
+extension ExerciseCategory {
+  fileprivate func dayTitle(_ language: InterfaceLanguage) -> String {
+    guard case .muscle(let muscle) = self,
+      let path = Bundle.module.path(forResource: language.rawValue, ofType: "lproj"),
+      let bundle = Bundle(path: path)
+    else { return title }
+    // The picker follows the UI locale. Explicit-language vectors use the same resources.
+    let key: String
+    switch muscle {
+    case .grip, .hipFlexor, .tibialis, .mobility, .cardio:
+      key = "picker." + muscle.rawValue
+    default:
+      guard let tag = StudentExerciseTag.tag(for: muscle) else { return title }
+      key = "student.added.tag." + tag.rawValue
+    }
+    return bundle.localizedString(forKey: key, value: title, table: nil)
   }
 }

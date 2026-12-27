@@ -38,18 +38,30 @@ private struct SelfDemoRoster {
     state.available = persona != .new
     state.needsChoice = persona == .new
     state.mode = persona == .regular ? .independent : .coached
-    func exercise(_ id: UUID, _ name: String, _ english: String, _ family: LiftFamily? = nil) {
+    func exercise(
+      _ id: UUID, _ name: String, _ english: String, _ family: LiftFamily? = nil,
+      muscle: MuscleGroup? = nil, equipment: Equipment = .barbell, pattern: MovementPattern = .other
+    ) {
       let move = Exercise(
         id: id, name: name, nameEn: english,
         exerciseType: family == nil ? .accessory : .mainLift, mainLiftFamily: family,
         isCompetitionLift: family != nil,
-        competitionStance: family == .deadlift ? .conventional : nil, muscleGroups: [],
-        equipment: [], createdAt: .now)
+        competitionStance: family == .deadlift ? .conventional : nil,
+        muscleGroups: muscle.map { [$0] } ?? [],
+        equipment: [equipment], movementPattern: [pattern], createdAt: .now)
       state.catalog[move.id] = move
     }
-    exercise(squat, "竞技深蹲", "Competition Squat", .squat)
-    exercise(bench, "竞技卧推", "Competition Bench", .bench)
-    exercise(deadlift, "传统硬拉", "Conventional Deadlift", .deadlift)
+    exercise(squat, "竞技深蹲", "Competition Squat", .squat, pattern: .squat)
+    exercise(bench, "竞技卧推", "Competition Bench", .bench, pattern: .horizontalPush)
+    exercise(deadlift, "传统硬拉", "Conventional Deadlift", .deadlift, pattern: .hipHinge)
+    exercise(row, "杠铃划船", "Barbell Row", muscle: .back, pattern: .horizontalPull)
+    exercise(
+      incline, "上斜哑铃卧推", "Incline Dumbbell Press", muscle: .chest, equipment: .dumbbell,
+      pattern: .horizontalPush)
+    exercise(press, "腿举", "Leg Press", muscle: .quad, equipment: .machine, pattern: .squat)
+    exercise(curl, "腿弯举", "Leg Curl", muscle: .hamstring, equipment: .machine)
+    exercise(narrow, "窄握卧推", "Close-grip Bench", muscle: .triceps, pattern: .horizontalPush)
+    exercise(cable, "绳索三头下压", "Triceps Pushdown", muscle: .triceps, equipment: .cable)
     if persona == .new {
       state.days = [
         SelfDayDTO(
@@ -59,12 +71,6 @@ private struct SelfDemoRoster {
       ]
       return state
     }
-    exercise(row, "杠铃划船", "Barbell Row")
-    exercise(incline, "上斜哑铃卧推", "Incline Dumbbell Press")
-    exercise(press, "腿举", "Leg Press")
-    exercise(curl, "腿弯举", "Leg Curl")
-    exercise(narrow, "窄握卧推", "Close-grip Bench")
-    exercise(cable, "绳索三头下压", "Triceps Pushdown")
     return populate(state, today: today, persona: persona)
   }
 

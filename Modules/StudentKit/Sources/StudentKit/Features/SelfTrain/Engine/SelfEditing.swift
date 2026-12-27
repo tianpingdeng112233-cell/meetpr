@@ -51,7 +51,13 @@ extension SelfTrainStore {
   }
 
   func tick(_ row: SelfSet, move: SelfMove, keepChecked: Bool = false) -> SelfCell? {
-    guard row.reps != nil else { return SelfCell(id: row.id, weight: row.weight == nil) }
+    guard
+      let current = active?.exercises.first(where: { $0.id == move.id })?
+        .sets.first(where: { $0.id == row.id })
+    else { return nil }
+    guard current.reps != nil else {
+      return SelfCell(id: current.id, weight: current.weight == nil)
+    }
     let duration = restSeconds(move.id)
     update { $0.check(row.id, at: .now, rest: duration, keepChecked: keepChecked) }
     return nil

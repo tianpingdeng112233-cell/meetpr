@@ -11,8 +11,14 @@ struct SelfLedger: Codable, Sendable {
   }
   private enum CodingKeys: CodingKey {
     case slots, mode, available, needsChoice, modePending, days, entries, dirtyDays, dirtyEntries
-    case active, resumedFrom, dirty, deletions, cursor, completeAll
+    case active, resumedFrom, dirty, deletions, cursor, completeAll, reflectionEdit
   }
+  struct ReflectionEdit: Codable, Sendable {
+    let id: UUID
+    let revision: Int
+    let reflection: SelfReflection
+  }
+  var reflectionEdit: ReflectionEdit?
   var slots = Slots()
   var mode = SelfModeDTO.coached
   var available = false
@@ -122,8 +128,7 @@ struct SelfLedger: Codable, Sendable {
     var seen = Set<UUID>()
     return ids.filter { seen.insert($0).inserted }.prefix(30).enumerated().map { index, id in
       let last = source?.exercises.first { $0.id == id } ?? previous(id).first?.1
-      let sets = last?.checked.prefix(50).map(\.repeatSet) ?? []
-      return SelfMove(id: id, sets: sets.isEmpty ? [SelfSet()] : sets, collapsed: index > 0)
+      return SelfMove.repeating(id, previous: last, collapsed: index > 0)
     }
   }
 
@@ -140,5 +145,12 @@ struct SelfLedger: Codable, Sendable {
     var result = SelfWorkout(start: now, exercises: moves(ids, source: workout), past: past)
     result.name = workout.name
     return result
+  }
+}
+
+extension SelfMove {
+  static func repeating(_ id: UUID, previous: SelfMove?, collapsed: Bool) -> SelfMove {
+    let sets = previous?.checked.prefix(50).map(\.repeatSet) ?? []
+    return SelfMove(id: id, sets: sets.isEmpty ? [SelfSet()] : sets, collapsed: collapsed)
   }
 }
