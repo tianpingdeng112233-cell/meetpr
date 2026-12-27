@@ -10,19 +10,19 @@ enum FeedbackCategory: String, CaseIterable {
 final class FeedbackViewModel {
   enum State { case editing, submitting, sent, failed }
 
-  var category = FeedbackCategory.usage
+  var category: FeedbackCategory? = .usage
   var message = "" {
     didSet { if message.count > 500 { message = String(message.prefix(500)) } }
   }
   var screenshots: [Data] = []
   private(set) var state = State.editing
   var canSubmit: Bool {
-    state != .submitting && state != .sent && !trimmedMessage.isEmpty
+    category != nil && state != .submitting && state != .sent && !trimmedMessage.isEmpty
   }
   private var trimmedMessage: String { message.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   func submit(using send: (AppFeedbackDraft) async throws -> Void) async {
-    guard canSubmit else { return }
+    guard canSubmit, let category else { return }
     state = .submitting
     do {
       try await send(

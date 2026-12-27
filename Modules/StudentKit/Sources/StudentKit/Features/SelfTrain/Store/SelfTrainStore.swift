@@ -5,7 +5,8 @@ import Observation
 
 @Observable @MainActor final class SelfTrainStore {
   let student: UUID
-  let file: URL
+  private let storage: SelfStorage
+  private var persisted = false
   let api: APIClient
   let token: @Sendable () async throws -> String
   let ring: RestRingSession
@@ -19,7 +20,9 @@ import Observation
   @ObservationIgnored var sending = false
   @ObservationIgnored var parked: [SelfWrite] = []
   @ObservationIgnored var undoSource: SelfWorkout?
+  @ObservationIgnored var profileWrites = 0
   @ObservationIgnored var pulling = false
+  @ObservationIgnored var lastFullPull: Date?
   @ObservationIgnored var refreshing = false
   @ObservationIgnored var retry = 1
   @ObservationIgnored var scheduled: Task<Void, Never>?
@@ -36,6 +39,7 @@ import Observation
   var reviewing = false
   var toast: String?
   var undoable = false
+  private var deletedDay: SelfDayDTO?
   private var toastTask: Task<Void, Never>?
 
   init(
@@ -44,18 +48,18 @@ import Observation
     token: @escaping @Sendable () async throws -> String
   ) {
     self.student = student
-    self.file = file
+    let storage = SelfStorage(directory: file)
+    self.storage = storage
     self.token = token
-    var initial = seed
     var failed = false
-    if FileManager.default.fileExists(atPath: file.path) {
-      do {
-        initial = try JSONDecoder().decode(SelfLedger.self, from: Data(contentsOf: file))
-      } catch { failed = true }
-    } else if let persona {
-      initial = persona.seed()
+    let loaded: SelfLedger?
+    do { loaded = try storage.load() } catch {
+      loaded = nil
+      failed = true
     }
+    let initial = loaded ?? persona?.seed() ?? seed
     ledger = initial
+    persisted = loaded != nil
     self.api = persona == nil ? api : SelfDemo.client(initial)
     ring = RestRingSession(
       controller: controller ?? NoOpRestTimerActivityController(), feedback: RestRingFeedback.emit)
@@ -77,9 +81,8 @@ import Observation
     var copy = ledger
     change(&copy)
     do {
-      try FileManager.default.createDirectory(
-        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try JSONEncoder().encode(copy).write(to: file, options: .atomic)
+      try storage.write(&copy, replacing: persisted ? ledger : nil)
+      persisted = true
       storageError = false
       ledger = copy
       return true
@@ -169,7 +172,21 @@ import Observation
     schedule()
   }
 
+  func deleteDay(_ day: SelfDayDTO) {
+    guard ledger.days.contains(day) else { return }
+    setDay(day, remove: true)
+    guard !storageError else { return }
+    notify(selfText("home.deleted", ["name": day.name]))
+    deletedDay = day
+    undoable = true
+  }
+
   func undo() {
+    if let deletedDay {
+      setDay(deletedDay)
+      if ledger.days.contains(deletedDay) { clearNotice() }
+      return
+    }
     guard let restore, undoable else { return }
     guard
       commit({ state in
@@ -186,6 +203,7 @@ import Observation
 
   func clearNotice() {
     toastTask?.cancel()
+    deletedDay = nil
     undoable = false
     restore = nil
     undoSource = nil

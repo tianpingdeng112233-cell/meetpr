@@ -67,8 +67,11 @@ struct EffortHelpIcon: View {
   }
 }
 
-private struct EffortExplainerCard: View {
+struct EffortExplainerCard: View {
   let kind: ActualEffortMode
+  var customContent: EffortExplainerContent?
+  var footer: String?
+  var open: (() -> Void)?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
 
@@ -84,10 +87,15 @@ private struct EffortExplainerCard: View {
       .accessibilityHidden(true)
 
       ViewThatFits(in: .vertical) {
-        EffortExplainerCardBody(kind: kind, onClose: { dismiss() })
-          .fixedSize(horizontal: false, vertical: true)
+        EffortExplainerCardBody(
+          kind: kind, onClose: { dismiss() }, customContent: customContent, footer: footer,
+          open: open
+        )
+        .fixedSize(horizontal: false, vertical: true)
         ScrollView {
-          EffortExplainerCardBody(kind: kind, onClose: { dismiss() })
+          EffortExplainerCardBody(
+            kind: kind, onClose: { dismiss() }, customContent: customContent, footer: footer,
+            open: open)
         }
       }
       .background(Color.MeetPR.surfaceElevated)
@@ -108,12 +116,15 @@ private struct EffortExplainerCard: View {
 private struct EffortExplainerCardBody: View {
   let kind: ActualEffortMode
   let onClose: () -> Void
+  let customContent: EffortExplainerContent?
+  let footer: String?
+  let open: (() -> Void)?
   @ScaledMetric(relativeTo: .headline) private var titleSize = 18.0
   @ScaledMetric(relativeTo: .footnote) private var captionSize = 13.0
   @AccessibilityFocusState private var titleFocused: Bool
 
   var body: some View {
-    let content = EffortExplainer.content(for: kind)
+    let content = customContent ?? EffortExplainer.content(for: kind)
     VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .top, spacing: 4) {
         VStack(alignment: .leading, spacing: 4) {
@@ -140,7 +151,7 @@ private struct EffortExplainerCardBody: View {
       if !content.rows.isEmpty {
         VStack(spacing: 0) {
           ForEach(content.rows, id: \.value) { row in
-            EffortExplainerTableRow(row: row)
+            EffortExplainerTableRow(row: row, wide: customContent != nil)
           }
         }
       }
@@ -150,6 +161,14 @@ private struct EffortExplainerCardBody: View {
       Text(content.closing)
         .font(.system(size: captionSize))
         .foregroundStyle(Color.MeetPR.textMuted)
+      if let footer, let open {
+        Button(action: open) {
+          Text(footer).font(.body.bold()).padding(.horizontal, 18).frame(minHeight: 44)
+            .foregroundStyle(Color.MeetPR.finishText)
+            .background(Color.MeetPR.selfAction, in: .capsule)
+            .overlay { Capsule().stroke(Color.MeetPR.gold500) }
+        }.buttonStyle(.plain).frame(maxWidth: .infinity)
+      }
     }
     .fixedSize(horizontal: false, vertical: true)
     .padding(.top, 20)
@@ -161,6 +180,7 @@ private struct EffortExplainerCardBody: View {
 
 private struct EffortExplainerTableRow: View {
   let row: EffortExplainerContent.Row
+  let wide: Bool
   @ScaledMetric(relativeTo: .body) private var textSize = 15.0
   @ScaledMetric(relativeTo: .body) private var valueWidth = 40.0
 
@@ -171,7 +191,7 @@ private struct EffortExplainerTableRow: View {
         Text(row.value)
           .font(.system(size: textSize, weight: .bold, design: .monospaced))
           .foregroundStyle(Color.MeetPR.gold500)
-          .frame(width: valueWidth, alignment: .leading)
+          .frame(width: wide ? min(106, valueWidth * 1.55) : valueWidth, alignment: .leading)
         Text(row.description)
           .font(.system(size: textSize))
           .foregroundStyle(Color.MeetPR.textSecondary)

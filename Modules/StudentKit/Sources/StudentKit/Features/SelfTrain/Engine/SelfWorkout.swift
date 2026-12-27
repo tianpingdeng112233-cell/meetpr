@@ -53,6 +53,7 @@ struct SelfWorkout: Codable, Identifiable, Sendable, Equatable {
   var name = ""
   var start: Date
   var exercises: [SelfMove]
+  private var resumeExercises: [SelfMove]?
   var backfilled = false
   var coached = false
   var pausedAt: Date?
@@ -140,7 +141,8 @@ extension SelfWorkout {
     finished = now
     ended = automatic || now.timeIntervalSince(tick) > 1800 ? tick : now
     rest = nil
-    if automatic {
+    if exercises.contains(where: { $0.sets.isEmpty || $0.sets.contains { $0.completed == nil } }) {
+      if !automatic && day == SelfClock.day(now) { resumeExercises = exercises }
       for index in exercises.indices { exercises[index].sets = exercises[index].checked }
       exercises.removeAll { $0.sets.isEmpty }
     }
@@ -153,6 +155,10 @@ extension SelfWorkout {
       return DateInterval(start: interval.start, end: min(interval.end, ended))
     }
     pauses.append(DateInterval(start: ended, end: max(now, ended)))
+    if let resumeExercises {
+      exercises = resumeExercises
+      self.resumeExercises = nil
+    }
     self.ended = nil
     finished = nil
   }

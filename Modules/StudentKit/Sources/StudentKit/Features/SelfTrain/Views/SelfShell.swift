@@ -9,8 +9,8 @@ enum SelfTab: String {
   var icon: String {
     switch self {
     case .home: "house"
-    case .exercises: "list.bullet"
-    case .history: "calendar"
+    case .exercises: "text.magnifyingglass"
+    case .history: "calendar.badge.checkmark"
     case .profile: "person"
     }
   }
@@ -21,6 +21,7 @@ struct SelfShell: View {
   let user: User
   let plans: any StudentPlanRepository
   let logs: any StudentTrainingLogRepository
+  let services: SelfProfileServices
   let logout: @MainActor () async -> Void
   @State private var tab = SelfTab.home
   @State private var start = false
@@ -40,7 +41,9 @@ struct SelfShell: View {
           case .home, .exercises: SelfHome(store: store)
           case .history: SelfHistory(store: store)
           case .profile:
-            SelfProfile(store: store, name: user.name, plans: plans, logs: logs, logout: logout)
+            SelfProfile(
+              store: store, name: user.name, plans: plans, logs: logs, logout: logout,
+              avatar: user.avatarURL, services: services)
           }
           if let workout = store.active {
             SelfLiveCard(store: store, workout: workout)
@@ -130,7 +133,7 @@ struct SelfLiveCard: View {
     Button {
       store.returnToWorkout()
     } label: {
-      HStack {
+      SelfFlexibleRow {
         VStack(alignment: .leading, spacing: 7) {
           HStack(spacing: 7) {
             Circle().fill(paused ? Color.MeetPR.textMuted : Color.MeetPR.success).frame(
@@ -144,11 +147,14 @@ struct SelfLiveCard: View {
               .font(.footnote).foregroundStyle(Color.MeetPR.textSecondary)
           }
         }
-        Spacer()
-        Text(selfText(paused ? "tab.resume" : "home.back")).font(.subheadline.bold())
+        Spacer(minLength: 0)
+        HStack(spacing: 4) {
+          Text(selfText(paused ? "tab.resume" : "home.back"))
+          Image(systemName: "chevron.right").font(.caption)
+        }.font(.subheadline.bold())
           .padding(.horizontal, 14).frame(minHeight: 44)
           .background(Color.MeetPR.goldText, in: .capsule).foregroundStyle(Color.MeetPR.surfaceCard)
-      }.padding(16).background(Color.MeetPR.selfAction)
+      }.fixedSize(horizontal: false, vertical: true).padding(16).background(Color.MeetPR.selfAction)
         .overlay(alignment: .bottom) {
           GeometryReader { proxy in
             Color.MeetPR.gold500.frame(width: proxy.size.width * workout.progress)
@@ -156,7 +162,7 @@ struct SelfLiveCard: View {
         }
         .clipShape(.rect(cornerRadius: 18))
         .overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.MeetPR.gold500) }
-    }.padding(12)
+    }.padding(.horizontal, 12).padding(.vertical, 10)
   }
 }
 

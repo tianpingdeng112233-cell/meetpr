@@ -4,6 +4,16 @@ import Networking
 
 /// The local draft and the outbox advance in a single atomic replacement.
 struct SelfLedger: Codable, Sendable {
+  struct Slots: Codable, Sendable {
+    var catalog = false
+    var history = false
+    var coached = false
+  }
+  private enum CodingKeys: CodingKey {
+    case slots, mode, available, needsChoice, modePending, days, entries, dirtyDays, dirtyEntries
+    case active, resumedFrom, dirty, deletions, cursor, completeAll
+  }
+  var slots = Slots()
   var mode = SelfModeDTO.coached
   var available = false
   var needsChoice = false
@@ -15,12 +25,14 @@ struct SelfLedger: Codable, Sendable {
   var catalog: [UUID: Exercise] = [:]
   var workouts: [UUID: SelfWorkout] = [:]
   var coached: [SelfWorkout] = []
-  var activeID: UUID?
+  var active: SelfWorkout?
+  var activeID: UUID? { active?.id }
   var resumedFrom: SelfWorkout?
   var dirty: [UUID: Int] = [:]
+  var deletions: [UUID: Int] = [:]
   var cursor = 0
   var completeAll = false
-  var active: SelfWorkout? { activeID.flatMap { workouts[$0] } }
+  func workout(_ id: UUID) -> SelfWorkout? { activeID == id ? active : workouts[id] }
   var history: [SelfWorkout] {
     (coached + workouts.values.filter { $0.finished != nil }).sorted {
       ($0.day, $0.start) > ($1.day, $1.start)
@@ -29,10 +41,16 @@ struct SelfLedger: Codable, Sendable {
 
   mutating func save(_ workout: SelfWorkout) {
     var value = workout
-    let prior = max(workouts[value.id]?.revision ?? 0, dirty[value.id] ?? 0)
-    value.revision = max(prior, value.revision) + 1
-    workouts[value.id] = value
-    if value.finished == nil { activeID = value.id } else if activeID == value.id { activeID = nil }
+    let prior = max(self.workout(value.id)?.revision ?? 0, dirty[value.id] ?? 0)
+    value.revision = max(prior, value.revision, deletions[value.id] ?? 0) + 1
+    deletions[value.id] = nil
+    if value.finished == nil {
+      if workouts[value.id] != nil { workouts[value.id] = nil }
+      active = value
+    } else {
+      workouts[value.id] = value
+      if activeID == value.id { active = nil }
+    }
     dirty[value.id] = value.revision
   }
 
@@ -42,37 +60,32 @@ struct SelfLedger: Codable, Sendable {
       save(original)
       return
     }
-    if let old = workouts.removeValue(forKey: id) { dirty[id] = old.revision + 1 }
-    if activeID == id { activeID = nil }
+    if let old = workout(id) { dirty[id] = old.revision + 1 }
+    if activeID == id { active = nil } else { workouts[id] = nil }
   }
 
   mutating func merge(_ change: SelfChangeDTO, conflict: Bool = false) {
     let id = change.id
-    if conflict && activeID == id, var workout = workouts[id] {
-      workout.revision = change.revision
-      save(workout)
+    if let revision = deletions[id] {
+      if change.revision < revision || (change.revision == revision && !change.deleted) { return }
+      deletions[id] = nil
+    }
+    if !conflict && (dirty[id] != nil || (workout(id)?.revision ?? 0) >= change.revision) {
       return
     }
-    if !conflict && (dirty[id] != nil || (workouts[id]?.revision ?? 0) >= change.revision) {
+    if activeID == id, var current = active {
+      current.revision = change.revision
+      save(current)
       return
     }
     dirty[id] = nil
-    if resumedFrom?.id == id { resumedFrom = nil }
-    if activeID == id { activeID = nil }
-    workouts[id] = SelfWorkout(change)
-    guard var incoming = workouts[id], incoming.finished == nil else { return }
-    guard let current = active else {
-      activeID = id
-      return
+    var incoming = SelfWorkout(change)
+    if var draft = incoming, draft.finished == nil {
+      // Another device's open session is read-only history here, never our live timer.
+      draft.finish(at: draft.lastTick ?? draft.start, automatic: true)
+      incoming = draft.checked.isEmpty ? nil : draft
     }
-    // Preserve this device's draft. Display completed sets from a concurrent
-    // remote session without sending a finish or a deletion to that device.
-    if dirty[current.id] == nil && current.start < incoming.start {
-      incoming = current
-      activeID = id
-    }
-    incoming.finish(at: incoming.lastTick ?? incoming.start, automatic: true)
-    workouts[incoming.id] = incoming.checked.isEmpty ? nil : incoming
+    workouts[id] = incoming
   }
 
   mutating func apply(_ profile: SelfProfileDTO) {
@@ -92,7 +105,7 @@ struct SelfLedger: Codable, Sendable {
     workout.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       ? SelfStats.name(
         workout.exercises.compactMap { catalog[$0.id] },
-        number: workouts.count + coached.count + (active == nil ? 1 : 0)) : workout.name
+        number: workouts.count + coached.count + 1) : workout.name
   }
 
   func previous(_ id: UUID, before workout: SelfWorkout? = nil) -> [(SelfWorkout, SelfMove)] {

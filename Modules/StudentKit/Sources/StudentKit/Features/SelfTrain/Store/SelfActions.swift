@@ -3,6 +3,7 @@ import Networking
 
 enum SelfPickerRequest {
   case start, browse
+  case backfill(String)
   case add(Set<UUID>)
   case createDay
 }
@@ -15,6 +16,9 @@ extension SelfTrainStore {
     guard !valid.isEmpty else { return }
     let moves = ledger.moves(valid)
     switch request {
+    case .backfill(let day):
+      guard day < SelfClock.day(.now) else { return }
+      start(SelfWorkout(start: .now, exercises: moves, past: day))
     case .start, .browse: start(SelfWorkout(start: .now, exercises: moves))
     case .add:
       update { workout in

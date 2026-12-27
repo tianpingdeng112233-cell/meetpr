@@ -6,7 +6,7 @@ struct SelfRecord: Sendable {
   let weight: Double
   var manual = false
   var recordedDay: String?
-  var day: String { recordedDay ?? SelfClock.key(timestamp) }
+  var day: String { recordedDay ?? SelfClock.day(timestamp) }
   var value: Double? { weight > 0 ? weight : nil }
 
   static func replay(_ events: [Self]) -> [Self] {
@@ -20,11 +20,11 @@ struct SelfRecord: Sendable {
   }
 
   static func lift(_ exercise: Exercise) -> LiftFamily? {
-    guard exercise.createdByCoachID == nil else { return nil }
-    switch exercise.name {
-    case "竞技深蹲": return .squat
-    case "竞技卧推": return .bench
-    case "传统硬拉": return .deadlift
+    guard exercise.createdByCoachID == nil, exercise.isCompetitionLift else { return nil }
+    switch (exercise.mainLiftFamily, exercise.competitionStance) {
+    case (.squat, nil): return .squat
+    case (.bench, nil): return .bench
+    case (.deadlift, .conventional): return .deadlift
     default: return nil
     }
   }
@@ -59,7 +59,11 @@ struct SelfEstimates: Sendable {
 
 extension SelfWorkout {
   func recordTime(_ row: SelfSet) -> Date {
-    if coached || backfilled { return SelfClock.date(SelfClock.offset(day, by: 1)) - 0.001 }
+    if coached || backfilled {
+      let next = SelfClock.date(SelfClock.offset(day, by: 1))
+      return (Calendar.current.date(bySettingHour: 4, minute: 0, second: 0, of: next) ?? next)
+        - 0.001
+    }
     return row.completed ?? start
   }
 

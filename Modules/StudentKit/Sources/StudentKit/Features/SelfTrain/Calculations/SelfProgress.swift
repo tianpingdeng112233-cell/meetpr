@@ -57,7 +57,8 @@ extension SelfLedger {
   }
 
   func csvRows() -> [String] {
-    workouts.values.sorted { $0.start < $1.start }.flatMap { workout in
+    let sessions = Array(workouts.values) + [active].compactMap { $0 }
+    return sessions.sorted { $0.start < $1.start }.flatMap { workout in
       workout.exercises.flatMap { move -> [String] in
         let exercise = catalog[move.id]
         return move.checked.enumerated().map { index, row in
@@ -76,7 +77,7 @@ extension SelfLedger {
 
 extension SelfTrainStore {
   func record(_ lift: LiftFamily, weight: Double?, now: Date = .now) {
-    let day = SelfClock.key(now)
+    let day = SelfClock.day(now)
     let last = ledger.entries.filter { $0.lift == lift && $0.entryDate == day }.max {
       $0.recordedAt < $1.recordedAt
     }

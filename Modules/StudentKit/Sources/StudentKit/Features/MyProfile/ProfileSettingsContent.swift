@@ -13,6 +13,7 @@ struct MyProfileFallbackRows: View {
   let onLogout: (@MainActor () async -> Void)?
   var onWithdrawConsent: (@MainActor () async -> Void)?
   var recommendedWeekdays: Set<TrainingReminderWeekday>?
+  var independentReminder: Binding<Bool>?
 
   var body: some View {
     ProfileSettingsHeading(text: StudentStrings.localized(.studentRootView002))
@@ -27,7 +28,13 @@ struct MyProfileFallbackRows: View {
         studentID: studentID, services: trainingReminderServices, plans: plans,
         recommendedWeekdays: recommendedWeekdays)
       MyProfileDivider()
-      FinishReminderPreferenceRow(studentID: studentID)
+      if let independentReminder {
+        Toggle(StudentStrings.localized(.finishReminder), isOn: independentReminder)
+          .toggleStyle(SettingsToggleStyle()).font(.body.bold()).frame(minHeight: 52).padding(
+            .horizontal, 16)
+      } else {
+        FinishReminderPreferenceRow(studentID: studentID)
+      }
     }
     if let account, let logs {
       ProfileSettingsHeading(text: StudentStrings.localized(.profileAccount))

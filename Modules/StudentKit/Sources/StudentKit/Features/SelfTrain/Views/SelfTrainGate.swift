@@ -9,6 +9,7 @@ import SwiftUI
   @Binding private var invitation: Bool
   @State private var holder: SelfTrainHolder
   private var store: SelfTrainStore? { holder.store }
+  @State private var wasBackgrounded = false
   @State private var confirmLogout = false
   @State private var uploading = false
   @State private var coachedQueue: StudentSetSyncSession?
@@ -18,6 +19,7 @@ import SwiftUI
   private let push: PushRouteIntent?
   private let pendingInvite: Bool
   private let user: User
+  private let services: SelfProfileServices
   private let logs: any StudentTrainingLogRepository
   private let plans: any StudentPlanRepository
   private let coached: (@escaping @MainActor () async -> Void) -> Coached
@@ -25,7 +27,9 @@ import SwiftUI
 
   public init(
     user: User, session: any SessionStateReader, plans: any StudentPlanRepository,
-    logs: any StudentTrainingLogRepository, controller: any RestTimerActivityControlling,
+    logs: any StudentTrainingLogRepository, onboarding: any OnboardingRepository,
+    account: any AccountRepository, withdraw: @escaping @MainActor () async -> Void,
+    controller: any RestTimerActivityControlling,
     demo: Bool, videos: VideoUploadServices?,
     invitation: Binding<Bool>, pendingInvite: Bool, push: PushRouteIntent?,
     onLogout: @escaping @MainActor () async -> Void,
@@ -36,6 +40,8 @@ import SwiftUI
     self.user = user
     self.plans = plans
     self.logs = logs
+    self.services = SelfProfileServices(
+      onboarding: onboarding, account: account, withdraw: withdraw)
     self.onLogout = onLogout
     self.coached = coached
     self._invitation = invitation
@@ -46,7 +52,7 @@ import SwiftUI
         let persona = demo ? SelfDemo.launch(ProcessInfo.processInfo.arguments) : nil
         guard !demo || persona != nil else { return nil }
         let file = URL.documentsDirectory.appending(path: "self-train")
-          .appending(path: user.id.uuidString + "-" + (persona?.rawValue ?? "live") + ".json")
+          .appending(path: user.id.uuidString + "-" + (persona?.rawValue ?? "live"))
         return SelfTrainStore(
           student: user.id, file: file, api: .shared, controller: controller, persona: persona,
           token: {
@@ -65,7 +71,9 @@ import SwiftUI
           if store.choice {
             SelfChoice(store: store)
           } else if store.ledger.mode == .independent {
-            SelfShell(store: store, user: user, plans: plans, logs: logs, logout: checkCoachedQueue)
+            SelfShell(
+              store: store, user: user, plans: plans, logs: logs, services: services,
+              logout: checkCoachedQueue)
           } else {
             coached(requestLogout)
           }
@@ -78,7 +86,7 @@ import SwiftUI
             store.goToCoach()
             invitation = false
           }
-          await store.refresh()
+          await store.refresh(launch: true)
         }
         .onChange(of: invitation) { _, value in
           if value {
@@ -88,8 +96,14 @@ import SwiftUI
         }
         .onChange(of: push) { _, route in if route != nil { store.goToCoach() } }
         .onChange(of: phase) { _, value in
-          if value == .active { Task { await store.refresh() } }
-          if value == .background { Task { await store.flush() } }
+          if value == .active && wasBackgrounded {
+            wasBackgrounded = false
+            Task { await store.refresh(foreground: true) }
+          }
+          if value == .background {
+            wasBackgrounded = true
+            Task { await store.flush() }
+          }
           if store.ring.model.phase != .idle { store.ring.setForeground(value == .active) }
         }
         .onChange(of: store.ledger.mode, initial: true) { _, mode in
@@ -173,7 +187,7 @@ import SwiftUI
 
 extension SelfTrainStore {
   var unsentSets: Int {
-    max(1, ledger.dirty.keys.reduce(0) { $0 + (ledger.workouts[$1]?.checked.count ?? 0) })
+    max(1, ledger.dirty.keys.reduce(0) { $0 + (ledger.workout($1)?.checked.count ?? 0) })
   }
 
   var restState: SelfRest? {

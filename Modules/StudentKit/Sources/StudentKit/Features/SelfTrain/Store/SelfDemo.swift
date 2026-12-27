@@ -42,7 +42,9 @@ private struct SelfDemoRoster {
       let move = Exercise(
         id: id, name: name, nameEn: english,
         exerciseType: family == nil ? .accessory : .mainLift, mainLiftFamily: family,
-        isCompetitionLift: family != nil, muscleGroups: [], equipment: [], createdAt: .now)
+        isCompetitionLift: family != nil,
+        competitionStance: family == .deadlift ? .conventional : nil, muscleGroups: [],
+        equipment: [], createdAt: .now)
       state.catalog[move.id] = move
     }
     exercise(squat, "竞技深蹲", "Competition Squat", .squat)
@@ -143,6 +145,17 @@ private actor SelfDemoServer {
       days: state.days, prEntries: state.entries, exercises: Array(state.catalog.values))
   }
   func reply(_ request: URLRequest) throws -> APIResponse {
+    if let url = request.url, let id = UUID(uuidString: url.lastPathComponent) {
+      let collection = url.deletingLastPathComponent().lastPathComponent
+      if collection == "days" {
+        let day: SelfDayDTO? = try decode(request, id: id)
+        profile.days.removeAll { $0.id == id }
+        if let day { profile.days.append(day) }
+      } else if collection == "pr-entries", let entry: SelfPRDTO = try decode(request, id: id) {
+        profile.prEntries.removeAll { $0.id == id }
+        profile.prEntries.append(entry)
+      }
+    }
     switch request.url?.lastPathComponent {
     case "mode", "state":
       if let body = request.httpBody {
@@ -156,5 +169,14 @@ private actor SelfDemoServer {
       return APIResponse(data: Data(page.utf8), statusCode: 200)
     default: return APIResponse(data: Data(), statusCode: 204)
     }
+  }
+
+  private func decode<Value: Decodable>(_ request: URLRequest, id: UUID) throws -> Value? {
+    guard let body = request.httpBody,
+      var object = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+    else { return nil }
+    object["id"] = id.uuidString
+    return try MeetPRCodec.decoder.decode(
+      Value.self, from: JSONSerialization.data(withJSONObject: object))
   }
 }

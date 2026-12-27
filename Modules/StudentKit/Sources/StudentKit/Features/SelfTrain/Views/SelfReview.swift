@@ -78,7 +78,10 @@ private struct SelfVolume: View {
     ]
     let names = ["exercises", "sets", "reps", "avgRpe"]
     VStack(alignment: .leading, spacing: 14) {
-      Text(selfText("review.volume")).foregroundStyle(Color.MeetPR.goldText).bold()
+      HStack(spacing: 0) {
+        Text(selfText("review.volume")).foregroundStyle(Color.MeetPR.goldText).bold()
+        SelfHelpButton(topic: .volume)
+      }
       Text(selfNumber(stats.volume) + " kg").font(.MeetPR.display(size: 36))
       LazyVGrid(
         columns: Array(repeating: GridItem(.flexible()), count: size.isAccessibilitySize ? 2 : 4)

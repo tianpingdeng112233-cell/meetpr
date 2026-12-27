@@ -91,10 +91,12 @@ extension SelfTrainStore {
     case .day(let id, let day):
       guard ledger.days.first(where: { $0.id == id }) == day else { return }
       try await api.saveSelfDay(id: id, day: day, token: token())
+      profileWrites += 1
       if ledger.days.first(where: { $0.id == id }) == day { commit { $0.dirtyDays.remove(id) } }
     case .record(let entry):
       guard ledger.entries.contains(entry) else { return }
       try await api.saveSelfPR(entry, token: token())
+      profileWrites += 1
       if ledger.entries.contains(entry) { commit { $0.dirtyEntries.remove(entry.id) } }
     }
   }
@@ -128,10 +130,13 @@ extension SelfTrainStore {
     guard ledger.dirty[id] == revision else { return }
     let remote = try await api.saveSelfWorkout(
       id: id, revision: revision,
-      body: ledger.workouts[id]?.payload, token: token())
+      body: ledger.workout(id)?.payload, token: token())
     guard !stopped, ledger.dirty[id] == revision else { return }
     guard let remote else {
-      commit { $0.dirty[id] = nil }
+      commit {
+        if $0.workout(id) == nil { $0.deletions[id] = revision }
+        $0.dirty[id] = nil
+      }
       return
     }
     commit { $0.merge(remote, conflict: true) }
@@ -140,16 +145,33 @@ extension SelfTrainStore {
     }
   }
 
-  func refresh() async {
-    guard !stopped, !refreshing else { return }
+  private var enteringIndependentMode: Bool {
+    ledger.mode != .independent || ledger.modePending
+  }
+
+  private func readProfile() async throws -> SelfProfileDTO {
+    let snapshot = profileWrites
+    var profile = try await api.selfProfile(token: token())
+    // A write may have been acknowledged (and left the outbox) while GET was in flight.
+    if snapshot != profileWrites {
+      profile.days = ledger.days
+      profile.prEntries = ledger.entries
+    }
+    return profile
+  }
+
+  func refresh(foreground: Bool = false, launch: Bool = false, now: Date = .now) async {
+    guard !stopped else { return }
+    if launch || foreground { closeIfNeeded(at: now) }
+    guard !refreshing else { return }
     refreshing = true
     defer { refreshing = false }
-    closeIfNeeded()
-    if pending { await flush() }
+    let entering = enteringIndependentMode
+    await flush()
     guard !ledger.modePending else { return }
     let version = modeVersion
     do {
-      let profile = try await api.selfProfile(token: token())
+      let profile = try await readProfile()
       guard !stopped, version == modeVersion else { return }
       commit { $0.apply(profile) }
       let invited = coachIntent
@@ -158,24 +180,28 @@ extension SelfTrainStore {
       if invited && (profile.needsChoice || ledger.mode != .coached) {
         choose(.coached)
       } else if ledger.mode == .independent {
-        await pullHistory()
+        await pullHistory(foreground: foreground && !entering, now: now)
       }
     } catch APIError.httpStatus(404, _) {
       if version == modeVersion { unsupported() }
     } catch {}
   }
 
-  func pullHistory() async {
+  func pullHistory(foreground: Bool = false, now: Date = .now) async {
     guard !pulling, !stopped else { return }
     pulling = true
     defer { pulling = false }
     if let catalog = try? await api.exercises(accessToken: token()).exercises {
       commit { state in for exercise in catalog { state.catalog[exercise.id] = exercise } }
     }
-    let tomorrow = SelfClock.offset(SelfClock.key(.now), by: 1)
-    if let rows = try? await api.selfHistory(student: student, through: tomorrow, token: token()) {
-      let history = SelfWorkout.coachedHistory(rows)
-      commit { $0.coached = history }
+    if !foreground || now.timeIntervalSince(lastFullPull ?? .distantPast) >= 600 {
+      lastFullPull = now
+      let tomorrow = SelfClock.offset(SelfClock.key(now), by: 1)
+      if let rows = try? await api.selfHistory(student: student, through: tomorrow, token: token())
+      {
+        let history = SelfWorkout.coachedHistory(rows).sorted { $0.day > $1.day }
+        commit { $0.coached = history }
+      }
     }
     while !stopped && !Task.isCancelled {
       let cursor = ledger.cursor
@@ -187,6 +213,5 @@ extension SelfTrainStore {
         }), page.hasMore, page.next > cursor
       else { break }
     }
-    closeIfNeeded()
   }
 }

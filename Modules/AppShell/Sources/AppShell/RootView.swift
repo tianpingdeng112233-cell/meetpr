@@ -160,7 +160,6 @@ public struct RootView: View {
       authenticatedContent(for: user)
     }
   }
-
   @ViewBuilder
   private func authenticatedContent(for user: User) -> some View {
     Group {
@@ -179,6 +178,8 @@ public struct RootView: View {
   private func studentEntry(for user: User) -> some View {
     SelfTrainGate(
       user: user, session: session, plans: studentPlans, logs: studentLogs,
+      onboarding: studentOnboarding, account: studentAccount,
+      withdraw: { await session.withdrawPrivacyConsent() },
       controller: restTimerActivityController, demo: analyticsMode == .disabled,
       videos: studentVideoUploads,
       invitation: $coachInvitation, pendingInvite: pendingBindStore.peek(studentId: user.id) != nil,
@@ -210,7 +211,6 @@ public struct RootView: View {
       }
     )
   }
-
   @ViewBuilder
   private func coachRoot(for user: User) -> some View {
     if let chatRepository {

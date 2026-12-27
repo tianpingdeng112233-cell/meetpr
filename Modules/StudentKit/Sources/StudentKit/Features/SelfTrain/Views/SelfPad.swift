@@ -89,7 +89,7 @@ private struct SelfPadHeader: View {
     ViewThatFits(in: .horizontal) {
       HStack(spacing: 3) {
         Text("RPE").bold()
-        EffortExplainerButton(kind: .rpe)
+        SelfHelpButton(topic: .rpe)
         Text(detail ?? selfText("workout.optional"))
         Text(store.ledger.label(move.id) + " · " + number)
         Spacer(minLength: 2)
@@ -98,7 +98,7 @@ private struct SelfPadHeader: View {
       VStack(spacing: 0) {
         HStack(spacing: 2) {
           Text("RPE").bold()
-          EffortExplainerButton(kind: .rpe)
+          SelfHelpButton(topic: .rpe)
           Text(detail ?? selfText("workout.optional"))
           Spacer()
           SelfWarmupToggle(store: store, row: row)
