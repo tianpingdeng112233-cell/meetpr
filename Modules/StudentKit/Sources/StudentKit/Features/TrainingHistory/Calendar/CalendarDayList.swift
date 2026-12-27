@@ -103,7 +103,9 @@ struct CalendarSetChip: View {
             "× \(row.repetitionText)"
               + (missed ? " · " + StudentStrings.localized(.calendarMissed) : ""))
         )
-      if row.actualRIR != nil || row.rpe != nil && !row.historyLoad.contains("RPE") {
+      if row.actualRIR != nil && !row.historyLoad.contains("RIR")
+        || row.actualRIR == nil && row.rpe != nil && !row.historyLoad.contains("RPE")
+      {
         Text(row.actualRIR == nil ? "RPE \(row.effortText)" : row.effortText)
           .font(.MeetPR.body(size: 11, weight: .semibold))
       }

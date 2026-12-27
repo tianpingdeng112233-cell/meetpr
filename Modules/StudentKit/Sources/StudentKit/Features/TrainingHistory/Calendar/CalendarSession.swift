@@ -51,6 +51,12 @@ struct CalendarSet: Identifiable, Sendable {
     warmup = false
   }
 
+  /// The recorded effort with its scale, for a set that has no weight to show.
+  private var effortLabel: String? {
+    if actualRIR != nil { return effortText }
+    return rpe == nil ? nil : "RPE \(effortText)"
+  }
+
   var effortText: String {
     if let actualRIR { return "RIR \(actualRIR)" }
     return StudentFormatting.decimal(rpe)
@@ -69,11 +75,14 @@ struct CalendarSet: Identifiable, Sendable {
     return "—"
   }
   var historyLoad: String {
-    if let weight { return UnitDisplay.weightText(kg: weight, unit: .kg) }
-    guard let plan else { return "—" }
-    guard logID == nil else {
-      return plan.isBodyweight ? StudentStrings.localized(.bodyweightShort) : "—"
+    let bodyweight =
+      plan?.isBodyweight == true ? StudentStrings.localized(.bodyweightShort) : nil
+    if let weight {
+      let load = UnitDisplay.weightText(kg: weight, unit: .kg)
+      guard let bodyweight else { return load }
+      return weight > 0 ? bodyweight + "+" + load : bodyweight
     }
+    guard logID == nil, let plan else { return bodyweight ?? effortLabel ?? "—" }
     let intensity =
       StudentFormatting.percentageAnchorText(plan)
       ?? StudentFormatting.loadTypeIntensity(plan)

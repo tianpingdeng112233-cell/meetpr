@@ -214,6 +214,23 @@ extension StudentCalendarTests {
     #expect(labels[7] == StudentStrings.localized(.bodyweightShort))
     #expect(labels[8] == "—")
   }
+
+  @Test func recordedSetsWithoutWeightShowBodyweightThenEffort() {
+    func load(_ plan: PrescribedSet?, weight: Decimal? = nil, rpe: Decimal? = nil) -> String {
+      let log = StudentSetLog(
+        id: UUID(), studentID: student, planExerciseID: lift, setIndex: 0, loggedAt: monday,
+        weightKg: weight, reps: 5, rpe: rpe, completed: true)
+      return CalendarSet(plan: plan, log: log).historyLoad
+    }
+    let bodyweight = PrescribedSet(id: UUID(), setIndex: 0, loadMode: .bodyweight, reps: 5)
+    let open = PrescribedSet(id: UUID(), setIndex: 0, reps: 5)
+    let short = StudentStrings.localized(.bodyweightShort)
+    #expect(load(bodyweight, rpe: 8) == short)
+    #expect(load(bodyweight, weight: 10) == short + "+10")
+    #expect(load(open, rpe: 8) == "RPE 8")
+    #expect(load(nil, rpe: 8) == "RPE 8")
+    #expect(load(open) == "—")
+  }
 }
 
 extension StudentCalendarTests {

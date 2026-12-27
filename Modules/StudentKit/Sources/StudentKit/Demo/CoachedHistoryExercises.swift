@@ -67,6 +67,7 @@ enum CoachedHistoryExercises {
           sets.append(
             PrescribedSet(
               id: UUID(), setIndex: sets.count, weightKg: block.weight,
+              loadMode: block.weight != nil ? .fixedWeight : block.rpe != nil ? .rpe : .bodyweight,
               reps: block.reps, rpe: block.rpe))
         }
       }
