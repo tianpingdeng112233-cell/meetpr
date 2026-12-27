@@ -116,6 +116,8 @@ struct ExercisePicker: View {
           .padding(.horizontal, 14).frame(minHeight: 44).pickerCapsule()
       }.frame(maxWidth: .infinity, alignment: .trailing)
     }.padding(.horizontal, 14).padding(.vertical, 10)
+      // Three items share one row, and larger text would cut the last one off.
+      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
   }
 }
 
