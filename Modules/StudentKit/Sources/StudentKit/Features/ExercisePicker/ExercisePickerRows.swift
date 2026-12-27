@@ -31,6 +31,8 @@ struct ExerciseRail: View {
         }
       }
     }.scrollIndicators(.hidden).frame(width: 128)
+      // A fixed column. Beyond this a category wraps to one character per line.
+      .dynamicTypeSize(...DynamicTypeSize.xLarge)
   }
 
   private func item(_ value: ExerciseCategory) -> some View {
@@ -185,6 +187,6 @@ struct ExercisePickerEmpty: View {
             .font(.headline).padding(.horizontal, 28).frame(minHeight: 50).pickerCapsule()
         }
       }
-    }.multilineTextAlignment(.center).padding(.top, 56).padding(.horizontal)
+    }.multilineTextAlignment(.center).padding(.top, 32).padding(.horizontal)
   }
 }
