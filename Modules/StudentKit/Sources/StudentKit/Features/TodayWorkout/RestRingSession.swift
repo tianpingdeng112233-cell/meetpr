@@ -120,6 +120,19 @@ final class RestRingSession {
       activeTimer = (recorder, data)
       track("start", extra: ["start_sec": .int(model.totalSeconds)])
     }
+    beginCountdown()
+  }
+
+  func restoreCountdown(end: Date, seconds: Int, exercise: String, setID: UUID) {
+    ticker?.cancel()
+    clock = now()
+    model.start(
+      seconds: seconds, exercise: exercise,
+      at: end.addingTimeInterval(-Double(seconds)), triggeringSetID: setID)
+    beginCountdown()
+  }
+
+  private func beginCountdown() {
     applyAlertSettings()
     if let endsAt = model.endsAt {
       controller.start(endsAt: endsAt, totalSeconds: model.totalSeconds)

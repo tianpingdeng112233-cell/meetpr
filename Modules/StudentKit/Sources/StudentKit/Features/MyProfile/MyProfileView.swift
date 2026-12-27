@@ -98,6 +98,7 @@ public struct MyProfileView: View {
             onOpen: { path.append($0) },
             onRetry: { Task { await viewModel.reload() } },
             onOneRMInfo: { showsOneRMInfo = true })
+          SelfModeRow()
         }
         .padding(.horizontal, MeetPRSpacing.pageHorizontal)
         .padding(.top, MeetPRSpacing.point6)

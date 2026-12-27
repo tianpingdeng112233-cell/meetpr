@@ -3,7 +3,7 @@ import Networking
 import SwiftUI
 
 enum FeedbackCategory: String, CaseIterable {
-  case usage, suggestion, complaint
+  case catalog, usage, suggestion, complaint
 }
 
 @MainActor @Observable

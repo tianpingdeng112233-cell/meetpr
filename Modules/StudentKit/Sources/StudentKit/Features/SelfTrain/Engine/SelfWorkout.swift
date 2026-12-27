@@ -1,0 +1,198 @@
+import Foundation
+
+struct SelfSet: Codable, Identifiable, Sendable, Equatable {
+  var id = UUID()
+  var weight: Double?
+  var reps: Int?
+  var rpe: Double?
+  var warmup = false
+  var completed: Date?
+  var suggested = false
+  var suggestedReps = false
+  var filmed = false
+  var failed: Bool { completed != nil && reps == 0 }
+  var blank: Bool { weight == nil && reps == nil && rpe == nil }
+
+  var repeatSet: SelfSet {
+    SelfSet(
+      weight: weight, reps: failed ? nil : reps, warmup: warmup, suggested: true,
+      suggestedReps: true)
+  }
+}
+
+struct SelfMove: Codable, Identifiable, Sendable, Equatable {
+  let id: UUID
+  var sets = [SelfSet()]
+  var note = ""
+  var collapsed = false
+  var checked: [SelfSet] { sets.filter { $0.completed != nil } }
+  var working: [SelfSet] { checked.filter { !$0.warmup } }
+  var top: SelfSet? {
+    working.filter { !$0.failed }.max {
+      ($0.weight ?? 0, $0.reps ?? 0) < ($1.weight ?? 0, $1.reps ?? 0)
+    }
+  }
+}
+
+struct SelfReflection: Codable, Sendable, Equatable {
+  var goal = ""
+  var achieved = ""
+  var improve = ""
+}
+
+struct SelfRest: Codable, Equatable, Sendable {
+  let setID: UUID
+  var end: Date
+  var seconds: Int
+}
+
+struct SelfWorkout: Codable, Identifiable, Sendable, Equatable {
+  var id = UUID()
+  var revision = 0
+  var day: String
+  var name = ""
+  var start: Date
+  var exercises: [SelfMove]
+  var backfilled = false
+  var coached = false
+  var pausedAt: Date?
+  var pauses: [DateInterval] = []
+  var previousPause: TimeInterval = 0
+  var rest: SelfRest?
+  var finished: Date?
+  var ended: Date?
+  var reflection = SelfReflection()
+
+  init(start: Date, exercises: [SelfMove], past: String? = nil) {
+    self.start = start
+    self.exercises = exercises
+    day = past ?? SelfClock.day(start)
+    backfilled = past != nil
+  }
+
+  var sets: [SelfSet] { exercises.flatMap(\.sets) }
+  var checked: [SelfSet] { exercises.flatMap(\.checked) }
+  var lastTick: Date? { checked.compactMap(\.completed).max() }
+
+  func paused(until date: Date) -> TimeInterval {
+    previousPause
+      + pauses.reduce(0) {
+        $0 + max(0, min(date, $1.end).timeIntervalSince($1.start))
+      }
+  }
+
+  func elapsed(at date: Date) -> Int {
+    let until = ended ?? pausedAt ?? date
+    return max(0, Int(until.timeIntervalSince(start) - paused(until: until)))
+  }
+
+  var minutes: Int? {
+    guard let ended, !backfilled, !coached else { return nil }
+    return max(1, Int((Double(elapsed(at: ended)) / 60).rounded()))
+  }
+
+  mutating func pause(at date: Date) {
+    guard !backfilled, pausedAt == nil else { return }
+    pausedAt = date
+  }
+
+  mutating func resume(at date: Date) {
+    guard let pausedAt else { return }
+    let interval = DateInterval(start: pausedAt, end: max(date, pausedAt))
+    pauses.append(interval)
+    if let end = rest?.end { rest?.end = end + interval.duration }
+    self.pausedAt = nil
+  }
+
+  mutating func edit(_ id: UUID, _ change: (inout SelfSet) -> Void) {
+    for index in exercises.indices {
+      if let row = exercises[index].sets.firstIndex(where: { $0.id == id }) {
+        change(&exercises[index].sets[row])
+        return
+      }
+    }
+  }
+
+  mutating func check(_ id: UUID, at date: Date, rest seconds: Int, keepChecked: Bool = false) {
+    guard let row = sets.first(where: { $0.id == id }), row.reps != nil else { return }
+    if row.completed != nil {
+      guard !keepChecked else { return }
+      edit(id) { $0.completed = nil }
+      if rest?.setID == id { rest = nil }
+    } else {
+      resume(at: date)
+      edit(id) { $0.completed = date }
+      if !backfilled && seconds > 0 {
+        rest = SelfRest(setID: id, end: date + Double(seconds), seconds: seconds)
+      }
+    }
+  }
+}
+extension SelfWorkout {
+  func shouldClose(at now: Date) -> Bool {
+    finished == nil && SelfClock.day(now) > SelfClock.day(start)
+      && now.timeIntervalSince(lastTick ?? start) >= 4 * 3600
+  }
+
+  mutating func finish(at now: Date, automatic: Bool = false) {
+    guard let tick = lastTick else { return }
+    resume(at: now)
+    finished = now
+    ended = automatic || now.timeIntervalSince(tick) > 1800 ? tick : now
+    rest = nil
+    if automatic {
+      for index in exercises.indices { exercises[index].sets = exercises[index].checked }
+      exercises.removeAll { $0.sets.isEmpty }
+    }
+  }
+
+  mutating func reopen(at now: Date) {
+    guard let ended, !coached else { return }
+    pauses = pauses.compactMap { interval in
+      guard interval.start < ended else { return nil }
+      return DateInterval(start: interval.start, end: min(interval.end, ended))
+    }
+    pauses.append(DateInterval(start: ended, end: max(now, ended)))
+    self.ended = nil
+    finished = nil
+  }
+
+  enum Completion: Equatable {
+    case needsReps(UUID)
+    case confirm(Int)
+    case ready(Int)
+    case empty
+  }
+
+  mutating func complete(at now: Date, all: Bool) -> Completion {
+    guard let first = sets.first else { return .empty }
+    let open = sets.filter { $0.completed == nil }
+    if !all && !open.isEmpty { return .confirm(open.count) }
+    if let missing = open.first(where: { !$0.blank && $0.reps == nil }) {
+      return .needsReps(missing.id)
+    }
+    let fill = open.filter { !$0.blank }
+    guard !fill.isEmpty || !checked.isEmpty else { return .needsReps(first.id) }
+    for row in fill { edit(row.id) { $0.completed = now } }
+    finish(at: now)
+    return .ready(fill.count)
+  }
+
+  mutating func fill(from id: UUID, up upward: Bool, weight: Bool) {
+    for index in exercises.indices {
+      let rows = exercises[index].sets
+      guard let source = rows.firstIndex(where: { $0.id == id }) else { continue }
+      let row = rows[source]
+      for target in rows.indices where upward ? target < source : target > source {
+        guard rows[target].completed == nil, rows[target].warmup == row.warmup else { continue }
+        if weight {
+          exercises[index].sets[target].weight = row.weight
+          exercises[index].sets[target].suggested = false
+        } else {
+          exercises[index].sets[target].reps = row.reps
+          exercises[index].sets[target].suggestedReps = false
+        }
+      }
+    }
+  }
+}

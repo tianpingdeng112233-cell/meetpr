@@ -11,12 +11,6 @@ import SwiftUI
 
 @available(iOS 17.0, macOS 14.0, *)
 public struct RootView: View {
-  enum AuthenticatedDestination: Equatable {
-    case login
-    case coach
-    case studentBehindE1RMGate
-  }
-
   @Environment(Session.self) private var session
   @Environment(\.scenePhase) private var scenePhase
   private let coachPlans: any PlanRepository
@@ -47,6 +41,7 @@ public struct RootView: View {
   private let draftStore: DraftStore
   private let analyticsMode: AnalyticsMode
   let pushRegistrar: PushRegistrar?
+  @State var coachInvitation = false
   @State private var chatSession: ChatSessionController
   private let chatRepository: (any ChatRepository)?
   public init(
@@ -123,6 +118,10 @@ public struct RootView: View {
   public var body: some View {
     routedContent
       .studentAppFeedback(session: session)
+      .onOpenURL(perform: receiveInvitation)
+      .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+        if let url = activity.webpageURL { receiveInvitation(url) }
+      }
       .buttonStyle(PressScaleButtonStyle())
       .analyticsFrictionFeedbackPrompt()
       .modifier(AnalyticsRootModifier(session: session, mode: analyticsMode))
@@ -144,6 +143,7 @@ public struct RootView: View {
       }
       .onChange(of: session.state) { oldState, newState in
         guard Self.isAuthenticated(oldState), !Self.isAuthenticated(newState) else { return }
+        coachInvitation = false
         pushRegistrar?.authenticatedSessionDidEnd()
       }
   }
@@ -175,33 +175,33 @@ public struct RootView: View {
     }
     .onAppear { registerForPushIfAllowed(role: user.role) }
   }
-  static func authenticatedDestination(for role: UserRole) -> AuthenticatedDestination {
-    guard BuildConfig.allowsAppLogin(for: role) else { return .login }
-    return role == .coach ? .coach : .studentBehindE1RMGate
-  }
   @ViewBuilder
   private func studentEntry(for user: User) -> some View {
-    Group {
-      if user.role == .coachedStudent {
-        bindGatedStudentRoot(for: user, onLogout: { await session.logout() })
-      } else {
-        trainingServices(for: user) { logout in
-          studentRoot(for: user, activeCoach: nil, chat: nil, allowsChat: false, onLogout: logout)
+    SelfTrainGate(
+      user: user, session: session, plans: studentPlans, logs: studentLogs,
+      controller: restTimerActivityController, demo: analyticsMode == .disabled,
+      videos: studentVideoUploads,
+      invitation: $coachInvitation, pendingInvite: pendingBindStore.peek(studentId: user.id) != nil,
+      push: pushRegistrar?.pendingRoute, onLogout: { await session.logout() },
+      coached: { requestLogout in
+        if user.role == .coachedStudent {
+          bindGatedStudentRoot(for: user, onLogout: requestLogout)
+        } else {
+          trainingServices(for: user, onLogout: requestLogout) { logout in
+            studentRoot(for: user, activeCoach: nil, chat: nil, allowsChat: false, onLogout: logout)
+          }
         }
       }
-    }
+    )
     .id(user.id)
   }
-
-  // Restoring a workout queue can upload pending sets. Start it only once the
-  // student can enter the real training UI.
   private func trainingServices<Content: View>(
-    for user: User,
+    for user: User, onLogout: @escaping @MainActor () async -> Void,
     @ViewBuilder content: @escaping (@escaping @MainActor () async -> Void) -> Content
   ) -> some View {
     StudentSetSyncHost(
       studentID: user.id, plans: studentPlans, logs: studentLogs,
-      videos: studentVideoUploads, onLogout: { await session.logout() },
+      videos: studentVideoUploads, onLogout: onLogout,
       content: { logout in
         E1RMCompetitionLiftGate(
           studentID: user.id, plans: studentPlans, logs: studentLogs,
@@ -319,7 +319,7 @@ extension RootView {
         .onAppear { studentVideoUploads?.suspendUnboundTraining(studentID: studentId) }
       },
       content: { activeCoach, refreshBinding in
-        trainingServices(for: user) { logout in
+        trainingServices(for: user, onLogout: onLogout) { logout in
           studentChatRoot(
             for: user, activeCoach: activeCoach, refreshBinding: refreshBinding, onLogout: logout)
         }

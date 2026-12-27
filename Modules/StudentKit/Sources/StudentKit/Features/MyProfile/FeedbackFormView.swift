@@ -12,13 +12,26 @@ struct FeedbackFormView: View {
   @State private var imageFailed = false
   let onSent: () -> Void
 
+  init(missingExercise: String? = nil, onSent: @escaping () -> Void) {
+    self.onSent = onSent
+    let draft = FeedbackViewModel()
+    if let missingExercise, !missingExercise.isEmpty {
+      draft.category = .catalog
+      draft.message = selfText("feedback.missing", ["q": missingExercise])
+    }
+    _model = State(initialValue: draft)
+  }
+
   var body: some View {
     @Bindable var model = model
     ProfilePage(title: ComplianceStrings.text("feedback")) {
       ProfileSettingsHeading(text: ComplianceStrings.text("type"))
       Picker(ComplianceStrings.text("type"), selection: $model.category) {
         ForEach(FeedbackCategory.allCases, id: \.self) { category in
-          Text(ComplianceStrings.text(category.rawValue)).tag(category)
+          Text(
+            category == .catalog
+              ? selfText("feedback.catalog") : ComplianceStrings.text(category.rawValue)
+          ).tag(category)
         }
       }.pickerStyle(.segmented)
       ProfileSettingsHeading(text: ComplianceStrings.text("description"))
@@ -28,7 +41,10 @@ struct FeedbackFormView: View {
           .accessibilityLabel(ComplianceStrings.text("description"))
           .overlay(alignment: .topLeading) {
             if model.message.isEmpty {
-              Text(ComplianceStrings.text("placeholder")).foregroundStyle(.secondary)
+              Text(
+                model.category == .catalog
+                  ? selfText("feedback.catalogHint") : ComplianceStrings.text("placeholder")
+              ).foregroundStyle(.secondary)
                 .padding(6).allowsHitTesting(false).accessibilityHidden(true)
             }
           }

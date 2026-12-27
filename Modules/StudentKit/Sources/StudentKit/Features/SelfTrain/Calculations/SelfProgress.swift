@@ -1,0 +1,110 @@
+import CoreModels
+import Foundation
+import Networking
+
+extension SelfLedger {
+  func timeline(_ lift: LiftFamily) -> [SelfRecord] {
+    let ids = catalog.values.filter { SelfRecord.lift($0) == lift }.map(\.id)
+    let manual = entries.filter { $0.lift == lift }.map {
+      SelfRecord(
+        timestamp: $0.recordedAt, weight: $0.weightKg, manual: true, recordedDay: $0.entryDate)
+    }
+    return manual + history.flatMap { workout in ids.flatMap { workout.records(for: $0) } }
+  }
+
+  func records(_ lift: LiftFamily) -> [SelfRecord] {
+    SelfRecord.replay(timeline(lift))
+  }
+
+  func personalBest(_ move: SelfMove, in workout: SelfWorkout) -> Double? {
+    guard let exercise = catalog[move.id], exercise.mainLiftFamily != nil,
+      let first = workout.records(for: move.id).map(\.timestamp).min(),
+      let best = move.top?.weight
+    else { return nil }
+    let previous: Double?
+    if let lift = SelfRecord.lift(exercise) {
+      previous = SelfRecord.replay(timeline(lift).filter { $0.timestamp < first }).last?.value
+    } else {
+      previous = history.flatMap { $0.records(for: move.id) }.filter { $0.timestamp < first }.map(
+        \.weight
+      )
+      .max()
+    }
+    guard let previous, best > previous else { return nil }
+    return best
+  }
+
+  func estimates() -> SelfEstimates {
+    var series = SelfEstimates()
+    for workout in history.reversed() {
+      for move in workout.exercises {
+        guard let exercise = catalog[move.id],
+          let family = resolveCompetitionFamily(exercise: exercise, onboarding: nil)
+        else { continue }
+        for row in move.working {
+          if let value = SelfEstimates.estimate(row, family: family) {
+            series.add(value, for: family, on: workout.day)
+          }
+        }
+      }
+    }
+    return series
+  }
+
+  func weekCount(through day: String) -> Int {
+    let first = SelfClock.monday(day)
+    return history.filter { $0.day >= first && $0.day <= day }.count
+  }
+
+  func csvRows() -> [String] {
+    workouts.values.sorted { $0.start < $1.start }.flatMap { workout in
+      workout.exercises.flatMap { move -> [String] in
+        let exercise = catalog[move.id]
+        return move.checked.enumerated().map { index, row in
+          let fields: [String] = [
+            workout.day, exercise?.name ?? move.id.uuidString,
+            exercise?.nameEn ?? "", String(index + 1), row.weight.map(selfNumber) ?? "",
+            String(row.reps ?? 0), row.rpe.map(selfNumber) ?? "", "true", String(row.failed),
+            "true",
+          ]
+          return fields.map(TrainingLogCSVExporter.escape).joined(separator: ",")
+        }
+      }
+    }
+  }
+}
+
+extension SelfTrainStore {
+  func record(_ lift: LiftFamily, weight: Double?, now: Date = .now) {
+    let day = SelfClock.key(now)
+    let last = ledger.entries.filter { $0.lift == lift && $0.entryDate == day }.max {
+      $0.recordedAt < $1.recordedAt
+    }
+    let reuse = last.flatMap { entry in
+      ledger.history.contains { ($0.finished ?? $0.start) > entry.recordedAt } ? nil : entry.id
+    }
+    let entry = SelfPRDTO(
+      id: reuse ?? UUID(), lift: lift, entryDate: day,
+      weightKg: (min(999, max(0, weight ?? 0)) * 100).rounded() / 100, recordedAt: now)
+    commit {
+      $0.entries.removeAll { $0.id == entry.id }
+      $0.entries.append(entry)
+      $0.dirtyEntries.insert(entry.id)
+    }
+    schedule()
+  }
+
+  func setDay(_ day: SelfDayDTO, remove: Bool = false) {
+    guard remove || ledger.days.count < 50 || ledger.days.contains(where: { $0.id == day.id })
+    else { return }
+    commit {
+      $0.days.removeAll { $0.id == day.id }
+      if !remove {
+        $0.days.append(day)
+        $0.days.sort { $0.position < $1.position }
+      }
+      $0.dirtyDays.insert(day.id)
+    }
+    schedule()
+  }
+}
