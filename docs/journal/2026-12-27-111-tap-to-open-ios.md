@@ -35,9 +35,17 @@ swift test -j 2 --disable-sandbox --cache-path .build/cache --skip-update --filt
 ## 独立审查（一轮）
 
 - Standards 指出埋点测试注入时机和遗留参数。已在启动前注入独立记录器，断言计时中为 start、open，待机仅 open，复跑通过。
-- Spec 未发现行为偏差。David 批准扩围后，已删除 `RestTimerOverlay.swift` 原第 10 行的 `exercise` 属性、`TodayWorkoutView.swift` 原第 271 行和 `RestRingActivityTests.swift` 第 20、43、73、160、336 行的对应实参。`currentRestExercise` 仍用于埋点、圆环显示判断和时长计算，予以保留。
+- Spec 未发现行为偏差。收货方批准扩围后，已删除 `RestTimerOverlay.swift` 原第 10 行的 `exercise` 属性、`TodayWorkoutView.swift` 原第 271 行和 `RestRingActivityTests.swift` 第 20、43、73、160、336 行的对应实参。`currentRestExercise` 仍用于埋点、圆环显示判断和时长计算，予以保留。
 - 清理后复跑同一筛选集，输出 `Test run with 44 tests in 1 suite passed after 0.490 seconds.`。StudentKit 编译输出 `Build complete! (0.94秒)`。10 个 Swift 文件通过严格 swift format lint 和 SwiftLint，0 违规。
 
 ## 未验
 
 依派卡未跑全仓测试、模拟器、真机或 CI。未实测外观、三语截断、VoiceOver 朗读、拖动贴边与重启后位置、触感、音效、锁屏、通知和覆盖安装。手势为合成事件，升级为隔离存储回归。
+
+## 收货（12-27，Opus）
+
+iPhone 17e 演示包亲眼看过：首次盘与「点击可再次打开」（简、繁、英不截断）；待机轻点只开设置；按住 6 秒连拍，期间不弹、松手才开；第 1 组打勾立刻倒数；计时中按住 0.9 / 1.5 / 2.2 秒松手都展开圆盘；`+15s`、齿轮进设置改时长与开关时倒计时没停、结束回待机；深浅两色。
+
+老用户升级：旧包（build 55，同包名）里改成主项 3:15、关提示音，原地覆盖新包后第一屏只有待机圆环，不重弹，设置原样。圆环拖到左侧后重开、再覆盖安装，位置都还在。
+
+观察：圆盘刚收起的瞬间紧接着的触摸会被吞掉一次（打勾、拖动各遇到一次，隔一秒再点就好）。用 build 55 的旧包同样操作也会吞，是原有行为，根因没查。StudentKit 全量 1936 项通过（3 项 known issue）。未验：真机、VoiceOver 实际朗读、触感、锁屏与灵动岛。

@@ -8,7 +8,7 @@
 
 ## 本版将包含
 
-（无）
+- 休息圆环点一下就打开设置，删掉手动开始休息（[#627](https://github.com/tianpingdeng112233-cell/meetpr/pull/627)，spec 111 的 2026-12-27 修订，P1）：没在计时时点圆环直接打开休息设置，不用再长按；倒计时只由打勾自动开始；计时中点开圆盘、`±15s`、结束不变。首次提醒改为「点击可再次打开」。**已知影响（David 接受）**：自己加的组和热身组没有休息倒计时，误点「结束」要清空那组再勾一次。模拟器已验从 build 55 覆盖升级后不重弹、设置与圆环位置保留。**待补验**：真机触感、VoiceOver、锁屏与灵动岛。安卓同批 [tianpingdeng112233-cell/meetpr-rn#366](https://github.com/tianpingdeng112233-cell/meetpr-rn/pull/366)。[实装记录](docs/journal/2026-12-27-111-tap-to-open-ios.md)
 
 ## 在途（未落线，落线后挪到上一节）
 
