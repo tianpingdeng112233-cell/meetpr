@@ -8,6 +8,15 @@ enum RestRingMetrics {
   static let verticalInset: CGFloat = 12 + diameter / 2
 }
 
+enum RestRingTouch: Sendable {
+  case idle, pressed, dragging
+
+  func moving(by offset: CGSize) -> Self {
+    if self == .dragging || hypot(offset.width, offset.height) > 8 { return .dragging }
+    return .pressed
+  }
+}
+
 struct RestRingFloatingButton: View {
   let remaining: Int
   let total: Int
@@ -17,15 +26,15 @@ struct RestRingFloatingButton: View {
   let dockTop: CGFloat?
   @Binding var globalFrame: CGRect
   let onTap: () -> Void
-  let onHold: () -> Void
   @AppStorage("meetpr.restRing.left") private var left = false
   @AppStorage("meetpr.restRing.verticalFraction") private var verticalFraction = 1.0
   @State private var translation: CGSize = .zero
-  @State private var touchStarted: Date?
-  @State private var holdTask: Task<Void, Never>?
-  @State private var held = false
-  @State private var dragged = false
-  @State private var pressed = false
+  @State private var touch = RestRingTouch.idle
+
+  private var accessibilityName: StudentStrings.Key {
+    if running { return .restRingTimer }
+    return done ? .restRingDone : .restRingSettings
+  }
 
   var body: some View {
     GeometryReader { proxy in
@@ -42,10 +51,9 @@ struct RestRingFloatingButton: View {
         RestRingButtonFace(remaining: remaining, total: total, running: running, done: done)
       }
       .buttonStyle(.plain)
-      .scaleEffect(pressed ? 1.06 : 1)
-      .accessibilityLabel(StudentStrings.localized(running ? .restRingTimer : .restRingStart))
+      .scaleEffect(touch == .pressed ? 1.06 : 1)
+      .accessibilityLabel(StudentStrings.localized(accessibilityName))
       .accessibilityValue(RestRingTime.text(remaining))
-      .accessibilityAction(named: StudentStrings.localized(.restRingSettings), onHold)
       .accessibilityIdentifier("restRing.button")
       .onGeometryChange(for: CGRect.self) {
         $0.frame(in: .global)
@@ -56,25 +64,8 @@ struct RestRingFloatingButton: View {
       .highPriorityGesture(
         DragGesture(minimumDistance: 0)
           .onChanged { value in
-            if touchStarted == nil {
-              touchStarted = .now
-              pressed = true
-              held = false
-              dragged = false
-              holdTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(500))
-                guard !Task.isCancelled, !dragged else { return }
-                held = true
-                pressed = false
-                onHold()
-              }
-            }
-            if hypot(value.translation.width, value.translation.height) > 8 {
-              dragged = true
-              pressed = false
-              holdTask?.cancel()
-            }
-            if dragged {
+            touch = touch.moving(by: value.translation)
+            if touch == .dragging {
               translation = CGSize(
                 width: min(
                   proxy.size.width - RestRingMetrics.edgeInset,
@@ -84,14 +75,13 @@ struct RestRingFloatingButton: View {
             }
           }
           .onEnded { value in
-            holdTask?.cancel()
-            if dragged {
+            if touch.moving(by: value.translation) == .dragging {
               left = centerX + value.translation.width < proxy.size.width / 2
               if upper > lower {
                 verticalFraction = min(
                   1, max(0, (centerY + translation.height - lower) / (upper - lower)))
               }
-            } else if !held, let touchStarted, Date().timeIntervalSince(touchStarted) < 0.25 {
+            } else {
               onTap()
             }
             resetTouch()
@@ -102,10 +92,7 @@ struct RestRingFloatingButton: View {
   }
 
   private func resetTouch() {
-    holdTask?.cancel()
-    holdTask = nil
-    touchStarted = nil
-    pressed = false
+    touch = .idle
     translation = .zero
   }
 }

@@ -5,11 +5,11 @@ import Testing
 @testable import StudentKit
 
 @Test(arguments: [
-  ("zh-Hans", "长按可再次打开"), ("zh-Hant", "長按可再次打開"), ("en", "Hold to reopen"),
+  ("zh-Hans", "点击可再次打开"), ("zh-Hant", "點擊可再次打開"), ("en", "Tap to reopen"),
 ])
-func restRingHoldCueCopy(language: String, expected: String) {
+func restRingTapCueCopy(language: String, expected: String) {
   let locale = Locale(identifier: language)
-  #expect(StudentStrings.localizedInLanguage(.restRingHoldToReopen, locale: locale) == expected)
+  #expect(StudentStrings.localizedInLanguage(.restRingTapToReopen, locale: locale) == expected)
 }
 
 @Test func restRingCueUsesGlobalFramesAndKeepsTheDiskCenteredWhenClear() throws {
@@ -78,6 +78,14 @@ func restRingCueMakesRoomOnShortScreens(size: CGSize) throws {
   #expect(cue(width: 105, top: 220) == nil)
 }
 
+@Test func restRingDragNeverBecomesATapAfterCrossingEightPoints() {
+  let press = RestRingTouch.idle.moving(by: CGSize(width: 8, height: 0))
+  #expect(press == .pressed)
+  let drag = press.moving(by: CGSize(width: 6, height: 6))
+  #expect(drag == .dragging)
+  #expect(drag.moving(by: .zero) == .dragging)
+}
+
 @Test func restRingDurationUsesCoachThenExerciseCategory() {
   #expect(
     RestRingModel.duration(coachSeconds: 75, isAccessory: false, main: 180, accessory: 60) == 75)
@@ -98,8 +106,10 @@ func restRingCueMakesRoomOnShortScreens(size: CGSize) throws {
   let session = RestRingSession(
     controller: NoOpRestTimerActivityController(), now: { now },
     feedback: { if $0 != .silent { alerts.append($0) } })
-  let first = SetSyncQueueTests.draft()
-  let next = SetSyncQueueTests.draft()
+  var first = SetSyncQueueTests.draft()
+  first.completed = true
+  var next = SetSyncQueueTests.draft()
+  next.completed = true
   session.settings.didPresentFirstSettings()
   session.start(seconds: 15, exercise: "Bench", triggeredBy: first)
   #expect(session.settings.didUseRing)
@@ -122,7 +132,7 @@ func restRingCueMakesRoomOnShortScreens(size: CGSize) throws {
   let now = Date(timeIntervalSince1970: 1000)
   var ring = RestRingModel()
   #expect(ring.phase == .idle)
-  ring.start(seconds: 30, exercise: "Bench", at: now)
+  ring.start(seconds: 30, exercise: "Bench", at: now, triggeringSetID: UUID())
   #expect(ring.phase == .running)
   #expect(ring.remaining(at: now.addingTimeInterval(12)) == 18)
   ring.tick(at: now.addingTimeInterval(30))
@@ -134,19 +144,19 @@ func restRingCueMakesRoomOnShortScreens(size: CGSize) throws {
 @Test func restRingAdjustsWithinBoundsAndCanEndOrCompleteTodaySilently() {
   let now = Date(timeIntervalSince1970: 1000)
   var ring = RestRingModel()
-  ring.start(seconds: 900, exercise: "Bench", at: now)
+  ring.start(seconds: 900, exercise: "Bench", at: now, triggeringSetID: UUID())
   ring.adjust(by: 15, at: now)
   #expect(ring.remaining(at: now) == 900)
   ring.adjust(by: -15, at: now)
   #expect(ring.remaining(at: now) == 885)
   ring.end()
   #expect(ring.phase == .idle)
-  ring.start(seconds: 10, exercise: "Row", at: now)
+  ring.start(seconds: 10, exercise: "Row", at: now, triggeringSetID: UUID())
   ring.adjust(by: -15, at: now)
   #expect(ring.remaining(at: now) == 0)
   #expect(ring.phase == .done)
   ring.end()
-  ring.start(seconds: 60, exercise: "Row", at: now)
+  ring.start(seconds: 60, exercise: "Row", at: now, triggeringSetID: UUID())
   ring.completeToday()
   #expect(ring.phase == .idle)
   #expect(ring.endsAt == nil)
@@ -171,7 +181,7 @@ func restRingCueMakesRoomOnShortScreens(size: CGSize) throws {
 @Test func restRingAlertsOnlyOncePerLastTenSecondsAndRespectsForegroundAndSwitches() {
   let start = Date(timeIntervalSince1970: 1000)
   var ring = RestRingModel()
-  ring.start(seconds: 30, exercise: "Bench", at: start)
+  ring.start(seconds: 30, exercise: "Bench", at: start, triggeringSetID: UUID())
   var vibrationSeconds: [Int] = []
   var soundSeconds: [Int] = []
   for second in 0...33 {
@@ -182,15 +192,15 @@ func restRingCueMakesRoomOnShortScreens(size: CGSize) throws {
   }
   #expect(vibrationSeconds == [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30])
   #expect(soundSeconds == [30])
-  ring.start(seconds: 10, exercise: "Bench", at: start)
+  ring.start(seconds: 10, exercise: "Bench", at: start, triggeringSetID: UUID())
   #expect(ring.tick(at: start, foreground: false) == .silent)
   #expect(ring.tick(at: start.addingTimeInterval(1), vibration: false) == .silent)
   let end = ring.tick(at: start.addingTimeInterval(10), vibration: false, sound: true)
   #expect(!end.vibrate && end.sound)
-  ring.start(seconds: 10, exercise: "Bench", at: start)
+  ring.start(seconds: 10, exercise: "Bench", at: start, triggeringSetID: UUID())
   let silentSound = ring.tick(at: start.addingTimeInterval(10), sound: false)
   #expect(silentSound.vibrate && !silentSound.sound)
-  ring.start(seconds: 10, exercise: "Bench", at: start)
+  ring.start(seconds: 10, exercise: "Bench", at: start, triggeringSetID: UUID())
   ring.completeToday()
   #expect(ring.tick(at: start.addingTimeInterval(10)) == .silent)
 }

@@ -132,13 +132,13 @@ private final class RestTimerActivityControllerSpy: RestTimerActivityControlling
 
   await model.cycleSetResult(id: first.id)
   model.skipRestTimer()
-  model.restRing.tap(seconds: 120, exercise: "Bench")
-  let manual = model.restRing.model
+  let stopped = activity.events
+  model.restRing.tap()
+  model.restRing.dismiss()
   await model.cycleSetResult(id: first.id)
   await model.cycleSetResult(id: first.id)
-  #expect(model.restRing.model == manual)
-  #expect(
-    activity.events.last == .start(endsAt: frozenNow.addingTimeInterval(120), totalSeconds: 120))
+  #expect(model.restRing.model.phase == .idle)
+  #expect(activity.events == stopped)
 }
 
 @MainActor

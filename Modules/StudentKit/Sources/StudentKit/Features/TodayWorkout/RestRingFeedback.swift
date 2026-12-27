@@ -24,10 +24,4 @@ enum RestRingFeedback {
       }
     #endif
   }
-
-  static func hold() {
-    #if canImport(UIKit)
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    #endif
-  }
 }

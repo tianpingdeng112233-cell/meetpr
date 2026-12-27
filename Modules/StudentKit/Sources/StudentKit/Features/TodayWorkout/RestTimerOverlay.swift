@@ -7,7 +7,6 @@ struct RestTimerOverlay: View {
   let hidden: Bool
   let hasOtherPresentation: Bool
   let seconds: Int
-  let exercise: String
   let headerBottom: CGFloat
   let dockTop: CGFloat?
   @Environment(\.scenePhase) private var scenePhase
@@ -24,17 +23,13 @@ struct RestTimerOverlay: View {
           running: session.model.phase == .running, done: session.model.phase == .done,
           headerBottom: headerBottom, dockTop: dockTop,
           globalFrame: $ringFrame,
-          onTap: { session.tap(seconds: seconds, exercise: exercise) },
-          onHold: {
-            RestRingFeedback.hold()
-            session.openSettings()
-          }
+          onTap: session.tap
         )
         .allowsHitTesting(session.presentation != .firstSettings)
         .accessibilityHidden(session.presentation == .firstSettings)
         .background {
           if session.settings.needsFirstSettings || session.presentation == .firstSettings {
-            RestRingHoldLabel()
+            RestRingTapLabel()
               .hidden()
               .onGeometryChange(for: CGSize.self) {
                 $0.size
@@ -181,7 +176,7 @@ struct RestRingScrim: View {
             .accessibilityHidden(true)
             .allowsHitTesting(false)
         }
-        RestRingHoldLabel()
+        RestRingTapLabel()
           .position(x: cue.label.midX, y: cue.label.midY)
           .allowsHitTesting(false)
       }
@@ -199,9 +194,9 @@ private struct RestRingShade: Shape {
   }
 }
 
-private struct RestRingHoldLabel: View {
+private struct RestRingTapLabel: View {
   var body: some View {
-    Text(StudentStrings.localized(.restRingHoldToReopen))
+    Text(StudentStrings.localized(.restRingTapToReopen))
       .font(.system(size: 15, weight: .medium))
       .foregroundStyle(Color.MeetPR.inkOnCTAFill)
       .lineLimit(1)
