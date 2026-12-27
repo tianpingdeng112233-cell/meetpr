@@ -16,7 +16,7 @@ struct RestRingModel: Equatable, Sendable {
     static let silent = Self(vibrate: false, sound: false)
   }
 
-  mutating func start(seconds: Int, exercise: String, at now: Date, triggeringSetID: UUID? = nil) {
+  mutating func start(seconds: Int, exercise: String, at now: Date, triggeringSetID: UUID) {
     totalSeconds = min(900, max(0, seconds))
     endsAt = now.addingTimeInterval(TimeInterval(totalSeconds))
     self.exercise = exercise

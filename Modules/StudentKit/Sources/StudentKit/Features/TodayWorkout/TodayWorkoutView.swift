@@ -268,7 +268,6 @@ public struct TodayWorkoutView: View {
           hasOtherPresentation: restRingPresentationBlocked || weekDates?.showIntro == true
             || planNotices?.presented != nil,
           seconds: viewModel.currentRestSeconds,
-          exercise: viewModel.currentRestExercise?.displayExerciseName ?? "",
           headerBottom: restRingHeaderBottom, dockTop: completionDockTop)
       }
       .modifier(

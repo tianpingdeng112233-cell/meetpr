@@ -36184,25 +36184,25 @@
         }
       }
     },
-    "student.restRingHoldToReopen": {
+    "student.restRingTapToReopen": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "长按可再次打开"
+            "value": "点击可再次打开"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "長按可再次打開"
+            "value": "點擊可再次打開"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hold to reopen"
+            "value": "Tap to reopen"
           }
         }
       }
@@ -36502,29 +36502,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scroll to set duration · Tap outside to save"
-          }
-        }
-      }
-    },
-    "student.restRingStart": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开始休息"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "開始休息"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start rest"
           }
         }
       }

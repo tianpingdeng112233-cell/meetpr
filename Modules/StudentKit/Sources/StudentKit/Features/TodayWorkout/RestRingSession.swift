@@ -75,11 +75,10 @@ final class RestRingSession {
     persist(settings)
   }
 
-  func tap(seconds: Int, exercise: String) {
-    useRing()
-    tick()
+  func tap() {
+    if model.phase == .running { tick() }
     switch model.phase {
-    case .idle: start(seconds: seconds, exercise: exercise)
+    case .idle: openSettings()
     case .running:
       track("open")
       presentation = .countdown
@@ -105,24 +104,19 @@ final class RestRingSession {
     controller.setAlerts(sound: settings.sound, vibration: settings.vibration)
   }
 
-  func start(seconds: Int, exercise: String, triggeredBy set: TodayWorkoutSetRowDraft? = nil) {
+  func start(seconds: Int, exercise: String, triggeredBy set: TodayWorkoutSetRowDraft) {
     if model.phase != .idle { end() }
-    if set != nil { useRing() }
+    useRing()
     ticker?.cancel()
     clock = now()
-    model.start(seconds: seconds, exercise: exercise, at: clock, triggeringSetID: set?.id)
+    model.start(seconds: seconds, exercise: exercise, at: clock, triggeringSetID: set.id)
     if let recorder = capture() {
-      let (day, current) = context()
-      let row = set ?? current
-      var data = row?.eventContext(day: day) ?? [:]
+      let (day, _) = context()
+      var data = set.eventContext(day: day)
       data["operation_id"] = .id(UUID())
-      data["plan_day_id"] = day.map(AnalyticsValue.id)
-      data["offset_min"] = .int(TimeZone.current.secondsFromGMT() / 60)
-      if let row {
-        data["kind"] = .enumCase(row.isAccessory ? "accessory" : "main")
-        data["preset_sec"] = .int(
-          row.isAccessory ? settings.accessorySeconds : settings.mainSeconds)
-      }
+      data["kind"] = .enumCase(set.isAccessory ? "accessory" : "main")
+      data["preset_sec"] = .int(
+        set.isAccessory ? settings.accessorySeconds : settings.mainSeconds)
       activeTimer = (recorder, data)
       track("start", extra: ["start_sec": .int(model.totalSeconds)])
     }
@@ -131,7 +125,7 @@ final class RestRingSession {
       controller.start(endsAt: endsAt, totalSeconds: model.totalSeconds)
     }
     // A short coach preset can already be inside the final ten seconds at check time.
-    tick(allowFeedback: set == nil)
+    tick(allowFeedback: false)
     ticker = Task { @MainActor [weak self] in
       while !Task.isCancelled {
         do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
