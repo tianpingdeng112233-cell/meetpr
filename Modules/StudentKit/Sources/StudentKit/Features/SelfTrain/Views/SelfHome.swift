@@ -6,17 +6,22 @@ import SwiftUI
 extension SelfLedger {
   var playDays: [SelfDayDTO] {
     var seen = Set(days.map(\.name))
-    var result = days
+    var derived: [SelfDayDTO] = []
     for workout in history {
       let name = title(workout)
       let family = workout.exercises.first.flatMap { catalog[$0.id]?.mainLiftFamily }
       guard !workout.name.isEmpty || family != nil, seen.insert(name).inserted else { continue }
-      result.append(
+      derived.append(
         SelfDayDTO(
-          id: workout.id, name: name, position: result.count,
+          id: workout.id, name: name, position: 0,
           exerciseIds: workout.exercises.map(\.id)))
     }
-    return result
+    return days
+      + derived.reversed().enumerated().map { index, day in
+        var item = day
+        item.position = days.count + index
+        return item
+      }
   }
 }
 

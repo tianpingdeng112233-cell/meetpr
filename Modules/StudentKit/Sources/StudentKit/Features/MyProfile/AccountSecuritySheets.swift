@@ -284,7 +284,7 @@ struct DeleteAccountSheet: View {
             isDisabled: !viewModel.canSubmit,
             isLoading: viewModel.state == .deleting
           ) {
-            Task { await viewModel.submit() }
+            viewModel.beginSubmission()
           }
           .accessibilityIdentifier("account.delete.submit")
         }
@@ -303,12 +303,14 @@ struct DeleteAccountSheet: View {
       }
     }
     .disabled(viewModel.showsPendingWarning)
+    .interactiveDismissDisabled(viewModel.state == .deleting)
+    .onDisappear { viewModel.cancelPendingWarning() }
     .overlay {
-      if viewModel.showsPendingWarning {
+      if let warningID = viewModel.warningID {
         SetSyncLogoutDialog(
           count: viewModel.unsentCount, isUnbinding: false, isUploading: viewModel.uploading,
-          upload: { Task { await viewModel.uploadBeforeDeletion() } },
-          logout: { Task { await viewModel.deleteWithoutUploading() } },
+          upload: { Task { await viewModel.uploadBeforeDeletion(for: warningID) } },
+          logout: { viewModel.confirmDeletion(warningID) },
           cancel: viewModel.cancelPendingWarning, deletingAccount: true)
       }
     }

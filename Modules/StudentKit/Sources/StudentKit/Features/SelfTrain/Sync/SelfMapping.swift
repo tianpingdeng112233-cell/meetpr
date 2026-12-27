@@ -35,7 +35,9 @@ extension SelfWorkout {
       achieved: reflection.achieved.nonempty, improve: reflection.improve.nonempty)
     return SelfWorkoutDTO(
       revision: revision, workoutDate: day,
-      name: name.trimmingCharacters(in: .whitespacesAndNewlines).selfLimited(12).nonempty,
+      name: name.trimmingCharacters(in: .whitespacesAndNewlines).selfLimited(
+        SelfStats.nameLimit(.english)
+      ).nonempty,
       startedAt: start,
       finishedAt: finished, endedAt: ended,
       pausedSeconds: Int(paused(until: ended ?? .distantFuture)),

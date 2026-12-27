@@ -31,7 +31,7 @@ import ViewInspector
     store.acceptSelection(derived.exerciseIds, request: .createDay, name: derived.name)
     let days = store.ledger.days
     #expect(days.count == 2)
-    #expect(days.last?.name == String(derived.name.prefix(10)) + " 2")
+    #expect(days.last?.name == String(derived.name.prefix(SelfStats.nameLimit() - 2)) + " 2")
     #expect(store.ledger.playDays.filter { $0.name == derived.name }.count == 1)
     store.deleteDay(days[0])
     #expect(store.ledger.days.count == 1)

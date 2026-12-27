@@ -148,15 +148,24 @@ private struct SelfPeriodPicker: View {
 private struct SelfStatsSummary: View {
   let row: SelfPeriodRow
   var body: some View {
-    SelfFlexibleRow(spacing: 10) {
-      metric("volume", selfNumber(row.volume), "kg")
-      Divider()
-      metric("count", String(row.count), selfText("stats.times"))
-      Divider()
-      metric(
-        "avgTime", row.minutes.map(String.init) ?? "—",
-        row.minutes == nil ? "" : selfText("stats.min"))
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) {
+        metrics()
+      }.fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 8) { metrics() }
     }.padding(.horizontal, 14).padding(.vertical, 15).selfPanel()
+  }
+
+  @ViewBuilder private func metrics() -> some View {
+    metric("volume", selfNumber(row.volume), "kg")
+    Spacer(minLength: 0)
+    Divider()
+    metric("count", String(row.count), selfText("stats.times"))
+    Spacer(minLength: 0)
+    Divider()
+    metric(
+      "avgTime", row.minutes.map(String.init) ?? "—",
+      row.minutes == nil ? "" : selfText("stats.min"))
   }
 
   private func metric(_ key: String, _ value: String, _ unit: String) -> some View {
@@ -164,13 +173,14 @@ private struct SelfStatsSummary: View {
       HStack(spacing: 0) {
         Text(selfText("stats." + key)).font(.MeetPR.body(size: 12.5)).foregroundStyle(
           Color.MeetPR.textSecondary)
-        if key == "volume" { SelfHelpButton(topic: .volume) }
-      }
+        if key == "volume" { SelfHelpButton(topic: .volume).padding(.horizontal, -4) }
+      }.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+        .frame(minHeight: 28).padding(.vertical, key == "volume" ? -8 : 0)
       HStack(alignment: .firstTextBaseline, spacing: 3) {
         Text(value).font(.MeetPR.body(size: 21, weight: .bold))
         Text(unit).font(.caption)
-      }.lineLimit(1).minimumScaleFactor(0.6)
-    }.frame(maxWidth: .infinity, alignment: .leading)
+      }.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+    }
   }
 }
 
@@ -180,7 +190,7 @@ private struct SelfStatsTable: View {
   @Environment(\.dynamicTypeSize) private var size
   var body: some View {
     let labels =
-      changes ? ["lift", "first", "lastV", "change"] : ["date", "volumeKg", "count", "avgTime"]
+      changes ? ["lift", "first", "lastV", "change"] : ["date", "volumeKg", "sessions", "avgTime"]
     VStack(spacing: 0) {
       if !size.isAccessibilitySize {
         SelfStatsLine(cells: labels.map { selfText("stats." + $0) }, labels: labels, heading: true)

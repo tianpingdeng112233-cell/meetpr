@@ -18,7 +18,7 @@ struct SelfTraining: View {
       ScrollView {
         LazyVStack(spacing: 0) {
           ForEach(workout.exercises) { move in
-            SelfExerciseTitle(store: store, move: move, cell: $cell)
+            SelfExerciseTitle(store: store, move: move, cell: $cell).id(move.id)
             if !move.collapsed {
               SelfNote(store: store, move: move, focus: $focus)
               ForEach(move.sets) { row in
@@ -43,6 +43,11 @@ struct SelfTraining: View {
         }.scrollTargetLayout().padding(.horizontal, 18)
       }
       .scrollPosition(id: $scrollID, anchor: .center)
+      .onChange(of: store.addedMoveID, initial: true) { _, target in
+        guard let target else { return }
+        scrollID = target
+        store.addedMoveID = nil
+      }
       .scrollDismissesKeyboard(.interactively)
       .overlay(alignment: .bottom) {
         if store.toast == selfText("workout.fillReps"), cell != nil {
@@ -130,30 +135,37 @@ struct SelfWorkoutHeader: View {
       }.accessibilityLabel(selfText("workout.collapse"))
       VStack(spacing: 3) {
         HStack(spacing: 5) {
-          TextField(
-            selfText("workout.rename"),
-            text: Binding(
-              get: { workout.name },
-              set: { value in
-                store.update { $0.name = value.selfLimited(12) }
-              }),
-            prompt: Text(store.ledger.title(workout)).foregroundStyle(Color.MeetPR.textPrimary)
-          )
-          .focused(focus, equals: workout.id)
-          .onSubmit {
-            store.update { $0.name = $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
-          }
-          .textFieldStyle(.plain).multilineTextAlignment(.center).font(.headline)
+          Text(store.ledger.title(workout)).font(.headline).lineLimit(1)
+            .hidden().frame(minWidth: 24, minHeight: 30)
+            .padding(.horizontal, 2)
+            .overlay {
+              TextField(
+                selfText("workout.rename"),
+                text: Binding(
+                  get: { workout.name },
+                  set: { value in
+                    store.update { $0.name = value.selfLimited(SelfStats.nameLimit()) }
+                  }),
+                prompt: Text(store.ledger.title(workout)).foregroundStyle(Color.MeetPR.textPrimary)
+              )
+              .focused(focus, equals: workout.id)
+              .onSubmit {
+                store.update { $0.name = $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+              }
+              .textFieldStyle(.plain).multilineTextAlignment(.center).font(.headline)
+            }
           Button {
             focus.wrappedValue = workout.id
           } label: {
-            Image(systemName: "pencil")
+            Image(systemName: "pencil").font(.caption)
+              .foregroundStyle(Color.MeetPR.textMuted)
+              .frame(width: 44, height: 44).contentShape(.rect).padding(-15)
           }
           .accessibilityLabel(selfText("workout.rename"))
         }
         SelfTimerLabel(workout: workout).font(.MeetPR.mono(size: 14, weight: .semibold))
           .foregroundStyle(Color.MeetPR.textSecondary)
-      }
+      }.frame(maxWidth: .infinity)
       Button {
         discard = true
       } label: {

@@ -61,7 +61,7 @@ private struct SelfAnswer: View {
       text: Binding(
         get: { workout.reflection[keyPath: path] },
         set: { value in
-          var reflection = store.ledger.workouts[workout.id]?.reflection ?? workout.reflection
+          var reflection = store.ledger.workout(workout.id)?.reflection ?? workout.reflection
           reflection[keyPath: path] = value.selfLimited(200)
           store.reflect(reflection)
         }), axis: .vertical
@@ -76,7 +76,7 @@ private struct SelfVolume: View {
     let stats = SelfStats(workout.checked)
     let values = [
       String(workout.performed.count), String(stats.count), String(stats.reps),
-      stats.average.map(selfNumber) ?? "—",
+      stats.averageText ?? "—",
     ]
     let names = ["exercises", "sets", "reps", "avgRpe"]
     VStack(alignment: .leading, spacing: 14) {

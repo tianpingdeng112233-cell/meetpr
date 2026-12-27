@@ -59,12 +59,14 @@ struct SelfEstimates: Sendable {
 
 extension SelfWorkout {
   func recordTime(_ row: SelfSet) -> Date {
-    if coached || backfilled {
-      let next = SelfClock.date(SelfClock.offset(day, by: 1))
-      return (Calendar.current.date(bySettingHour: 4, minute: 0, second: 0, of: next) ?? next)
-        - 0.001
+    func boundary(_ key: String) -> Date {
+      let midnight = SelfClock.date(key)
+      return Calendar.current.date(
+        bySettingHour: StudentSetLog.gymDayCutoffHour, minute: 0, second: 0, of: midnight)
+        ?? midnight
     }
-    return row.completed ?? start
+    let end = boundary(SelfClock.offset(day, by: 1)) - 0.001
+    return min(end, max(boundary(day), row.completed ?? start))
   }
 
   func records(for exerciseID: UUID) -> [SelfRecord] {

@@ -9,6 +9,10 @@ struct SelfFinishButton: View {
       HStack(spacing: 9) {
         Image(systemName: "checkmark.circle")
         Text(selfText(workout.backfilled ? "workout.finishPast" : "workout.finish"))
+      }
+      .padding(.horizontal, 52)
+      .frame(maxWidth: .infinity)
+      .overlay(alignment: .trailing) {
         Text(String(workout.doneCount) + "/" + String(workout.workingCount))
           .font(.MeetPR.mono(size: 14, weight: .bold))
       }
@@ -128,7 +132,7 @@ struct SelfReward: View {
 
   private func summary(_ stats: SelfStats) -> String {
     var parts = [selfText("reward.reps", ["n": String(stats.reps)])]
-    if let average = stats.average { parts.append("RPE " + selfNumber(average)) }
+    if let average = stats.averageText { parts.append("RPE " + average) }
     for move in workout.performed {
       if let weight = store.ledger.personalBest(move, in: workout) {
         let lift = store.ledger.catalog[move.id]?.mainLiftFamily

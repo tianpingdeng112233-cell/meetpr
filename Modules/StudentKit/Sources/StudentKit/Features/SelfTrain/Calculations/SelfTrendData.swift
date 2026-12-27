@@ -113,7 +113,8 @@ struct SelfTrendData: Sendable {
 
   func series(_ lift: LiftFamily?, after: String = "") -> [SelfPoint] {
     let families = lift.map { [$0] } ?? LiftFamily.allCases
-    let days = Set(families.flatMap { values[$0, default: []].map(\.day) })
+    var days = Set(families.flatMap { values[$0, default: []].map(\.day) })
+    if kind == .e1rm { days.insert(today) }
     return days.filter { $0 > after && $0 <= today }.sorted().compactMap { day in
       value(lift, on: day).map { SelfPoint(day: day, value: $0) }
     }

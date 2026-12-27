@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 import Networking
 
@@ -39,7 +40,10 @@ extension SelfTrainStore {
         workout.expand(first)
         workout.resume(at: .now)
       }
-      if !storageError { showWorkout = true }
+      if !storageError {
+        addedMoveID = first
+        showWorkout = true
+      }
     } else if case .backfill(let day) = request {
       guard day < SelfClock.day(.now) else { return }
       start(SelfWorkout(start: .now, exercises: moves, past: day))
@@ -50,11 +54,12 @@ extension SelfTrainStore {
 
   private func createDay(_ valid: [UUID], name: String) {
     let raw = name.isEmpty ? SelfStats.name(valid.compactMap { ledger.catalog[$0] }) : name
-    var title = raw.selfLimited(12)
+    let limit = SelfStats.nameLimit()
+    var title = raw.selfLimited(limit)
     var index = 2
     while ledger.days.contains(where: { $0.name == title }) {
       let suffix = " " + String(index)
-      title = raw.selfLimited(12 - suffix.count) + suffix
+      title = raw.selfLimited(limit - suffix.count) + suffix
       index += 1
     }
     setDay(

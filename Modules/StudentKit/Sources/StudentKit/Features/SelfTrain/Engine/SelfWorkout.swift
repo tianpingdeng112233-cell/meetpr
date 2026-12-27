@@ -73,6 +73,8 @@ struct SelfWorkout: Codable, Identifiable, Sendable, Equatable {
 
   var sets: [SelfSet] { exercises.flatMap(\.sets) }
   var checked: [SelfSet] { exercises.flatMap(\.checked) }
+  var workingCount: Int { sets.filter { !$0.warmup }.count }
+  var doneCount: Int { checked.filter { !$0.warmup }.count }
   var lastTick: Date? { checked.compactMap(\.completed).max() }
 
   func paused(until date: Date) -> TimeInterval {
@@ -172,8 +174,9 @@ extension SelfWorkout {
 
   mutating func complete(at now: Date, all: Bool) -> Completion {
     guard let first = sets.first else { return .empty }
-    let open = sets.filter { $0.completed == nil }
-    if !all && !open.isEmpty { return .confirm(open.count) }
+    let remaining = workingCount - doneCount
+    if !all && remaining > 0 { return .confirm(remaining) }
+    let open = remaining > 0 ? sets.filter { $0.completed == nil } : []
     if let missing = open.first(where: { !$0.blank && $0.reps == nil }) {
       return .needsReps(missing.id)
     }

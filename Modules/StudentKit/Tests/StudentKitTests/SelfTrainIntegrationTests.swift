@@ -151,12 +151,15 @@ extension SelfTrainIntegrationTests {
     store.rewardID = original.id
     let manager = FileManager.default
     let before = try manager.contentsOfDirectory(atPath: file.path).sorted()
+    store.reflect(SelfReflection(goal: "first"))
     store.reflect(SelfReflection(goal: "a"))
+    #expect(store.ledger.workout(original.id)?.payload.reflection?.goal == "a")
+    #expect(store.ledger.history.first { $0.id == original.id }?.reflection.goal == "a")
     #expect(try manager.contentsOfDirectory(atPath: file.path).sorted() == before)
     #expect(try Data(contentsOf: file.appending(path: "draft.json")).count < 8192)
     let restored = make(SelfLedger())
     defer { restored.stop() }
-    let saved = try #require(restored.ledger.workouts[original.id])
+    let saved = try #require(restored.ledger.workout(original.id))
     #expect(saved.reflection.goal == "a")
     #expect(restored.ledger.dirty[original.id] == saved.revision)
     #expect(saved.revision > original.revision)
@@ -189,7 +192,7 @@ extension SelfTrainIntegrationTests {
     model.cancelPendingWarning()
     #expect(!model.showsPendingWarning)
     await model.submit()
-    await model.uploadBeforeDeletion()
+    if let warningID = model.warningID { await model.uploadBeforeDeletion(for: warningID) }
     #expect(!model.showsPendingWarning)
     #expect(!store.pending)
     #expect(await !account.deleted)
@@ -307,4 +310,75 @@ extension SelfTrainIntegrationTests {
       return APIResponse(data: data, statusCode: 200)
     }
   }
+}
+
+extension SelfTrainIntegrationTests {
+  @Test func pickerDisablesAlreadyAddedAndTargetsFirstNewExercise() throws {
+    defer { try? FileManager.default.removeItem(at: file) }
+    let store = make(SelfDemo.new.seed())
+    defer { store.stop() }
+    let original = store.ledger.days[0].exerciseIds[0]
+    let second = store.ledger.days[0].exerciseIds[1]
+    let last = store.ledger.days[1].exerciseIds[0]
+    store.acceptSelection([original], request: .start)
+    for request in [SelfPickerRequest.add, .browse] {
+      let picker = SelfExercisePicker(store: store, request: request)
+      let view = try picker.inspect().find(ExercisePicker.self).actualView()
+      guard case .ready(let catalog) = view.source else {
+        Issue.record("Missing catalog")
+        return
+      }
+      #expect(catalog.blocked[original]?.subtitle == ExercisePickerCopy.added.text)
+      #expect(catalog.blocked[second] == nil)
+      var selection = ExercisePickerState()
+      #expect(selection.toggle(original, in: catalog) == ExercisePickerCopy.added.text)
+      #expect(selection.selected.isEmpty)
+    }
+    store.acceptSelection([original, second, last], request: .add)
+    #expect(store.active?.exercises.map(\.id) == [original, second, last])
+    #expect(store.addedMoveID == second)
+    #expect(store.active?.exercises.first { !$0.collapsed }?.id == second)
+  }
+
+  @Test func twiceTodayShowsBothEntriesAndLatestWeekLabel() throws {
+    defer { try? FileManager.default.removeItem(at: file) }
+    let store = make(SelfDemo.new.seed())
+    defer { store.stop() }
+    let today = SelfClock.day(.now)
+    let start = SelfClock.date(today) + 28800
+    for (index, name) in ["Morning", "Evening"].enumerated() {
+      let time = start + Double(index * 36000)
+      let move = SelfMove(id: UUID(), sets: [SelfSet(reps: 3, completed: time)])
+      var workout = SelfWorkout(start: time, exercises: [move])
+      workout.name = name
+      store.start(workout)
+      #expect(store.finish(all: false, now: time + 60) == .ready(0))
+    }
+    let data = store.ledger.calendar(today: today)
+    let day = try #require(data.days[SelfClock.date(today)])
+    #expect(day.entries.count == 2)
+    #expect(store.ledger.history.map(\.name) == ["Evening", "Morning"])
+    #expect(store.ledger.weekCount(through: today) == 2)
+    _ = try SelfHome(store: store).inspect().find(text: "Even")
+  }
+
+  @Test func backfillHasNeitherRingNorTimer() throws {
+    defer { try? FileManager.default.removeItem(at: file) }
+    let store = make(SelfDemo.new.seed())
+    defer { store.stop() }
+    let yesterday = SelfClock.offset(SelfClock.day(.now), by: -1)
+    store.play(store.ledger.days[0], past: yesterday)
+    let row = try #require(store.active?.sets.first)
+    store.update {
+      $0.edit(row.id) { $0.reps = 5 }
+      $0.check(row.id, at: .now, rest: 120)
+    }
+    let workout = try #require(store.active)
+    let view = try SelfTraining(store: store, workout: workout).inspect()
+    _ = try view.find(text: selfText("workout.finishPast"))
+    #expect(view.findAll(RestTimerOverlay.self).isEmpty)
+    #expect(workout.rest == nil)
+    #expect(workout.minutes == nil)
+  }
+
 }

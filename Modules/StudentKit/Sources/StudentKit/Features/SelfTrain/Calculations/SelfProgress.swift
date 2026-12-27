@@ -82,7 +82,15 @@ extension SelfTrainStore {
       $0.recordedAt < $1.recordedAt
     }
     let reuse = last.flatMap { entry in
-      ledger.history.contains { ($0.finished ?? $0.start) > entry.recordedAt } ? nil : entry.id
+      let sessions = ledger.history + [active].compactMap { $0 }
+      let intervening = sessions.contains { workout in
+        guard workout.day == day else { return false }
+        return workout.checked.contains { row in
+          let time = workout.recordTime(row)
+          return time > entry.recordedAt && time <= now
+        }
+      }
+      return intervening ? nil : entry.id
     }
     let entry = SelfPRDTO(
       id: reuse ?? UUID(), lift: lift, entryDate: day,

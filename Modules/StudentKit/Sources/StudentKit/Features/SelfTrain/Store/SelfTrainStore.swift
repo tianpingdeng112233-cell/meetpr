@@ -12,7 +12,10 @@ import Observation
   let token: @Sendable () async throws -> String
   let ring: RestRingSession
   private(set) var ledger: SelfLedger
-  private(set) var storageError = false
+  private var unsavedEdit: SelfWorkout?
+  private var writeFailed = false
+  var storageError: Bool { writeFailed || unsavedEdit != nil }
+  var needsSyncWarning: Bool { storageError || !ledger.dirty.isEmpty }
   private var unreadable = false
   var choice = false
   var coachIntent = false
@@ -32,6 +35,7 @@ import Observation
   private(set) var latestMoves: [UUID: (SelfWorkout, SelfMove)] = [:]
   private(set) var performanceVersion = 0
   var active: SelfWorkout? { ledger.active }
+  var editingWorkout: SelfWorkout? { unsavedEdit ?? active }
   var pending: Bool {
     !ledger.dirty.isEmpty || ledger.modePending || !ledger.dirtyDays.isEmpty
       || !ledger.dirtyEntries.isEmpty
@@ -39,6 +43,7 @@ import Observation
   var canStart: Bool { active?.checked.isEmpty != false }
   var picker: SelfPickerRequest?
   var loadingCatalog = false
+  var addedMoveID: UUID?
   var showWorkout = false
   var rewardID: UUID?
   var reviewing = false
@@ -68,7 +73,7 @@ import Observation
     self.api = persona == nil ? api : SelfDemo.client(initial)
     ring = RestRingSession(
       controller: controller ?? NoOpRestTimerActivityController(), feedback: RestRingFeedback.emit)
-    storageError = failed
+    writeFailed = failed
     unreadable = failed
     ring.capture = { nil }
     indexHistory()
@@ -99,7 +104,7 @@ import Observation
     do {
       try storage.write(&copy, replacing: persisted ? ledger : nil)
       persisted = true
-      storageError = false
+      writeFailed = false
       let historyChanged =
         copy.slots.history != ledger.slots.history
         || copy.slots.coached != ledger.slots.coached
@@ -109,11 +114,12 @@ import Observation
         pickerCache = nil
         performanceVersion += 1
       }
+      if copy.activeID != unsavedEdit?.id { unsavedEdit = nil }
       ledger = copy
       if historyChanged { indexHistory() }
       return true
     } catch {
-      storageError = true
+      writeFailed = true
       return false
     }
   }
@@ -134,24 +140,36 @@ import Observation
       notify(selfText("home.switched", ["name": ledger.title(workout)]), undo: old)
       undoSource = source
     }
+    addedMoveID = nil
     showWorkout = true
     schedule()
   }
 
   func update(undo message: String? = nil, _ change: (inout SelfWorkout) -> Void) {
-    guard var value = active else { return }
+    guard var value = editingWorkout else { return }
     let old = value
     change(&value)
     if let trigger = value.rest?.setID, !value.checked.contains(where: { $0.id == trigger }) {
       value.rest = nil
     }
-    guard value != old, commit({ $0.save(value) }) else { return }
+    guard value != old || unsavedEdit != nil else { return }
+    guard commit({ $0.save(value) }) else {
+      // Preserve input for a retry, but never replay a failed deletion or check on a later tap.
+      if value.exercises.map(\.id) == old.exercises.map(\.id),
+        value.sets.map(\.id) == old.sets.map(\.id),
+        value.checked.map(\.id) == old.checked.map(\.id)
+      {
+        unsavedEdit = value
+      }
+      return
+    }
+    unsavedEdit = nil
     if let message { notify(message, undo: old) } else if undoable { clearNotice() }
     schedule()
   }
 
   func finish(all: Bool, now: Date = .now) -> SelfWorkout.Completion {
-    guard var value = active else { return .empty }
+    guard var value = editingWorkout else { return .empty }
     let old = value
     let result = value.complete(at: now, all: all)
     guard case .ready(let count) = result else { return result }
@@ -173,12 +191,14 @@ import Observation
   }
 
   func closeIfNeeded(at now: Date = .now) {
-    guard var workout = active, workout.shouldClose(at: now) else { return }
+    guard var workout = editingWorkout, workout.shouldClose(at: now) else { return }
     workout.finish(at: now, automatic: true)
-    commit {
-      if workout.checked.isEmpty { $0.discard(workout.id) } else { $0.save(workout) }
-      $0.resumedFrom = nil
-    }
+    guard
+      commit({
+        if workout.checked.isEmpty { $0.discard(workout.id) } else { $0.save(workout) }
+        $0.resumedFrom = nil
+      })
+    else { return }
     clearNotice()
     showWorkout = false
     schedule(immediate: true)
@@ -192,17 +212,21 @@ import Observation
   }
 
   func reflect(_ reflection: SelfReflection) {
-    guard let rewardID, var workout = ledger.workouts[rewardID] else { return }
-    workout.reflection = reflection
+    guard let rewardID, let workout = ledger.workout(rewardID), workout.finished != nil else {
+      return
+    }
+    let revision = workout.revision + 1
     commit {
-      $0.save(workout)
-      if let revision = $0.dirty[workout.id] {
-        $0.reflectionEdit = .init(id: workout.id, revision: revision, reflection: reflection)
-      }
+      if $0.reflectionEdit?.id != rewardID { $0.foldReflection() }
+      $0.dirty[rewardID] = revision
+      $0.reflectionEdit = .init(id: rewardID, revision: revision, reflection: reflection)
     }
     schedule()
   }
 
+}
+
+extension SelfTrainStore {
   func deleteDay(_ day: SelfDayDTO) {
     guard ledger.days.contains(day) else { return }
     setDay(day, remove: true)
@@ -218,7 +242,10 @@ import Observation
       if ledger.days.contains(deletedDay) { clearNotice() }
       return
     }
-    guard let restore, undoable else { return }
+    guard var restore, undoable else { return }
+    if let completed = ledger.workout(restore.id), completed.finished != nil {
+      restore.reflection = completed.reflection
+    }
     guard
       commit({ state in
         if let current = state.active, current.id != restore.id { state.discard(current.id) }
@@ -226,6 +253,7 @@ import Observation
         state.save(restore)
       })
     else { return }
+    unsavedEdit = nil
     clearNotice()
     rewardID = nil
     showWorkout = true

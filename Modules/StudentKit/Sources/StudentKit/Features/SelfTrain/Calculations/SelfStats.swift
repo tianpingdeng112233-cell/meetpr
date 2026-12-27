@@ -24,6 +24,11 @@ struct SelfStats: Sendable {
   let volume: Double
   let average: Double?
 
+  var averageText: String? {
+    average?.formatted(
+      .number.locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(1)))
+  }
+
   init(_ sets: [SelfSet]) {
     let rows = sets.filter { !$0.warmup && $0.completed != nil }
     count = rows.count
@@ -32,6 +37,10 @@ struct SelfStats: Sendable {
     volume = rows.reduce(0) { $0 + Double($1.reps ?? 0) * ($1.weight ?? 0) }
     let effort = rows.compactMap(\.rpe)
     average = effort.isEmpty ? nil : effort.reduce(0, +) / Double(effort.count)
+  }
+
+  static func nameLimit(_ language: InterfaceLanguage = .current) -> Int {
+    language == .english ? 24 : 12
   }
 
   static func name(_ moves: [Exercise], number: Int = 1, language: InterfaceLanguage = .current)

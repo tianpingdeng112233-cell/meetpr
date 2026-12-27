@@ -27,9 +27,19 @@ struct SelfPad: View {
             Button(selfText("workout.addSet")) { selection = store.addSet(move) }
               .disabled(move.sets.count >= 50).selfPadKey()
             ForEach([true, false], id: \.self) { upward in
-              Button(selfText(upward ? "workout.fillUp" : "workout.fillDown")) {
+              let title = selfText(upward ? "workout.fillUp" : "workout.fillDown")
+              Button {
                 store.update { $0.fill(from: row.id, up: upward, weight: cell.weight) }
-              }.selfPadKey()
+              } label: {
+                let lines = title.split(separator: " ", maxSplits: 1)
+                VStack(spacing: 2) {
+                  Text(String(lines.first ?? ""))
+                  if lines.count > 1 {
+                    Text(String(lines[1])).font(.caption2).foregroundStyle(
+                      Color.MeetPR.textSecondary)
+                  }
+                }
+              }.selfPadKey().accessibilityLabel(title)
             }
             Button {
               if !cell.weight && input == "" { return }
@@ -85,26 +95,36 @@ private struct SelfPadHeader: View {
     let detail = row.rpe.map { SetEntryRPE.descriptions[SetEntryRPE.index(for: $0)] }
     let number =
       row.warmup ? selfText("workout.warmupSet") : selfText("workout.setN", ["n": move.number(row)])
+    let caption = detail == nil ? store.ledger.label(move.id) + " · " + number : number
     ViewThatFits(in: .horizontal) {
-      HStack(spacing: 3) {
-        Text("RPE").bold()
-        SelfHelpButton(topic: .rpe)
-        Text(detail ?? selfText("workout.optional"))
-        Text(store.ledger.label(move.id) + " · " + number)
-        Spacer(minLength: 2)
+      HStack(spacing: 6) {
+        effort(detail)
+        Text(caption)
+        Spacer(minLength: 0)
         SelfWarmupToggle(store: store, row: row)
-      }.fixedSize(horizontal: true, vertical: false)
-      VStack(spacing: 0) {
-        HStack(spacing: 2) {
-          Text("RPE").bold()
-          SelfHelpButton(topic: .rpe)
-          Text(detail ?? selfText("workout.optional"))
-          Spacer()
+      }
+      VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 4) {
+          effort(detail)
+          Spacer(minLength: 0)
           SelfWarmupToggle(store: store, row: row)
         }
-        Text(store.ledger.label(move.id) + " · " + number)
+        Text(caption)
       }
     }.font(.caption).foregroundStyle(Color.MeetPR.textSecondary)
+      .frame(maxWidth: .infinity)
+  }
+
+  private func effort(_ detail: String?) -> some View {
+    HStack(spacing: 0) {
+      Text("RPE").font(.subheadline.bold()).foregroundStyle(Color.MeetPR.textPrimary)
+      SelfHelpButton(topic: .rpe).padding(.horizontal, -4)
+      if let detail {
+        Text(detail).bold().foregroundStyle(Color.MeetPR.goldText)
+      } else {
+        Text(selfText("workout.optional"))
+      }
+    }
   }
 }
 

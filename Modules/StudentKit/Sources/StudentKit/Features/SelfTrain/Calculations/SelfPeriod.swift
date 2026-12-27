@@ -62,6 +62,15 @@ struct SelfPeriod: Sendable {
     changes = lifts + [Change(lift: nil, first: edge(start, step: 1), last: edge(end, step: -1))]
   }
 
+  static func dayRange(_ start: String, _ end: String, language: InterfaceLanguage = .current)
+    -> String
+  {
+    let first = String(Int(start.suffix(2)) ?? 1)
+    let last = String(Int(end.suffix(2)) ?? 1)
+    let span = first == last ? first : first + "–" + last
+    return selfText("stats.dayRange", ["range": span], language: language)
+  }
+
   private static func weeks(_ workouts: [SelfWorkout], start: String, today: String)
     -> [SelfPeriodRow]
   {
@@ -73,9 +82,7 @@ struct SelfPeriod: Sendable {
     let last = SelfClock.offset(start, by: length - 1)
     while day <= min(last, today) {
       let end = min(last, SelfClock.offset(SelfClock.monday(day), by: 6))
-      let range =
-        SelfClock.date(day).formatted(.dateTime.day()) + "–"
-        + SelfClock.date(end).formatted(.dateTime.day())
+      let range = dayRange(day, end)
       result.append(SelfPeriodRow(range, workouts.filter { (day...end).contains($0.day) }))
       day = SelfClock.offset(end, by: 1)
     }

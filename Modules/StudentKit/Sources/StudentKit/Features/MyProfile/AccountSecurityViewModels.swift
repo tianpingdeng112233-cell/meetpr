@@ -15,7 +15,8 @@ public final class DeleteAccountViewModel {
   public static let requiredWord = StudentStrings.localized(.accountSecurityViewModels001)
 
   private weak var selfTrain: SelfTrainStore?
-  private(set) var showsPendingWarning = false
+  private(set) var warningID: UUID?
+  var showsPendingWarning: Bool { warningID != nil }
   private(set) var uploading = false
   var unsentCount: Int { selfTrain?.unsentSets ?? 0 }
 
@@ -42,36 +43,49 @@ public final class DeleteAccountViewModel {
   }
 
   public var canSubmit: Bool {
-    confirmationText == Self.requiredWord && state != .deleting
+    confirmationText == Self.requiredWord && state != .deleting && !showsPendingWarning
   }
 
   public func submit() async {
-    guard canSubmit else { return }
-    if selfTrain?.ledger.dirty.isEmpty == false {
-      showsPendingWarning = true
-      return
-    }
-    await delete()
+    await beginSubmission()?.value
   }
 
-  func cancelPendingWarning() { showsPendingWarning = false }
+  // Reserve the action on the same main-actor turn as the tap, before creating a Task.
+  @discardableResult func beginSubmission() -> Task<Void, Never>? {
+    guard canSubmit else { return nil }
+    state = .deleting
+    if selfTrain?.needsSyncWarning == true {
+      warningID = UUID()
+      state = .idle
+      return nil
+    }
+    return Task { await delete() }
+  }
 
-  func uploadBeforeDeletion() async {
-    guard showsPendingWarning, !uploading else { return }
+  func cancelPendingWarning() {
+    warningID = nil
+    uploading = false
+  }
+
+  func uploadBeforeDeletion(for warningID: UUID) async {
+    guard self.warningID == warningID, !uploading else { return }
     uploading = true
     await selfTrain?.flush()
+    guard self.warningID == warningID else { return }
     uploading = false
-    if selfTrain?.ledger.dirty.isEmpty != false { showsPendingWarning = false }
+    if selfTrain?.needsSyncWarning == false { self.warningID = nil }
   }
 
-  func deleteWithoutUploading() async {
-    guard showsPendingWarning, canSubmit, !uploading else { return }
-    showsPendingWarning = false
-    await delete()
+  @discardableResult func confirmDeletion(_ id: UUID) -> Task<Void, Never>? {
+    guard id == warningID, !uploading, confirmationText == Self.requiredWord,
+      state != .deleting
+    else { return nil }
+    warningID = nil
+    state = .deleting
+    return Task { await delete() }
   }
 
   private func delete() async {
-    state = .deleting
     do {
       try await account.deleteAccount()
       await (selfTrain?.onAccountDeleted ?? onDeleted)()

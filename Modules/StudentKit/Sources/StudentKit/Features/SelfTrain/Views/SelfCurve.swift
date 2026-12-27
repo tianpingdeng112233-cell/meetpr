@@ -9,11 +9,34 @@ struct SelfCurve: Shape {
   var extend = true
 
   func point(_ index: Int, in rect: CGRect) -> CGPoint {
-    let high = values.max() ?? 1
-    let low = values.min() ?? 0
-    let height = high > low ? (high - values[index]) / (high - low) : 0.5
-    return CGPoint(
-      x: rect.minX + positions[index] * rect.width, y: rect.minY + height * rect.height)
+    let x = rect.minX + positions[index] * rect.width
+    var start = CGPoint.zero
+    var y = rect.midY
+    // The x controls are at thirds, so the cubic parameter is linear in time.
+    func evaluate(_ element: Path.Element) {
+      switch element {
+      case .move(let point): start = point
+      case .curve(let end, let first, let second):
+        if x >= start.x && x <= end.x && end.x > start.x {
+          let fraction = (x - start.x) / (end.x - start.x)
+          let inverse = 1 - fraction
+          y =
+            inverse * inverse * inverse * start.y + 3 * inverse * inverse * fraction * first.y
+            + 3 * inverse * fraction * fraction * second.y + fraction * fraction * fraction * end.y
+        }
+        start = end
+      default: break
+      }
+    }
+    path(in: rect).forEach(evaluate)
+    return CGPoint(x: x, y: y)
+  }
+
+  private var samples: [Int] {
+    func bucket(_ index: Int) -> Int { Int((positions[index] * 14).nextUp) }
+    return positions.indices.filter { index in
+      index == 0 || index == positions.count - 1 || bucket(index) != bucket(index + 1)
+    }
   }
 
   func path(in rect: CGRect) -> Path {
@@ -21,7 +44,7 @@ struct SelfCurve: Shape {
     guard rect.width > 0, positions.count > 1 else { return path }
     let high = values.max() ?? 1
     let low = values.min() ?? 0
-    let points = positions.indices.map { index in
+    let points = samples.map { index in
       let height = high > low ? (high - values[index]) / (high - low) : 0.5
       return CGPoint(
         x: rect.minX + positions[index] * rect.width,
@@ -82,7 +105,7 @@ struct SelfCurveView: View {
         if let index = plot.points.firstIndex(where: { $0.day == selected?.day })
           ?? plot.points.indices.last
         {
-          let point = stroke.point(index, in: CGRect(x: 0, y: 0, width: width, height: height - 22))
+          let point = stroke.point(index, in: CGRect(x: 0, y: 0, width: width, height: height))
           let marker = selected == nil && extend ? width : point.x
           if selected != nil {
             Rectangle().fill(color.opacity(0.5)).frame(width: 1.5, height: height).offset(x: marker)
@@ -122,13 +145,22 @@ struct SelfAxis: View {
     GeometryReader { proxy in
       let width = proxy.size.width
       Divider()
-      ForEach(ticks, id: \.value) { tick in
-        VStack(spacing: 6) {
-          Rectangle().fill(Color.MeetPR.borderStrong).frame(width: 1, height: 5)
-          Text(tick.day).lineLimit(1).minimumScaleFactor(0.5).frame(
-            maxWidth: size.isAccessibilitySize ? 90 : 50
-          ).font(.MeetPR.body(size: 12.5)).foregroundStyle(Color.MeetPR.textMuted)
-        }.position(x: max(25, min(width - 25, tick.value * width)), y: 16)
+      let marks = ticks
+      ForEach(marks.indices, id: \.self) { index in
+        let tick = marks[index]
+        let x = tick.value * width
+        let leading = x < 12
+        // Ticks run newest to oldest. Keep each label inside its neighbours' midpoints.
+        let left = index + 1 < marks.count ? (x + marks[index + 1].value * width) / 2 + 1 : 0
+        let right = index > 0 ? (x + marks[index - 1].value * width) / 2 - 1 : width
+        let available = right - (leading ? x : left)
+        let labelWidth = min(size.isAccessibilitySize ? 90.0 : 50.0, max(1, available))
+        let origin = max(left, min(right - labelWidth, x - labelWidth / 2))
+        Rectangle().fill(Color.MeetPR.borderStrong).frame(width: 1, height: 5).offset(x: x)
+        Text(tick.day).lineLimit(1).minimumScaleFactor(0.5)
+          .font(.MeetPR.body(size: 12.5)).foregroundStyle(Color.MeetPR.textMuted)
+          .frame(width: labelWidth, alignment: leading ? .leading : .center)
+          .offset(x: leading ? x : origin, y: 11)
       }
     }.frame(height: size.isAccessibilitySize ? 64 : 38).accessibilityHidden(true)
   }

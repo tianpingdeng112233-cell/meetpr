@@ -109,7 +109,7 @@ extension SelfTrainRecoveryTests {
     #expect(ledger.estimates().best(.squat, on: workout.day) != nil)
     let day = SelfDayDTO(
       id: workout.id, name: "Squat & Bench Day", position: 0, exerciseIds: [squat.id])
-    #expect(ledger.workout(day: day, now: .now).payload.name == nil)
+    #expect(ledger.workout(day: day, now: .now).payload.name == day.name)
     let sets = [SelfSet(reps: 8, completed: .now), SelfSet(reps: 6, completed: .now)]
     #expect(SelfStats.summary(sets, language: .simplifiedChinese).contains("自重"))
   }

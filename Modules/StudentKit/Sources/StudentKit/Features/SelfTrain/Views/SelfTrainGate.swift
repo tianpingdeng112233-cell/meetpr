@@ -138,7 +138,7 @@ import SwiftUI
                 uploading = true
                 Task {
                   await store.flush()
-                  if !store.retryable && store.pending { uploading = false }
+                  if store.storageError || (!store.retryable && store.pending) { uploading = false }
                   finishLogoutIfReady()
                 }
               },
@@ -181,13 +181,13 @@ import SwiftUI
   }
 
   private func finishLogoutIfReady() {
-    guard uploading, store?.pending == false else { return }
+    guard uploading, store?.pending == false, store?.needsSyncWarning == false else { return }
     uploading = false
     Task { await onLogout() }
   }
 
   private func requestLogout() async {
-    if store?.ledger.dirty.isEmpty == false { confirmLogout = true } else { await onLogout() }
+    if store?.needsSyncWarning == true { confirmLogout = true } else { await onLogout() }
   }
 }
 

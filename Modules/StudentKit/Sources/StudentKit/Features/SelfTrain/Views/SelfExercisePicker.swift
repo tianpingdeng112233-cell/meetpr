@@ -60,7 +60,8 @@ struct SelfExercisePicker: View {
         return selfText(creating ? "picker.create" : "picker.start", ["n": String(count)])
       },
       source: source,
-      editableTitle: creating ? Binding(get: { name }, set: { name = $0.selfLimited(12) }) : nil,
+      editableTitle: creating
+        ? Binding(get: { name }, set: { name = $0.selfLimited(SelfStats.nameLimit()) }) : nil,
       showsClose: !browsing,
       onComplete: { exercises in
         if let message = store.selectionLimit(request, count: exercises.count) {

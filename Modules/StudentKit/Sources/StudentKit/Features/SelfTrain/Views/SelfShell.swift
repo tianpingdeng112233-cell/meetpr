@@ -26,13 +26,13 @@ struct SelfShell: View {
   @State private var tab = SelfTab.home
   var body: some View {
     ZStack(alignment: .bottom) {
-      if let id = store.rewardID, let workout = store.ledger.workouts[id] {
+      if let id = store.rewardID, let workout = store.ledger.workout(id) {
         if store.reviewing {
           SelfReview(store: store, workout: workout)
         } else {
           SelfReward(store: store, workout: workout)
         }
-      } else if store.showWorkout, let workout = store.active {
+      } else if store.showWorkout, let workout = store.editingWorkout {
         SelfTraining(store: store, workout: workout).id(workout.id)
       } else {
         VStack(spacing: 0) {
@@ -186,8 +186,6 @@ struct SelfTimerLabel: View {
 }
 
 extension SelfWorkout {
-  var workingCount: Int { sets.filter { !$0.warmup }.count }
-  var doneCount: Int { checked.filter { !$0.warmup }.count }
   var progress: CGFloat { CGFloat(doneCount) / CGFloat(max(1, workingCount)) }
   var progressLabel: String {
     selfText("home.sets", ["done": String(doneCount), "all": String(workingCount)])

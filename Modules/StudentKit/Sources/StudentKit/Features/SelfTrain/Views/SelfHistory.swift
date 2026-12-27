@@ -49,6 +49,7 @@ struct SelfHistory: View {
       if data.workouts.isEmpty && mode != .list {
         SelfFlexibleRow {
           Image(systemName: "calendar").foregroundStyle(Color.MeetPR.goldText)
+            .frame(width: 44, height: 44).background(Color.MeetPR.goldSoft, in: .circle)
           Text(selfText("history.empty")).font(.headline)
           Spacer(minLength: 0)
           Button {
@@ -57,7 +58,8 @@ struct SelfHistory: View {
             Text(selfText("history.start")).font(.subheadline.bold())
               .padding(.horizontal, 14).frame(minHeight: 44).selfAction()
           }
-        }.padding(14).selfPanel().padding(16)
+        }.padding(14).selfPanel()
+          .shadow(color: Color.MeetPR.cardShadow, radius: 12, y: 6).padding(16)
       }
     }
     .confirmationDialog(

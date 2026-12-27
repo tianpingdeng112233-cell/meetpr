@@ -122,8 +122,10 @@ private struct SelfValueBox: View {
   var body: some View {
     let dim = (weight ? row.suggested : row.suggestedReps) && row.completed == nil
     let text = weight ? row.weight.map(selfNumber) : row.reps.map(String.init)
-    Text((selected ? input : nil) ?? text ?? " ").font(.MeetPR.display(size: 18)).monospacedDigit()
-      .foregroundStyle(dim ? Color.MeetPR.textMuted : Color.MeetPR.textPrimary)
+    Text((selected ? input : nil) ?? text ?? " ")
+      .font(dim ? .MeetPR.body(size: 18, weight: .semibold) : .MeetPR.display(size: 18))
+      .monospacedDigit()
+      .foregroundStyle(dim ? Color.MeetPR.textMuted.opacity(0.72) : Color.MeetPR.textPrimary)
       .frame(maxWidth: .infinity, minHeight: height)
       .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 10))
       .overlay {
@@ -136,7 +138,7 @@ private struct SelfValueBox: View {
         if !weight {
           SelfBoxTag(text: selfText("workout.reps"), gold: editing)
         } else if let rpe = row.rpe {
-          SelfBoxTag(text: "RPE " + selfNumber(rpe), gold: true)
+          SelfBoxTag(text: "RPE " + selfNumber(rpe), gold: true, filled: editing)
         } else if row.completed == nil {
           SelfBoxTag(text: "RPE", gold: editing)
         }
@@ -150,11 +152,17 @@ private struct SelfValueBox: View {
 private struct SelfBoxTag: View {
   let text: String
   let gold: Bool
+  var filled = false
   var body: some View {
     Text(text).font(.MeetPR.body(size: 11, weight: .medium))
-      .foregroundStyle(gold ? Color.MeetPR.finishText : Color.MeetPR.textSecondary)
+      .foregroundStyle(
+        filled ? Color.white : gold ? Color.MeetPR.finishText : Color.MeetPR.textSecondary
+      )
       .padding(.horizontal, 7).frame(minHeight: 15)
-      .background(gold ? Color.MeetPR.selfAction : Color.MeetPR.tempoBase, in: .capsule)
+      .background(
+        filled ? Color.MeetPR.gold500 : gold ? Color.MeetPR.selfAction : Color.MeetPR.tempoBase,
+        in: .capsule
+      )
       .offset(y: -7.5)
   }
 }

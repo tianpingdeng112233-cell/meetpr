@@ -52,7 +52,7 @@ extension SelfTrainStore {
 
   func tick(_ row: SelfSet, move: SelfMove, keepChecked: Bool = false) -> SelfCell? {
     guard
-      let current = active?.exercises.first(where: { $0.id == move.id })?
+      let current = editingWorkout?.exercises.first(where: { $0.id == move.id })?
         .sets.first(where: { $0.id == row.id })
     else { return nil }
     guard current.reps != nil else {

@@ -11,7 +11,15 @@ struct SelfStorage {
   }
 
   func load() throws -> SelfLedger? {
-    guard FileManager.default.fileExists(atPath: draft.path) else { return nil }
+    let manager = FileManager.default
+    guard manager.fileExists(atPath: draft.path) else {
+      guard manager.fileExists(atPath: directory.path) else { return nil }
+      let files = try manager.contentsOfDirectory(atPath: directory.path)
+      guard !files.contains(where: { $0.hasSuffix(".json") }) else {
+        throw CocoaError(.fileReadCorruptFile)
+      }
+      return nil
+    }
     let decoder = JSONDecoder()
     var state = try decoder.decode(SelfLedger.self, from: Data(contentsOf: draft))
     func read<T: Decodable>(_ part: String, _ slot: Bool) throws -> T {
@@ -19,11 +27,8 @@ struct SelfStorage {
     }
     state.catalog = try read("catalog", state.slots.catalog)
     state.workouts = try read("history", state.slots.history)
-    if let edit = state.reflectionEdit {
-      guard var workout = state.workouts[edit.id] else { throw CocoaError(.fileReadCorruptFile) }
-      workout.revision = edit.revision
-      workout.reflection = edit.reflection
-      state.workouts[edit.id] = workout
+    if let edit = state.reflectionEdit, state.workouts[edit.id] == nil {
+      throw CocoaError(.fileReadCorruptFile)
     }
     state.coached = try read("coached", state.slots.coached)
     return state
@@ -45,18 +50,8 @@ struct SelfStorage {
       try encoder.encode(value).write(to: path(part, slot), options: .atomic)
     }
     try stage("catalog", state.catalog, old?.catalog, slot: &state.slots.catalog)
-    // A reflection and its queued revision fit in the atomic draft. Fold that edit
-    // into the next history write, including when a different workout is reviewed.
-    let draftOnly =
-      state.reflectionEdit.map { edit in
-        old?.workouts[edit.id] != nil
-          && (old?.reflectionEdit == nil || old?.reflectionEdit?.id == edit.id)
-          && old?.reflectionEdit?.revision != edit.revision
-      } ?? false
-    if !draftOnly && old?.workouts != state.workouts {
-      try stage("history", state.workouts, old?.workouts, slot: &state.slots.history)
-      state.reflectionEdit = nil
-    }
+    if old == nil { state.foldReflection() }
+    try stage("history", state.workouts, old?.workouts, slot: &state.slots.history)
     try stage("coached", state.coached, old?.coached, slot: &state.slots.coached)
     try encoder.encode(state).write(to: draft, options: .atomic)
     for url in retired { try? manager.removeItem(at: url) }

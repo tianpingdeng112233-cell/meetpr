@@ -38,9 +38,28 @@ struct SelfLedger: Codable, Sendable {
   var deletions: [UUID: Int] = [:]
   var cursor = 0
   var completeAll = false
-  func workout(_ id: UUID) -> SelfWorkout? { activeID == id ? active : workouts[id] }
+  func workout(_ id: UUID) -> SelfWorkout? {
+    if activeID == id { return active }
+    guard var value = workouts[id] else { return nil }
+    if let edit = reflectionEdit, edit.id == id {
+      value.revision = edit.revision
+      value.reflection = edit.reflection
+    }
+    return value
+  }
+
+  // Keep a single small overlay while typing. Materialize only for a history mutation.
+  mutating func foldReflection() {
+    guard let edit = reflectionEdit else { return }
+    workouts[edit.id] = workout(edit.id)
+    reflectionEdit = nil
+  }
+
   var history: [SelfWorkout] {
-    (coached + workouts.values.filter { $0.finished != nil }).sorted {
+    let visible = workouts.keys.compactMap { workout($0) }.filter {
+      $0.finished != nil || !$0.checked.isEmpty
+    }
+    return (coached + visible).sorted {
       ($0.day, $0.start) > ($1.day, $1.start)
     }
   }
@@ -50,6 +69,7 @@ struct SelfLedger: Codable, Sendable {
     let prior = max(self.workout(value.id)?.revision ?? 0, dirty[value.id] ?? 0)
     value.revision = max(prior, value.revision, deletions[value.id] ?? 0) + 1
     deletions[value.id] = nil
+    if value.finished != nil || workouts[value.id] != nil { foldReflection() }
     if value.finished == nil {
       if workouts[value.id] != nil { workouts[value.id] = nil }
       active = value
@@ -61,9 +81,19 @@ struct SelfLedger: Codable, Sendable {
   }
 
   mutating func discard(_ id: UUID) {
+    foldReflection()
     if let original = resumedFrom, original.id == id, activeID == id {
       resumedFrom = nil
-      save(original)
+      if original.finished == nil {
+        // Explicitly resumed a remote draft. Restore its open status without claiming it.
+        var remote = original
+        remote.revision = (active?.revision ?? original.revision) + 1
+        active = nil
+        workouts[id] = remote
+        dirty[id] = remote.revision
+      } else {
+        save(original)
+      }
       return
     }
     if let old = workout(id) { dirty[id] = old.revision + 1 }
@@ -84,14 +114,10 @@ struct SelfLedger: Codable, Sendable {
       save(current)
       return
     }
+    foldReflection()
     dirty[id] = nil
-    var incoming = SelfWorkout(change)
-    if var draft = incoming, draft.finished == nil {
-      // Another device's open session is read-only history here, never our live timer.
-      draft.finish(at: draft.lastTick ?? draft.start, automatic: true)
-      incoming = draft.checked.isEmpty ? nil : draft
-    }
-    workouts[id] = incoming
+    // Only active belongs to this device. Keep the server's status and revision intact.
+    workouts[id] = SelfWorkout(change)
   }
 
   mutating func apply(_ profile: SelfProfileDTO) {
@@ -135,8 +161,7 @@ struct SelfLedger: Codable, Sendable {
   func workout(day: SelfDayDTO, now: Date, past: String? = nil) -> SelfWorkout {
     let extra = history.first { title($0) == day.name }?.exercises.map(\.id) ?? []
     var result = SelfWorkout(start: now, exercises: moves(day.exerciseIds + extra), past: past)
-    // A history-derived display label is not a user-supplied title.
-    result.name = days.contains { $0.id == day.id } ? day.name : workouts[day.id]?.name ?? ""
+    result.name = day.name
     return result
   }
 

@@ -50,7 +50,9 @@ extension SelfTrainViewTests {
     let pad = SelfPad(
       store: store, move: move, row: row, cell: cell, selection: .constant(cell),
       input: .constant(nil))
-    _ = try pad.inspect().find(text: selfText("workout.fillDown"))
+    for line in selfText("workout.fillDown").split(separator: " ") {
+      _ = try pad.inspect().find(text: String(line))
+    }
     let dialog = SelfFinishDialog(count: workout.sets.count, cancel: {}, complete: { _ in })
     _ = try dialog.inspect().find(text: selfText("finish.always"))
     let past = try #require(store.ledger.history.first)
