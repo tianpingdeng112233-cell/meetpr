@@ -78,7 +78,7 @@ struct SelfHistory: View {
   private func tap(_ target: SelfCalendarAction) {
     switch target {
     case .start: store.picker = .start
-    case .resume: store.returnToWorkout()
+    case .resume: store.enqueue { await store.returnToWorkout() }
     case .log(let day): past = day
     case .detail(let day): detail = store.ledger.history.first { $0.day == day }
     }
@@ -141,7 +141,11 @@ struct SelfDayDetail: View {
           multiple ? selfText("history.resumeNamed", ["name": name]) : selfText("history.resume")
         Divider()
         Button {
-          if resume { store.reopen(last) } else { store.repeatLast(last) }
+          if resume {
+            store.enqueue { await store.reopen(last) }
+          } else {
+            store.enqueue { await store.repeatLast(last) }
+          }
           if store.showWorkout { dismiss() }
         } label: {
           Text(resume ? action : selfText("history.again")).bold()

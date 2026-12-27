@@ -108,7 +108,9 @@ struct AccountSecuritySection: View {
           tint: Color.MeetPR.dangerMuted
         ) {
           deleteAccountPresentation = DeleteAccountPresentation(
-            viewModel: DeleteAccountViewModel(account: account, selfTrain: selfTrain) {
+            viewModel: DeleteAccountViewModel(
+              account: account, selfTrain: selfTrain, session: setSync
+            ) {
               await onLogout?()
             }
           )

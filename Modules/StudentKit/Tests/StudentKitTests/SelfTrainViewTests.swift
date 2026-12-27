@@ -7,7 +7,7 @@ import ViewInspector
 @testable import StudentKit
 
 @MainActor struct SelfTrainViewTests {
-  @Test func choiceHomeWorkoutAndReport() throws {
+  @Test func choiceHomeWorkoutAndReport() async throws {
     let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: file) }
     let seed = SelfDemo.new.seed()
@@ -16,14 +16,14 @@ import ViewInspector
     defer { store.stop() }
     let choice = try SelfChoice(store: store).inspect()
     _ = try choice.find(text: selfText("mode.question"))
-    store.choose(.independent)
+    await store.choose(.independent)
     _ = try SelfHome(store: store).inspect().find(text: selfText("home.days"))
     let day = try #require(store.ledger.days.first)
-    store.start(store.ledger.workout(day: day, now: .now))
+    await store.start(store.ledger.workout(day: day, now: .now))
     let session = try #require(store.active)
     _ = try SelfTraining(store: store, workout: session).inspect().find(SelfWorkoutHeader.self)
-    store.update { $0.edit(session.sets[0].id) { $0.reps = 5 } }
-    #expect(store.finish(all: true) == .ready(1))
+    await store.update { $0.edit(session.sets[0].id) { $0.reps = 5 } }
+    #expect(await store.finish(all: true) == .ready(1))
     let done = try #require(store.ledger.history.first)
     _ = try SelfReward(store: store, workout: done).inspect().find(text: selfText("reward.today"))
     _ = try SelfReview(store: store, workout: done).inspect().find(text: selfText("review.title"))
@@ -32,7 +32,7 @@ import ViewInspector
   }
 }
 extension SelfTrainViewTests {
-  @Test func regularStartLivePadReminderHistoryAndProfile() throws {
+  @Test func regularStartLivePadReminderHistoryAndProfile() async throws {
     let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: file) }
     let store = SelfTrainStore(
@@ -40,7 +40,7 @@ extension SelfTrainViewTests {
     defer { store.stop() }
     let day = try #require(store.ledger.playDays.first)
     _ = try SelfExercisePicker(store: store, request: .start).inspect().find(ExercisePicker.self)
-    store.play(day)
+    await store.play(day)
     let workout = try #require(store.active)
     let move = try #require(workout.exercises.first)
     let row = try #require(move.sets.first)

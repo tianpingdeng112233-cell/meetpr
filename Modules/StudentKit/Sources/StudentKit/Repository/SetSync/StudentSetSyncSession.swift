@@ -130,6 +130,15 @@ import RepositoryContracts
     queue.stop()
   }
 
+  func uploadPending() async {
+    let wasActive = active
+    if !wasActive { start() }
+    queue.retryNow()
+    await queue.worker?.value
+    if !wasActive { stop() }
+  }
+
+  // The host owns stop(). This callback can open a second, cancellable prompt.
   func requestLogout(perform logout: (@MainActor () async -> Void)? = nil) async {
     await request(.logout(logout ?? onLogout))
   }
@@ -167,14 +176,14 @@ import RepositoryContracts
   func logOutNow() {
     // Capture the confirmed action before host teardown can clear it.
     guard case .logout(let logout) = pendingAction else { return }
-    stop()
+    cancelLogout()
     Task { await logout() }
   }
 
   private func perform(_ action: PendingAction) async {
     switch action {
     case .logout(let logout):
-      stop()
+      cancelLogout()
       await logout()
     case .unbind(let unbind):
       cancelLogout()

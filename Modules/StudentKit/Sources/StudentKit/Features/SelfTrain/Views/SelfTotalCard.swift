@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SelfTotalCard: View {
   let data: SelfTrendData
+  let plot: SelfPlot?
   let open: () -> Void
   var body: some View {
     let current = data.current(nil)
@@ -33,9 +34,8 @@ struct SelfTotalCard: View {
           if let current {
             SelfKilograms(value: SelfTrendKind.e1rm.number(current), size: 44).padding(
               .horizontal, 18)
-            let series = data.series(nil, after: SelfClock.offset(data.today, by: -84))
-            if series.count > 1, let last = series.last {
-              SelfCurveView(plot: SelfPlot(series, today: last.day), mini: true)
+            if let plot {
+              SelfCurveView(plot: plot, mini: true)
                 .frame(height: 78).padding(.horizontal, 8).padding(.top, 10)
             } else {
               Color.clear.frame(height: 16)

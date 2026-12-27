@@ -96,7 +96,7 @@ import Testing
       .planned($0.plannedLog)
     }
     try #require(restored.pendingCount == 1)
-    restored.start()
+    await restored.start()
     defer { restored.stop() }
     try await waitForSetSync { restored.pendingCount == 0 }
   }
@@ -168,5 +168,75 @@ import Testing
     session.uploadThenLogout()
     try await waitForSetSync { logouts == 1 }
     #expect(queue.pendingCount == 0)
+  }
+}
+
+extension SetSyncLogoutTests {
+  @Test(arguments: [0, 1])
+  func cancellingSecondPromptKeepsQueueUsable(pendingSets: Int) async throws {
+    var prompted = false
+    let session = try makeSession(pendingSets: pendingSets) { prompted = true }
+    defer { session.stop() }
+    await session.requestLogout()
+    if session.showsLogout { session.logOutNow() }
+    try await waitForSetSync { prompted }
+    try session.queue.enqueue(dayID: UUID(), trainingDate: .now, draft: SetSyncQueueTests.draft())
+    await session.queue.drain()
+    #expect(session.queue.pendingCount == 0)
+  }
+
+}
+
+extension SetSyncLogoutTests {
+  @Test func deletionAndWithdrawalCheckCoachedQueueFromIndependentMode() async throws {
+    let session = try makeSession()
+    defer { session.stop() }
+    let account = InMemoryAccountRepository()
+    let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let store = SelfTrainStore(
+      student: session.queue.studentID, file: file, api: .shared,
+      seed: SelfDemo.regular.seed(), token: { "test" })
+    defer { store.stop() }
+    store.coachedSession = { session }
+    let model = DeleteAccountViewModel(account: account, selfTrain: store) {}
+    model.confirmationText = DeleteAccountViewModel.requiredWord
+    await model.submit()
+    #expect(await !account.deleted)
+    #expect(model.showsPendingWarning)
+    #expect(model.unsentCount == 1)
+    var withdrawn = false
+    await store.requestExit { withdrawn = true }
+    #expect(!withdrawn)
+    let warning = try #require(store.exitWarning)
+    store.cancelExit()
+    await store.confirmExit(warning)
+    #expect(!withdrawn)
+    let id = try #require(model.warningID)
+    await model.uploadBeforeDeletion(for: id)
+    #expect(!model.showsPendingWarning)
+    #expect(await !account.deleted)
+    await store.start(SelfWorkout(start: .now, exercises: [SelfMove(id: UUID())]))
+    await store.requestExit { withdrawn = true }
+    #expect(!withdrawn)
+    #expect(store.exitWarning != nil)
+  }
+
+  @Test func independentLogoutClearsOnlyTrainingNotifications() async {
+    let center = FakeTrainingReminderNotificationCenter(
+      pendingIdentifiers: ["training-reminder-2", "message"])
+    let service = TrainingReminderServices(
+      store: TrainingReminderUserDefaultsStore(), center: center)
+    let store = SelfTrainStore(
+      student: UUID(),
+      file: URL.temporaryDirectory.appending(
+        path: UUID().uuidString), api: .shared, token: { "test" })
+    defer { store.stop() }
+    var exited = false
+    await store.requestExit(reminders: service) {
+      #expect(await center.pendingRequestIdentifiers() == ["message"])
+      exited = true
+    }
+    #expect(exited)
   }
 }

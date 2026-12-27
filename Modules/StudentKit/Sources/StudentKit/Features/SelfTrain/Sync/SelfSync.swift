@@ -11,11 +11,12 @@ enum SelfWrite: Equatable {
 }
 
 extension SelfTrainStore {
-  func choose(_ mode: SelfModeDTO) {
+  func choose(_ mode: SelfModeDTO) async {
+    if mode == .independent, !(await loadDetails()) { return }
     modeVersion += 1
     coachIntent = false
     guard
-      commit({
+      await commit({
         $0.mode = mode
         $0.modePending = true
         $0.needsChoice = false
@@ -28,14 +29,19 @@ extension SelfTrainStore {
     schedule(immediate: true)
   }
 
-  func goToCoach() {
+  func goToCoach() async {
     coachIntent = true
-    if ledger.mode != .coached || choice { choose(.coached) }
+    if ledger.mode != .coached || choice { await choose(.coached) }
   }
 
   func schedule(immediate: Bool = false, delay: Int = 1) {
     guard !stopped else { return }
     scheduled?.cancel()
+    if immediate && sending {
+      scheduled = nil
+      flushRequested = true
+      return
+    }
     scheduled = Task { [weak self] in
       if !immediate { try? await Task.sleep(for: .seconds(delay)) }
       guard !Task.isCancelled, let self else { return }
@@ -59,7 +65,11 @@ extension SelfTrainStore {
   var retryable: Bool { writes.contains { !parked.contains($0) } }
 
   func flush() async {
-    guard !sending, !stopped, pending, !storageError else { return }
+    guard !stopped, pending, !storageError else { return }
+    if sending {
+      flushRequested = true
+      return
+    }
     scheduled?.cancel()
     scheduled = nil
     sending = true
@@ -67,6 +77,13 @@ extension SelfTrainStore {
       sending = false
       if retryable && scheduled == nil && !storageError { schedule(delay: retry) }
     }
+    repeat {
+      flushRequested = false
+      await sendBatch()
+    } while flushRequested && retryable && !stopped && !storageError
+  }
+
+  private func sendBatch() async {
     let batch = writes
     parked.removeAll { !batch.contains($0) }
     for item in batch where !parked.contains(item) {
@@ -102,12 +119,14 @@ extension SelfTrainStore {
       guard ledger.days.first(where: { $0.id == id }) == day else { return }
       try await api.saveSelfDay(id: id, day: day, token: token())
       profileWrites += 1
-      if ledger.days.first(where: { $0.id == id }) == day { commit { $0.dirtyDays.remove(id) } }
+      await commit {
+        if $0.days.first(where: { $0.id == id }) == day { $0.dirtyDays.remove(id) }
+      }
     case .record(let entry):
       guard ledger.entries.contains(entry) else { return }
       try await api.saveSelfPR(entry, token: token())
       profileWrites += 1
-      if ledger.entries.contains(entry) { commit { $0.dirtyEntries.remove(entry.id) } }
+      await commit { if $0.entries.contains(entry) { $0.dirtyEntries.remove(entry.id) } }
     }
   }
 
@@ -117,19 +136,22 @@ extension SelfTrainStore {
     do {
       let profile = try await api.setTrainingMode(mode, token: token())
       guard modeVersion == version, !stopped else { return }
-      commit {
+      await commit {
+        guard version == modeVersion else { return }
         $0.modePending = false
-        $0.apply(profile)
+        if loadedDetails { $0.apply(profile) } else { $0.available = true }
       }
-      if mode == .independent && !refreshing { await pullHistory() }
+      if version == modeVersion && mode == .independent && refreshVersion != version {
+        await pullHistory()
+      }
     } catch APIError.httpStatus(404, _) {
-      if version == modeVersion { unsupported() }
+      if version == modeVersion { await unsupported() }
     }
   }
 
-  private func unsupported() {
+  private func unsupported() async {
     choice = false
-    commit {
+    await commit {
       $0.available = false
       $0.modePending = false
       $0.mode = .coached
@@ -143,13 +165,14 @@ extension SelfTrainStore {
       body: ledger.workout(id)?.payload, token: token())
     guard !stopped, ledger.dirty[id] == revision else { return }
     guard let remote else {
-      commit {
+      await commit {
+        guard $0.dirty[id] == revision else { return }
         if $0.workout(id) == nil { $0.deletions[id] = revision }
         $0.dirty[id] = nil
       }
       return
     }
-    commit { $0.merge(remote, conflict: true) }
+    await commit { if $0.dirty[id] == revision { $0.merge(remote, conflict: true) } }
     if !rebasing, let next = ledger.dirty[id] {
       try await sendWorkout(id: id, revision: next, rebasing: true)
     }
@@ -170,12 +193,37 @@ extension SelfTrainStore {
     return profile
   }
 
+  private func applyProfile(_ profile: SelfProfileDTO, version: Int) async -> Bool {
+    if profile.trainingMode == .independent && !coachIntent, !(await loadDetails()) { return false }
+    guard version == modeVersion else { return false }
+    let saved = await commit {
+      guard version == modeVersion else { return }
+      if loadedDetails {
+        $0.apply(profile)
+      } else {
+        $0.available = true
+        $0.needsChoice = profile.needsChoice
+      }
+    }
+    return saved && version == modeVersion
+  }
+
+  private func prepareForRefresh(launch: Bool, foreground: Bool, now: Date) async -> Bool {
+    if ledger.mode == .independent, !(await loadDetails()) { return false }
+    if launch || foreground {
+      await finishEdits()
+      await closeIfNeeded(at: now)
+    }
+    return true
+  }
+
   func refresh(foreground: Bool = false, launch: Bool = false, now: Date = .now) async {
-    guard !stopped else { return }
-    if launch || foreground { closeIfNeeded(at: now) }
-    guard !refreshing else { return }
-    refreshing = true
-    defer { refreshing = false }
+    guard !stopped, await prepareForRefresh(launch: launch, foreground: foreground, now: now) else {
+      return
+    }
+    guard refreshVersion == nil else { return }
+    refreshVersion = modeVersion
+    defer { refreshVersion = nil }
     let entering = enteringIndependentMode
     await flush()
     guard !ledger.modePending else { return }
@@ -183,17 +231,17 @@ extension SelfTrainStore {
     do {
       let profile = try await readProfile()
       guard !stopped, version == modeVersion else { return }
-      commit { $0.apply(profile) }
+      guard await applyProfile(profile, version: version) else { return }
       let invited = coachIntent
       coachIntent = false
       choice = profile.needsChoice && !invited
-      if invited && (profile.needsChoice || ledger.mode != .coached) {
-        choose(.coached)
+      if invited && (profile.needsChoice || profile.trainingMode != .coached) {
+        await choose(.coached)
       } else if ledger.mode == .independent {
         await pullHistory(foreground: foreground && !entering, now: now)
       }
     } catch APIError.httpStatus(404, _) {
-      if version == modeVersion { unsupported() }
+      if version == modeVersion { await unsupported() }
     } catch {}
   }
 
@@ -202,7 +250,7 @@ extension SelfTrainStore {
     loadingCatalog = true
     defer { loadingCatalog = false }
     if let catalog = try? await api.exercises(accessToken: token()).exercises {
-      commit { state in for exercise in catalog { state.catalog[exercise.id] = exercise } }
+      await commit { state in for exercise in catalog { state.catalog[exercise.id] = exercise } }
     }
   }
 
@@ -217,14 +265,14 @@ extension SelfTrainStore {
       if let rows = try? await api.selfHistory(student: student, through: tomorrow, token: token())
       {
         let history = SelfWorkout.coachedHistory(rows).sorted { $0.day > $1.day }
-        commit { $0.coached = history }
+        await commit { $0.coached = history }
       }
     }
     while !stopped && !Task.isCancelled {
       let cursor = ledger.cursor
       guard let page = try? await api.selfPage(after: cursor, token: token()) else { return }
       guard
-        commit({ state in
+        await commit({ state in
           for item in page.workouts { state.merge(item) }
           state.cursor = page.next
         }), page.hasMore, page.next > cursor

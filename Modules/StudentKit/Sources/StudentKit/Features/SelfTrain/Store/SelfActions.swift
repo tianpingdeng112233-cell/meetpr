@@ -16,7 +16,7 @@ extension SelfTrainStore {
     return existing + count > 30 ? selfText("exerciseLimit") : nil
   }
 
-  func acceptSelection(_ ids: [UUID], request: SelfPickerRequest, name: String = "") {
+  func acceptSelection(_ ids: [UUID], request: SelfPickerRequest, name: String = "") async {
     var seen = Set<UUID>()
     if request == .add || request == .browse { seen = Set(active?.exercises.map(\.id) ?? []) }
     let valid = ids.filter {
@@ -27,7 +27,7 @@ extension SelfTrainStore {
       return
     }
     if request == .createDay {
-      createDay(valid, name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+      await createDay(valid, name: name.trimmingCharacters(in: .whitespacesAndNewlines))
       return
     }
     let moves = valid.enumerated().map { index, id in
@@ -35,7 +35,7 @@ extension SelfTrainStore {
     }
     if request == .add || (request == .browse && active != nil) {
       guard active != nil else { return }
-      update { workout in
+      await update { workout in
         workout.exercises += moves
         workout.expand(first)
         workout.resume(at: .now)
@@ -46,13 +46,13 @@ extension SelfTrainStore {
       }
     } else if case .backfill(let day) = request {
       guard day < SelfClock.day(.now) else { return }
-      start(SelfWorkout(start: .now, exercises: moves, past: day))
+      await start(SelfWorkout(start: .now, exercises: moves, past: day))
     } else {
-      start(SelfWorkout(start: .now, exercises: moves))
+      await start(SelfWorkout(start: .now, exercises: moves))
     }
   }
 
-  private func createDay(_ valid: [UUID], name: String) {
+  private func createDay(_ valid: [UUID], name: String) async {
     let raw = name.isEmpty ? SelfStats.name(valid.compactMap { ledger.catalog[$0] }) : name
     let limit = SelfStats.nameLimit()
     var title = raw.selfLimited(limit)
@@ -62,42 +62,42 @@ extension SelfTrainStore {
       title = raw.selfLimited(limit - suffix.count) + suffix
       index += 1
     }
-    setDay(
+    await setDay(
       SelfDayDTO(
         id: UUID(), name: title, position: (ledger.days.last?.position ?? -1) + 1,
         exerciseIds: valid))
   }
 
-  func togglePause() {
+  func togglePause() async {
     if active?.backfilled == true {
-      returnToWorkout()
+      await returnToWorkout()
       return
     }
-    update { workout in
+    await update { workout in
       if workout.pausedAt == nil { workout.pause(at: .now) } else { workout.resume(at: .now) }
     }
   }
 
-  func returnToWorkout() {
-    update { $0.resume(at: .now) }
+  func returnToWorkout() async {
+    await update { $0.resume(at: .now) }
     showWorkout = true
   }
 
-  func play(_ day: SelfDayDTO, past: String? = nil) {
+  func play(_ day: SelfDayDTO, past: String? = nil) async {
     if let past, past >= SelfClock.day(.now) { return }
-    start(ledger.workout(day: day, now: .now, past: past))
+    await start(ledger.workout(day: day, now: .now, past: past))
   }
 
-  func repeatLast(_ workout: SelfWorkout, past: String? = nil) {
+  func repeatLast(_ workout: SelfWorkout, past: String? = nil) async {
     if let past, past >= SelfClock.day(.now) { return }
-    start(ledger.repeatWorkout(workout, now: .now, past: past))
+    await start(ledger.repeatWorkout(workout, now: .now, past: past))
   }
 
-  func reopen(_ workout: SelfWorkout) {
+  func reopen(_ workout: SelfWorkout) async {
     guard workout.day == SelfClock.day(.now), !workout.coached else { return }
     var current = workout
     current.reopen(at: .now)
-    start(current, resuming: workout)
+    await start(current, resuming: workout)
   }
 }
 

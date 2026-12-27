@@ -62,10 +62,10 @@ struct SelfPRFields: View {
     guard let draft = drafts.removeValue(forKey: lift) else { return }
     let text = draft.trimmingCharacters(in: .whitespacesAndNewlines).replacing(",", with: ".")
     if text.isEmpty {
-      store.record(lift, weight: nil)
+      store.enqueue { await store.record(lift, weight: nil) }
     } else if let value = Double(text), value.isFinite, value >= 0, selfNumber(value) != saved(lift)
     {
-      store.record(lift, weight: value)
+      store.enqueue { await store.record(lift, weight: value) }
     }
   }
 
@@ -73,7 +73,7 @@ struct SelfPRFields: View {
     Button {
       if let focused { save(focused) }
       focused = nil
-      store.stepRecord(lift, by: amount)
+      store.enqueue { await store.stepRecord(lift, by: amount) }
     } label: {
       Image(systemName: amount > 0 ? "plus" : "minus").font(.title3)
         .frame(width: 48, height: 48).background(

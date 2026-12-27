@@ -54,13 +54,12 @@ struct SelfTools: View {
             studentID: store.student, plans: plans, account: services?.account,
             logs: logs, restTimerSettings: UserDefaultsRestTimerSettingsStore(),
             trainingReminderServices: .live, onLogout: logout,
-            onWithdrawConsent: {
-              await services?.withdraw()
-              await TrainingReminderServices.live.scheduler.clear()
-            },
+            onWithdrawConsent: services?.withdraw,
             independentReminder: Binding(
               get: { !store.ledger.completeAll },
-              set: { enabled in store.commit { $0.completeAll = !enabled } }))
+              set: { enabled in
+                store.enqueue { _ = await store.commit { $0.completeAll = !enabled } }
+              }))
         }
       }
   }

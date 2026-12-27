@@ -4,9 +4,15 @@ import Networking
 import Observation
 
 @Observable @MainActor final class SelfTrainStore {
+  var coachedSession: (() throws -> StudentSetSyncSession)?
+  var exitWarning: SelfExitWarning?
   let student: UUID
   var onAccountDeleted: (@MainActor () async -> Void)?
-  private let storage: SelfStorage
+  private let disk: SelfDisk
+  private(set) var loadedDetails: Bool
+  @ObservationIgnored private var writing = false
+  @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
+  @ObservationIgnored private var lastAction: Task<Void, Never>?
   private var persisted = false
   let api: APIClient
   let token: @Sendable () async throws -> String
@@ -21,14 +27,16 @@ import Observation
   var coachIntent = false
   var stopped = false
   var modeVersion = 0
+  @ObservationIgnored var homeCache: SelfHomeData?
   @ObservationIgnored var pickerCache: (blocked: Set<UUID>, catalog: ExercisePickerCatalog)?
   @ObservationIgnored var sending = false
+  @ObservationIgnored var flushRequested = false
   @ObservationIgnored var parked: [SelfWrite] = []
   @ObservationIgnored var undoSource: SelfWorkout?
   @ObservationIgnored var profileWrites = 0
   @ObservationIgnored var pulling = false
   @ObservationIgnored var lastFullPull: Date?
-  @ObservationIgnored var refreshing = false
+  @ObservationIgnored var refreshVersion: Int?
   @ObservationIgnored var retry = 1
   @ObservationIgnored var scheduled: Task<Void, Never>?
   @ObservationIgnored var restore: SelfWorkout?
@@ -52,71 +60,77 @@ import Observation
   private var deletedDay: SelfDayDTO?
   private var toastTask: Task<Void, Never>?
 
-  init(
-    student: UUID, file: URL, api: APIClient, controller: (any RestTimerActivityControlling)? = nil,
-    seed: SelfLedger = SelfLedger(), persona: SelfDemo? = nil,
+  convenience init(
+    launching student: UUID, file: URL, api: APIClient,
+    controller: (any RestTimerActivityControlling)? = nil,
     token: @escaping @Sendable () async throws -> String
   ) {
-    self.student = student
     let storage = SelfStorage(directory: file)
-    self.storage = storage
+    self.init(
+      student: student, storage: storage, api: api, controller: controller,
+      snapshot: Result { try storage.mode() }, token: token)
+  }
+
+  init(
+    student: UUID, storage: SelfStorage, api: APIClient,
+    controller: (any RestTimerActivityControlling)?, snapshot: Result<SelfLedger?, Error>,
+    seed: SelfLedger? = nil, token: @escaping @Sendable () async throws -> String
+  ) {
+    self.student = student
+    disk = SelfDisk(storage: storage)
+    loadedDetails = seed != nil
     self.token = token
-    var failed = false
-    let loaded: SelfLedger?
-    do { loaded = try storage.load() } catch {
-      loaded = nil
-      failed = true
-    }
-    let initial = loaded ?? persona?.seed() ?? seed
-    ledger = initial
+    let loaded = try? snapshot.get()
+    ledger = loaded ?? seed ?? SelfLedger()
     persisted = loaded != nil
-    self.api = persona == nil ? api : SelfDemo.client(initial)
+    self.api = api
     ring = RestRingSession(
       controller: controller ?? NoOpRestTimerActivityController(), feedback: RestRingFeedback.emit)
-    writeFailed = failed
-    unreadable = failed
+    if case .failure = snapshot {
+      writeFailed = true
+      unreadable = true
+    }
     ring.capture = { nil }
-    indexHistory()
+    if seed != nil { latestMoves = ledger.moveIndex }
   }
 
-  private func indexHistory() {
-    var result: [UUID: (SelfWorkout, SelfMove)] = [:]
-    for workout in ledger.history {
-      for move in workout.exercises where result[move.id] == nil && !move.checked.isEmpty {
-        result[move.id] = (workout, move)
-      }
-    }
-    latestMoves = result
-  }
-
-  func configureRing() {
-    let student = self.student
-    let preferences = UserDefaultsRestTimerSettingsStore()
-    ring.configure(student: student, settings: preferences.ringSettings(for: student)) {
-      preferences.saveRingSettings($0, for: student)
+  // Keep gestures in order, including input immediately followed by a tick or a finish.
+  func enqueue(_ action: @escaping @MainActor () async -> Void) {
+    lastAction = Task { [lastAction] in
+      await lastAction?.value
+      if !stopped { await action() }
     }
   }
 
-  @discardableResult func commit(_ change: (inout SelfLedger) -> Void) -> Bool {
+  func finishEdits() async { await lastAction?.value }
+
+  // Keep the read-modify-publish boundary exclusive across actor suspension.
+  private func acquire() async {
+    if writing {
+      await withCheckedContinuation { waiters.append($0) }
+    } else {
+      writing = true
+    }
+  }
+
+  private func release() {
+    if waiters.isEmpty { writing = false } else { waiters.removeFirst().resume() }
+  }
+
+  func loadDetails() async -> Bool {
+    await acquire()
+    defer { release() }
     guard !stopped, !unreadable else { return false }
-    var copy = ledger
-    change(&copy)
+    if loadedDetails { return true }
     do {
-      try storage.write(&copy, replacing: persisted ? ledger : nil)
-      persisted = true
-      writeFailed = false
-      let historyChanged =
-        copy.slots.history != ledger.slots.history
-        || copy.slots.coached != ledger.slots.coached
-      if historyChanged || copy.slots.catalog != ledger.slots.catalog
-        || copy.entries != ledger.entries
-      {
-        pickerCache = nil
+      if let (state, index) = try await disk.read() {
+        ledger = state
+        latestMoves = index
         performanceVersion += 1
+      } else if persisted {
+        throw CocoaError(.fileReadCorruptFile)
       }
-      if copy.activeID != unsavedEdit?.id { unsavedEdit = nil }
-      ledger = copy
-      if historyChanged { indexHistory() }
+      loadedDetails = true
       return true
     } catch {
       writeFailed = true
@@ -124,12 +138,66 @@ import Observation
     }
   }
 
-  func start(_ workout: SelfWorkout, resuming original: SelfWorkout? = nil) {
+  func deferredCount() -> Int {
+    guard !loadedDetails else { return 0 }
+    do { return try disk.storage.pendingWorkouts() } catch {
+      writeFailed = true
+      return 1
+    }
+  }
+
+  func exportRows() async throws -> [String] {
+    await finishEdits()
+    return try await disk.export(loadedDetails ? ledger : nil)
+  }
+
+  func configureRing() {
+    let student = self.student
+    let preferences = UserDefaultsRestTimerSettingsStore()
+    ring.configure(student: student, settings: preferences.ringSettings(for: student), reload: true)
+    {
+      preferences.saveRingSettings($0, for: student)
+    }
+  }
+
+  @discardableResult func commit(_ change: (inout SelfLedger) -> Void) async -> Bool {
+    await acquire()
+    defer { release() }
+    guard !stopped, !unreadable else { return false }
+    var copy = ledger
+    change(&copy)
+    do {
+      let saved = try await disk.save(
+        copy, previous: ledger, persisted: persisted, modeOnly: !loadedDetails)
+      copy = saved.ledger
+      persisted = true
+      writeFailed = false
+      if saved.index != nil || saved.catalogChanged
+        || copy.entries != ledger.entries || copy.days != ledger.days
+      {
+        pickerCache = nil
+        performanceVersion += 1
+      }
+      if copy.reflectionEdit?.revision != ledger.reflectionEdit?.revision { homeCache = nil }
+      if copy.activeID != unsavedEdit?.id { unsavedEdit = nil }
+      ledger = copy
+      if let index = saved.index { latestMoves = index }
+      return true
+    } catch {
+      writeFailed = true
+      return false
+    }
+  }
+
+}
+
+extension SelfTrainStore {
+  func start(_ workout: SelfWorkout, resuming original: SelfWorkout? = nil) async {
     guard canStart, !workout.coached, workout.finished == nil else { return }
-    let old = active
+    let old = editingWorkout
     let source = ledger.resumedFrom
     guard
-      commit({ state in
+      await commit({ state in
         if let old { state.discard(old.id) }
         state.resumedFrom = original
         state.save(workout)
@@ -145,7 +213,7 @@ import Observation
     schedule()
   }
 
-  func update(undo message: String? = nil, _ change: (inout SelfWorkout) -> Void) {
+  func update(undo message: String? = nil, _ change: (inout SelfWorkout) -> Void) async {
     guard var value = editingWorkout else { return }
     let old = value
     change(&value)
@@ -153,7 +221,7 @@ import Observation
       value.rest = nil
     }
     guard value != old || unsavedEdit != nil else { return }
-    guard commit({ $0.save(value) }) else {
+    guard await commit({ $0.save(value) }) else {
       // Preserve input for a retry, but never replay a failed deletion or check on a later tap.
       if value.exercises.map(\.id) == old.exercises.map(\.id),
         value.sets.map(\.id) == old.sets.map(\.id),
@@ -168,14 +236,14 @@ import Observation
     schedule()
   }
 
-  func finish(all: Bool, now: Date = .now) -> SelfWorkout.Completion {
+  func finish(all: Bool, now: Date = .now) async -> SelfWorkout.Completion {
     guard var value = editingWorkout else { return .empty }
     let old = value
     let result = value.complete(at: now, all: all)
     guard case .ready(let count) = result else { return result }
     let source = ledger.resumedFrom
     guard
-      commit({
+      await commit({
         $0.save(value)
         $0.resumedFrom = nil
       })
@@ -190,11 +258,11 @@ import Observation
     return result
   }
 
-  func closeIfNeeded(at now: Date = .now) {
+  func closeIfNeeded(at now: Date = .now) async {
     guard var workout = editingWorkout, workout.shouldClose(at: now) else { return }
     workout.finish(at: now, automatic: true)
     guard
-      commit({
+      await commit({
         if workout.checked.isEmpty { $0.discard(workout.id) } else { $0.save(workout) }
         $0.resumedFrom = nil
       })
@@ -204,19 +272,19 @@ import Observation
     schedule(immediate: true)
   }
 
-  func discard() {
-    guard let active, commit({ $0.discard(active.id) }) else { return }
+  func discard() async {
+    guard let active, await commit({ $0.discard(active.id) }) else { return }
     showWorkout = false
     notify(selfText("workout.discarded"))
     schedule(immediate: true)
   }
 
-  func reflect(_ reflection: SelfReflection) {
+  func reflect(_ reflection: SelfReflection) async {
     guard let rewardID, let workout = ledger.workout(rewardID), workout.finished != nil else {
       return
     }
     let revision = workout.revision + 1
-    commit {
+    await commit {
       if $0.reflectionEdit?.id != rewardID { $0.foldReflection() }
       $0.dirty[rewardID] = revision
       $0.reflectionEdit = .init(id: rewardID, revision: revision, reflection: reflection)
@@ -227,18 +295,18 @@ import Observation
 }
 
 extension SelfTrainStore {
-  func deleteDay(_ day: SelfDayDTO) {
+  func deleteDay(_ day: SelfDayDTO) async {
     guard ledger.days.contains(day) else { return }
-    setDay(day, remove: true)
+    await setDay(day, remove: true)
     guard !storageError else { return }
     notify(selfText("home.deleted", ["name": day.name]))
     deletedDay = day
     undoable = true
   }
 
-  func undo() {
+  func undo() async {
     if let deletedDay {
-      setDay(deletedDay)
+      await setDay(deletedDay)
       if ledger.days.contains(deletedDay) { clearNotice() }
       return
     }
@@ -247,7 +315,7 @@ extension SelfTrainStore {
       restore.reflection = completed.reflection
     }
     guard
-      commit({ state in
+      await commit({ state in
         if let current = state.active, current.id != restore.id { state.discard(current.id) }
         state.resumedFrom = undoSource
         state.save(restore)
@@ -283,6 +351,9 @@ extension SelfTrainStore {
 
   func stop() {
     stopped = true
+    cancelExit()
+    coachedSession = nil
+    onAccountDeleted = nil
     scheduled?.cancel()
     clearNotice()
     if ring.model.phase != .idle { ring.end() }

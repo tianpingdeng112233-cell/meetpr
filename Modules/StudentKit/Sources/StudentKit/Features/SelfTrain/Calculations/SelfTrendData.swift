@@ -58,7 +58,10 @@ struct SelfTrendData: Sendable {
   private var values: [LiftFamily: [SelfPoint]] = [:]
   private(set) var best: [LiftFamily: [Int: SelfPoint]] = [:]
 
-  init(ledger: SelfLedger, kind: SelfTrendKind, today: String = SelfClock.day(.now)) {
+  init(
+    ledger: SelfLedger, kind: SelfTrendKind, today: String = SelfClock.day(.now),
+    history: [SelfWorkout]? = nil
+  ) {
     self.kind = kind
     self.today = today
     if kind == .record {
@@ -67,12 +70,13 @@ struct SelfTrendData: Sendable {
           .sorted { $0.day < $1.day }
       }
     } else {
-      let estimates = ledger.estimates()
+      let history = history ?? ledger.history
+      let estimates = ledger.estimates(history: history)
       for (lift, days) in estimates.points {
         values[lift] = days.map { SelfPoint(day: $0.key, value: $0.value) }
           .sorted { $0.day < $1.day }
       }
-      for workout in ledger.history {
+      for workout in history {
         for move in workout.exercises {
           guard let exercise = ledger.catalog[move.id],
             let lift = resolveCompetitionFamily(exercise: exercise, onboarding: nil)
@@ -134,12 +138,12 @@ struct SelfTrendData: Sendable {
 }
 
 extension SelfTrainStore {
-  func stepRecord(_ lift: LiftFamily, by step: Double) {
+  func stepRecord(_ lift: LiftFamily, by step: Double) async {
     let previous = ledger.records(lift).last?.value
     if let previous {
-      record(lift, weight: previous + step)
+      await record(lift, weight: previous + step)
     } else if step > 0 {
-      record(lift, weight: 20)
+      await record(lift, weight: 20)
     }
   }
 }

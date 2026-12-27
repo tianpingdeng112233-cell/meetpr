@@ -81,7 +81,7 @@ struct SelfCalendarList: View {
             action: allowed ? emptyTitle(today) : nil,
             perform: {
               if day == today && store.active != nil {
-                store.returnToWorkout()
+                store.enqueue { await store.returnToWorkout() }
               } else {
                 store.picker = day == today ? .start : .backfill(day)
               }
@@ -94,7 +94,8 @@ struct SelfCalendarList: View {
         }
         if let active {
           SelfCalendarWorkout(
-            store: store, workout: active, last: false, open: store.returnToWorkout)
+            store: store, workout: active, last: false,
+            open: { store.enqueue { await store.returnToWorkout() } })
         }
       }.padding(18)
     }
@@ -127,11 +128,11 @@ private struct SelfCalendarWorkout: View {
       if live || (last && store.canStart) {
         Button {
           if live {
-            store.returnToWorkout()
+            store.enqueue { await store.returnToWorkout() }
           } else if resume {
-            store.reopen(workout)
+            store.enqueue { await store.reopen(workout) }
           } else {
-            store.repeatLast(workout)
+            store.enqueue { await store.repeatLast(workout) }
           }
         } label: {
           Text(selfText(live ? "home.back" : resume ? "history.resume" : "history.again"))

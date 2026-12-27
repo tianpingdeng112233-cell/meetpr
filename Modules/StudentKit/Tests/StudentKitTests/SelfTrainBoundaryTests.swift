@@ -17,26 +17,26 @@ import Testing
     try? FileManager.default.removeItem(at: folder)
   }
 
-  @Test func historyProjectsCheckedOnlyAndResumeKeepsLocalExtras() throws {
+  @Test func historyProjectsCheckedOnlyAndResumeKeepsLocalExtras() async throws {
     let seed = SelfDemo.new.seed()
     let store = make(seed)
     defer { clean(store) }
     let ids = seed.days[0].exerciseIds
-    store.start(
+    await store.start(
       SelfWorkout(
         start: .now,
         exercises: [
           SelfMove(id: ids[0]),
           SelfMove(id: ids[1], sets: [SelfSet(reps: 5, completed: .now), SelfSet()]),
         ]))
-    #expect(store.finish(all: true) == .ready(0))
+    #expect(await store.finish(all: true) == .ready(0))
     let finished = try #require(store.ledger.history.first)
     #expect(finished.exercises.map(\.id) == [ids[1]])
     #expect(finished.sets.count == 1)
     let name = SelfStats.name([try #require(seed.catalog[ids[1]])])
     #expect(store.ledger.title(finished) == name)
     #expect(store.ledger.playDays.last?.exerciseIds == [ids[1]])
-    store.reopen(finished)
+    await store.reopen(finished)
     #expect(store.active?.sets.count == 3)
     #expect(store.active?.exercises.map(\.id) == ids)
   }
@@ -65,15 +65,15 @@ import Testing
     #expect(total.last == data.value(nil, on: "2026-12-06"))
   }
 
-  @Test func manualPRBeforeFourBelongsToPreviousTrainingDay() {
+  @Test func manualPRBeforeFourBelongsToPreviousTrainingDay() async {
     let store = make(SelfDemo.new.seed())
     defer { clean(store) }
     let midnight = SelfClock.date("2026-12-26")
-    store.record(.squat, weight: 100, now: midnight - 1800)
-    store.record(.squat, weight: 105, now: midnight + 7200)
+    await store.record(.squat, weight: 100, now: midnight - 1800)
+    await store.record(.squat, weight: 105, now: midnight + 7200)
     #expect(store.ledger.entries.count == 1)
     #expect(store.ledger.entries.last?.entryDate == "2026-12-25")
-    store.record(.squat, weight: nil, now: midnight + 14400)
+    await store.record(.squat, weight: nil, now: midnight + 14400)
     #expect(store.ledger.entries.count == 2)
     #expect(store.ledger.records(.squat).last?.value == nil)
     let plot = SelfTrendData(ledger: store.ledger, kind: .record, today: "2026-12-27").plot(.squat)
@@ -125,8 +125,8 @@ extension SelfTrainBoundaryTests {
     defer { clean(store) }
     async let refresh: Void = store.refresh()
     await gate.waitForRead()
-    store.deleteDay(seed.days[0])
-    store.record(.bench, weight: 95)
+    await store.deleteDay(seed.days[0])
+    await store.record(.bench, weight: 95)
     await store.flush()
     #expect(!store.pending)
     gate.release()
@@ -150,7 +150,7 @@ extension SelfTrainBoundaryTests {
     defer { clean(store) }
     async let pull: Void = store.pullHistory()
     await gate.waitForRead()
-    store.commit { $0.discard(change.id) }
+    await store.commit { $0.discard(change.id) }
     await store.flush()
     #expect(!store.pending)
     gate.release()

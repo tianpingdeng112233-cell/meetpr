@@ -31,6 +31,15 @@ public final class ExportDataViewModel {
     self.now = now
   }
 
+  func export(studentID: UUID, selfTrain: SelfTrainStore?) async {
+    do {
+      let rows = try await selfTrain?.exportRows() ?? []
+      await export(studentID: studentID, additionalRows: rows)
+    } catch {
+      state = .failed(StudentStrings.localized(.exportDataSheet001))
+    }
+  }
+
   public func export(studentID: UUID, additionalRows: [String] = []) async {
     guard state != .generating else { return }
     discardExport()
@@ -105,7 +114,7 @@ struct ExportDataSheet: View {
           Button(StudentStrings.localized(.exportDataSheet003)) {
             Task {
               await viewModel.export(
-                studentID: studentID, additionalRows: selfTrain?.ledger.csvRows() ?? [])
+                studentID: studentID, selfTrain: selfTrain)
             }
           }
           .font(.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .semibold))
@@ -139,7 +148,7 @@ struct ExportDataSheet: View {
       #endif
       .task {
         await viewModel.export(
-          studentID: studentID, additionalRows: selfTrain?.ledger.csvRows() ?? [])
+          studentID: studentID, selfTrain: selfTrain)
       }
     }
   }

@@ -18,14 +18,18 @@ public final class DeleteAccountViewModel {
   private(set) var warningID: UUID?
   var showsPendingWarning: Bool { warningID != nil }
   private(set) var uploading = false
-  var unsentCount: Int { selfTrain?.unsentSets ?? 0 }
+  private var check: SelfExitCheck?
+  private weak var session: StudentSetSyncSession?
+  var unsentCount: Int { check?.pendingCount ?? 0 }
 
   convenience init(
     account: any AccountRepository, selfTrain: SelfTrainStore?,
+    session: StudentSetSyncSession? = nil,
     onDeleted: @escaping @MainActor () async -> Void
   ) {
     self.init(account: account, onDeleted: onDeleted)
     self.selfTrain = selfTrain
+    self.session = session
   }
 
   public var confirmationText = ""
@@ -54,7 +58,9 @@ public final class DeleteAccountViewModel {
   @discardableResult func beginSubmission() -> Task<Void, Never>? {
     guard canSubmit else { return nil }
     state = .deleting
-    if selfTrain?.needsSyncWarning == true {
+    let check = SelfExitCheck(store: selfTrain, session: session)
+    if check.pendingCount > 0 {
+      self.check = check
       warningID = UUID()
       state = .idle
       return nil
@@ -64,16 +70,17 @@ public final class DeleteAccountViewModel {
 
   func cancelPendingWarning() {
     warningID = nil
+    check = nil
     uploading = false
   }
 
   func uploadBeforeDeletion(for warningID: UUID) async {
     guard self.warningID == warningID, !uploading else { return }
     uploading = true
-    await selfTrain?.flush()
+    await check?.upload()
     guard self.warningID == warningID else { return }
     uploading = false
-    if selfTrain?.needsSyncWarning == false { self.warningID = nil }
+    if check?.pendingCount == 0 { cancelPendingWarning() }
   }
 
   @discardableResult func confirmDeletion(_ id: UUID) -> Task<Void, Never>? {

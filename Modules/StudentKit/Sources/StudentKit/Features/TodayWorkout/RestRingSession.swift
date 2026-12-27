@@ -44,9 +44,17 @@ final class RestRingSession {
   }
 
   func configure(
-    student: UUID, settings: RestRingSettings, persist: @escaping (RestRingSettings) -> Void
+    student: UUID, settings: RestRingSettings, reload: Bool = false,
+    persist: @escaping (RestRingSettings) -> Void
   ) {
-    guard configuredStudent != student else { return }
+    guard configuredStudent != student else {
+      if reload {
+        self.settings = settings
+        self.persist = persist
+        applyAlertSettings()
+      }
+      return
+    }
     if configuredStudent != nil { end() }
     presentation = nil
     configuredStudent = student

@@ -6,7 +6,7 @@ import Testing
 @testable import StudentKit
 
 @MainActor struct SelfTrainStorageTests {
-  @Test func typingWithLargeCatalogAndThreeYearsOnlyWritesDraft() throws {
+  @Test func typingWithLargeCatalogAndThreeYearsOnlyWritesDraft() async throws {
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     let manager = FileManager.default
     defer { try? manager.removeItem(at: folder) }
@@ -31,7 +31,7 @@ import Testing
     let store = SelfTrainStore(
       student: student, file: folder, api: SelfDemo.client(seed), seed: seed, token: { "demo" })
     defer { store.stop() }
-    store.start(SelfWorkout(start: .now, exercises: [SelfMove(id: UUID())]))
+    await store.start(SelfWorkout(start: .now, exercises: [SelfMove(id: UUID())]))
     let row = try #require(store.active?.sets.first)
     func files() throws -> [URL: Date] {
       let paths = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
@@ -46,7 +46,7 @@ import Testing
     }
     let before = try files()
     #expect(before.count == 4)
-    store.update { $0.edit(row.id) { $0.reps = 7 } }
+    await store.update { $0.edit(row.id) { $0.reps = 7 } }
     let changed = try files().filter { before[$0.key] != $0.value }
     #expect(changed.count == 1)
     let small = try #require(changed.keys.first)
@@ -60,25 +60,25 @@ import Testing
 }
 
 extension SelfTrainStorageTests {
-  @Test func interruptedPublishPreservesFinishedWorkoutAndOutbox() throws {
+  @Test func interruptedPublishPreservesFinishedWorkoutAndOutbox() async throws {
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let store = SelfTrainStore(
       student: UUID(), file: folder, api: .shared, persona: .new, token: { "demo" })
     defer { store.stop() }
-    store.play(store.ledger.days[0])
+    await store.play(store.ledger.days[0])
     let row = try #require(store.active?.sets.first)
-    store.update {
+    await store.update {
       $0.edit(row.id) { $0.reps = 8 }
       $0.check(row.id, at: .now, rest: 0)
     }
-    #expect(store.finish(all: true) == .ready(0))
+    #expect(await store.finish(all: true) == .ready(0))
     let done = try #require(store.ledger.history.first)
     var resumed = done
     resumed.reopen(at: .now)
     // Force the last (draft) encode to fail after staging the history change.
     resumed.previousPause = .nan
-    store.start(resumed, resuming: done)
+    await store.start(resumed, resuming: done)
     #expect(store.storageError)
     #expect(store.active == nil)
     let next = SelfTrainStore(

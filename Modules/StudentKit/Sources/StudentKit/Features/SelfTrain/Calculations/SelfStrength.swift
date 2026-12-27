@@ -32,6 +32,12 @@ struct SelfRecord: Sendable {
 
 struct SelfEstimates: Sendable {
   private(set) var points: [LiftFamily: [String: Double]] = [:]
+  // Chronological replay. Keep only candidates for the maximum, newest at
+  // the back. At most one candidate per gym day survives.
+  private var windows: [LiftFamily: [SelfPoint]] = [:]
+  private var lastDay: String?
+  private var cutoff = ""
+
   static func estimate(_ row: SelfSet, family: LiftFamily) -> Double? {
     guard let reps = row.reps, let weight = row.weight, !row.warmup,
       E1RMEligibility.isEligible(
@@ -41,11 +47,21 @@ struct SelfEstimates: Sendable {
     return E1RMCalculator.calculate(weightKg: weight, reps: reps, rpe: row.rpe)
   }
   mutating func add(_ value: Double, for lift: LiftFamily, on day: String) {
-    let prior = best(lift, on: day)
+    if lastDay != day {
+      lastDay = day
+      cutoff = SelfClock.offset(day, by: -E1RMPolicy.rollingWindowDays)
+    }
+    while let first = windows[lift]?.first, first.day <= cutoff {
+      windows[lift]?.removeFirst()
+    }
+    let prior = windows[lift]?.first?.value
     guard E1RMPolicy.anomalyVerdict(newE1RMKg: value, previousBestKg: prior) == .normal else {
       return
     }
-    points[lift, default: [:]][day] = max(points[lift]?[day] ?? 0, value)
+    guard value > (points[lift]?[day] ?? 0) else { return }
+    while let last = windows[lift]?.last, last.value <= value { windows[lift]?.removeLast() }
+    windows[lift, default: []].append(SelfPoint(day: day, value: value))
+    points[lift, default: [:]][day] = value
   }
   func best(_ lift: LiftFamily, on day: String) -> Double? {
     let cutoff = SelfClock.offset(day, by: -E1RMPolicy.rollingWindowDays)

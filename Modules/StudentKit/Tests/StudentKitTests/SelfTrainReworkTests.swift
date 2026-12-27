@@ -14,15 +14,15 @@ import ViewInspector
       student: UUID(), file: file, api: SelfDemo.client(seed), seed: seed, token: { "demo" })
   }
 
-  @Test func undoKeepsReportReflection() throws {
+  @Test func undoKeepsReportReflection() async throws {
     defer { try? FileManager.default.removeItem(at: file) }
     let store = makeStore()
     defer { store.stop() }
-    store.start(
+    await store.start(
       SelfWorkout(start: .now, exercises: [SelfMove(id: UUID(), sets: [SelfSet(reps: 5)])]))
-    #expect(store.finish(all: true) == .ready(1))
-    store.reflect(SelfReflection(goal: "new"))
-    store.undo()
+    #expect(await store.finish(all: true) == .ready(1))
+    await store.reflect(SelfReflection(goal: "new"))
+    await store.undo()
     #expect(store.active?.reflection.goal == "new")
     #expect(store.active?.checked.isEmpty == true)
     let restored = makeStore()
@@ -32,10 +32,10 @@ import ViewInspector
 }
 
 extension SelfTrainReworkTests {
-  @Test func missingDraftDoesNotOverwriteIndependentFiles() throws {
+  @Test func missingDraftDoesNotOverwriteIndependentFiles() async throws {
     defer { try? FileManager.default.removeItem(at: file) }
     let store = makeStore(SelfDemo.regular.seed())
-    #expect(store.commit { _ in })
+    #expect(await store.commit { _ in })
     store.stop()
     let manager = FileManager.default
     try manager.removeItem(at: file.appending(path: "draft.json"))
@@ -44,30 +44,30 @@ extension SelfTrainReworkTests {
     let restored = makeStore()
     defer { restored.stop() }
     #expect(restored.storageError)
-    #expect(!restored.commit { $0.available = true })
+    #expect(await !restored.commit { $0.available = true })
     #expect(try paths.map { try Data(contentsOf: $0) } == before)
   }
 }
 
 extension SelfTrainReworkTests {
-  @Test(arguments: [true, false]) func failedInputCannotCheckOldReps(single: Bool) throws {
+  @Test(arguments: [true, false]) func failedInputCannotCheckOldReps(single: Bool) async throws {
     let manager = FileManager.default
     defer { try? manager.removeItem(at: file) }
     let store = makeStore()
     defer { store.stop() }
     let row = SelfSet(reps: single ? nil : 5, suggestedReps: true)
     let move = SelfMove(id: UUID(), sets: [row])
-    store.start(SelfWorkout(start: .now, exercises: [move]))
+    await store.start(SelfWorkout(start: .now, exercises: [move]))
     let draft = file.appending(path: "draft.json")
     let saved = file.appending(path: "saved")
     try manager.moveItem(at: draft, to: saved)
     try manager.createDirectory(at: draft, withIntermediateDirectories: false)
-    store.update { $0.input("7", cell: SelfCell(id: row.id, weight: false)) }
+    await store.update { $0.input("7", cell: SelfCell(id: row.id, weight: false)) }
     #expect(store.storageError)
     try manager.removeItem(at: draft)
     try manager.moveItem(at: saved, to: draft)
-    if single { #expect(store.tick(row, move: move) == nil) }
-    #expect(store.finish(all: true) == .ready(single ? 0 : 1))
+    if single { #expect(await store.tick(row, move: move) == nil) }
+    #expect(await store.finish(all: true) == .ready(single ? 0 : 1))
     #expect(store.ledger.history.first?.checked.first?.reps == 7)
   }
 }
@@ -76,7 +76,7 @@ extension SelfTrainReworkTests {
   @Test func unreadableQueueRequiresDeletionWarningAndCancelInvalidatesSubmit() async throws {
     defer { try? FileManager.default.removeItem(at: file) }
     let store = makeStore()
-    store.play(store.ledger.days[0])
+    await store.play(store.ledger.days[0])
     store.stop()
     try Data("bad".utf8).write(to: file.appending(path: "draft.json"))
     let next = makeStore()
@@ -110,26 +110,26 @@ extension SelfTrainReworkTests {
       SelfChangeDTO.self, from: JSONSerialization.data(withJSONObject: data))
   }
 
-  @Test func idleDeviceOnlyFollowsRemoteUntilExplicitResume() throws {
+  @Test func idleDeviceOnlyFollowsRemoteUntilExplicitResume() async throws {
     defer { try? FileManager.default.removeItem(at: file) }
     let store = makeStore()
     defer { store.stop() }
     let draft = try change(open: true, revision: 6)
-    store.commit { $0.merge(draft) }
-    store.closeIfNeeded(at: .now + 86400)
+    await store.commit { $0.merge(draft) }
+    await store.closeIfNeeded(at: .now + 86400)
     let history = try #require(store.ledger.history.first)
     #expect(history.finished == nil)
     #expect(history.checked.count == 3)
     #expect(store.active == nil)
     #expect(!store.pending)
     let finished = try change(open: false, revision: 7)
-    store.commit { $0.merge(finished) }
+    await store.commit { $0.merge(finished) }
     #expect(store.ledger.history.first?.finished == finished.workout?.finishedAt)
     let resumed = try change(open: true, revision: 8)
-    store.commit { $0.merge(resumed) }
-    store.reopen(try #require(store.ledger.history.first))
+    await store.commit { $0.merge(resumed) }
+    await store.reopen(try #require(store.ledger.history.first))
     #expect(store.active?.id == draft.id)
-    store.discard()
+    await store.discard()
     #expect(store.active == nil)
     #expect(store.ledger.history.first?.id == draft.id)
     #expect(store.ledger.workout(draft.id)?.payload.finishedAt == nil)
@@ -155,7 +155,7 @@ extension SelfTrainReworkTests {
     defer { try? FileManager.default.removeItem(at: file) }
     let store = makeStore()
     defer { store.stop() }
-    store.play(store.ledger.days[0])
+    await store.play(store.ledger.days[0])
     let account = InMemoryAccountRepository()
     let model = DeleteAccountViewModel(account: account, selfTrain: store) {}
     model.confirmationText = DeleteAccountViewModel.requiredWord
@@ -209,17 +209,17 @@ extension SelfTrainReworkTests {
     #expect(workout.recordTime(late) == date + 100800 - 0.001)
   }
 
-  @Test func checkedActiveSetSeparatesManualEdits() {
+  @Test func checkedActiveSetSeparatesManualEdits() async {
     defer { try? FileManager.default.removeItem(at: file) }
     let store = makeStore()
     defer { store.stop() }
     let date = SelfClock.date("2026-12-26")
-    store.record(.squat, weight: 140, now: date + 25200)
+    await store.record(.squat, weight: 140, now: date + 25200)
     let row = SelfSet(weight: 150, reps: 1, completed: date + 28800)
     let move = SelfMove(id: store.ledger.days[0].exerciseIds[0], sets: [row])
-    store.start(SelfWorkout(start: date + 28500, exercises: [move]))
-    store.record(.squat, weight: 90, now: date + 32400)
-    store.record(.squat, weight: 95, now: date + 32500)
+    await store.start(SelfWorkout(start: date + 28500, exercises: [move]))
+    await store.record(.squat, weight: 90, now: date + 32400)
+    await store.record(.squat, weight: 95, now: date + 32500)
     #expect(store.ledger.entries.map(\.weightKg) == [140, 95])
   }
 
@@ -272,7 +272,7 @@ extension SelfTrainReworkTests {
     #expect(plot.nearest(0.05)?.value == 7)
   }
 
-  @Test func nameLimitsRespectUILanguageAndSuffix() {
+  @Test func nameLimitsRespectUILanguageAndSuffix() async {
     #expect(SelfStats.nameLimit(.english) == 24)
     #expect(SelfStats.nameLimit(.simplifiedChinese) == 12)
     #expect(SelfStats.nameLimit(.traditionalChinese) == 12)
@@ -280,7 +280,7 @@ extension SelfTrainReworkTests {
     let store = makeStore()
     defer { store.stop() }
     for _ in 0..<2 {
-      store.acceptSelection(
+      await store.acceptSelection(
         store.ledger.days[0].exerciseIds, request: .createDay,
         name: "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     }
@@ -290,14 +290,14 @@ extension SelfTrainReworkTests {
 }
 
 extension SelfTrainReworkTests {
-  @Test func pausedRelaunchFreezesBothClocksAndUncheckPrecedesFinish() throws {
+  @Test func pausedRelaunchFreezesBothClocksAndUncheckPrecedesFinish() async throws {
     defer { try? FileManager.default.removeItem(at: file) }
     let store = makeStore()
     let start = Date.now - 600
     let row = SelfSet(reps: 5)
     let move = SelfMove(id: UUID(), sets: [row])
-    store.start(SelfWorkout(start: start, exercises: [move]))
-    store.update {
+    await store.start(SelfWorkout(start: start, exercises: [move]))
+    await store.update {
       $0.check(row.id, at: start + 60, rest: 180)
       $0.pause(at: start + 90)
     }
@@ -306,11 +306,11 @@ extension SelfTrainReworkTests {
     defer { next.stop() }
     #expect(next.active?.elapsed(at: .now) == 90)
     #expect(next.restState == nil)
-    next.returnToWorkout()
+    await next.returnToWorkout()
     let remaining = try #require(next.active?.rest?.end.timeIntervalSinceNow)
     #expect((148...150).contains(remaining))
-    _ = next.tick(row, move: move)
-    #expect(next.finish(all: false) == .confirm(1))
+    _ = await next.tick(row, move: move)
+    #expect(await next.finish(all: false) == .confirm(1))
     #expect(next.active?.rest == nil)
   }
 
@@ -333,5 +333,17 @@ extension SelfTrainReworkTests {
       let caption = effort == nil ? store.ledger.label(move.id) + " · " + number : number
       _ = try pad.inspect().find(text: caption)
     }
+  }
+}
+
+extension SelfTrainReworkTests {
+  @Test func emptyBodyweightSetFocusesReps() async {
+    defer { try? FileManager.default.removeItem(at: file) }
+    let store = makeStore()
+    defer { store.stop() }
+    let row = SelfSet()
+    let move = SelfMove(id: UUID(), sets: [row])
+    await store.start(SelfWorkout(start: .now, exercises: [move]))
+    #expect(await store.tick(row, move: move) == SelfCell(id: row.id, weight: false))
   }
 }

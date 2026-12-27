@@ -40,9 +40,9 @@ private actor SelfHTTP {
     var workout = try #require(SelfWorkout(change))
     workout.reopen(at: .now)
     workout.revision = 0
-    original.start(workout)
-    original.update { $0.name = "A" }
-    original.update { $0.name = "B" }
+    await original.start(workout)
+    await original.update { $0.name = "A" }
+    await original.update { $0.name = "B" }
     await original.flush()
     original.stop()
     let store = restore()
@@ -74,45 +74,45 @@ extension SelfTrainSyncTests {
     defer { next.stop() }
     await next.refresh()
     #expect(next.choice)
-    next.goToCoach()
+    await next.goToCoach()
     await next.refresh()
     #expect(!next.choice)
     for _ in 0..<3 {
-      next.choose(.independent)
+      await next.choose(.independent)
       await next.refresh()
       #expect(next.ledger.mode == .independent)
       #expect(next.ledger.days.count == 2)
-      next.choose(.coached)
+      await next.choose(.coached)
       await next.refresh()
       #expect(next.ledger.mode == .coached)
       #expect(!next.choice)
     }
   }
 
-  @Test func swapUndoPauseKillFinishUndoAndRepeat() throws {
+  @Test func swapUndoPauseKillFinishUndoAndRepeat() async throws {
     let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: file) }
     let seed = SelfDemo.new.seed()
     let store = SelfTrainStore(
       student: UUID(), file: file, api: SelfDemo.client(seed), seed: seed, token: { "demo" })
-    store.choose(.independent)
-    store.play(seed.days[0])
+    await store.choose(.independent)
+    await store.play(seed.days[0])
     let row = try #require(store.active?.sets.first)
-    store.update {
+    await store.update {
       $0.edit(row.id) {
         $0.reps = 3
         $0.weight = 100
       }
     }
     let original = try #require(store.active)
-    store.play(seed.days[1])
+    await store.play(seed.days[1])
     #expect(store.active?.id != original.id)
-    store.undo()
+    await store.undo()
     #expect(store.active?.sets.first?.reps == 3)
-    store.update { $0.check(row.id, at: .now, rest: 120) }
-    store.play(seed.days[1])
+    await store.update { $0.check(row.id, at: .now, rest: 120) }
+    await store.play(seed.days[1])
     #expect(store.active?.id == original.id)
-    store.togglePause()
+    await store.togglePause()
     store.stop()
     let next = SelfTrainStore(
       student: store.student, file: file, api: SelfDemo.client(store.ledger), token: { "demo" })
@@ -120,16 +120,16 @@ extension SelfTrainSyncTests {
     #expect(next.ledger.mode == .independent)
     #expect(next.active?.pausedAt != nil)
     #expect(next.active?.rest?.setID == row.id)
-    next.returnToWorkout()
-    #expect(next.finish(all: false) == .confirm(1))
-    #expect(next.finish(all: true) == .ready(0))
+    await next.returnToWorkout()
+    #expect(await next.finish(all: false) == .confirm(1))
+    #expect(await next.finish(all: true) == .ready(0))
     let done = try #require(next.ledger.history.first)
-    next.repeatLast(done)
+    await next.repeatLast(done)
     #expect(next.active?.sets.first?.suggested == true)
-    #expect(next.finish(all: true) == .ready(1))
-    next.undo()
+    #expect(await next.finish(all: true) == .ready(1))
+    await next.undo()
     #expect(next.active?.checked.isEmpty == true)
-    #expect(next.finish(all: true) == .ready(1))
+    #expect(await next.finish(all: true) == .ready(1))
     #expect(next.ledger.history.count == 2)
     #expect(next.ledger.csvRows().count == 2)
     #expect(next.ledger.records(.squat).last?.value == 100)

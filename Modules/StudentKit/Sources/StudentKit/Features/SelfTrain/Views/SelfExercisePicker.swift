@@ -23,6 +23,7 @@ struct SelfExercisePicker: View {
   let store: SelfTrainStore
   let request: SelfPickerRequest
   @State private var name = ""
+  @State private var selection: [UUID] = []
   @State private var feedback = false
   @State private var limit: String?
   @State private var missing: String?
@@ -48,7 +49,8 @@ struct SelfExercisePicker: View {
     let browsing = request == .browse
     let title =
       creating
-      ? SelfStats.name([], number: store.ledger.days.count + 1)
+      ? SelfStats.name(
+        selection.compactMap { store.ledger.catalog[$0] }, number: store.ledger.days.count + 1)
       : selfText(browsing ? "tab.exercises" : "picker.title")
     ExercisePicker(
       title: title, placeholder: selfText("picker.search"),
@@ -62,20 +64,29 @@ struct SelfExercisePicker: View {
       source: source,
       editableTitle: creating
         ? Binding(get: { name }, set: { name = $0.selfLimited(SelfStats.nameLimit()) }) : nil,
+      header: browsing
+        ? AnyView(
+          SelfLibraryHeader {
+            missing = nil
+            feedback = true
+          }) : nil,
       showsClose: !browsing,
       onComplete: { exercises in
         if let message = store.selectionLimit(request, count: exercises.count) {
           limit = message
           return
         }
-        store.acceptSelection(exercises.map(\.id), request: request, name: name)
-        if !store.storageError { store.picker = nil }
+        store.enqueue {
+          await store.acceptSelection(exercises.map(\.id), request: request, name: name)
+          if !store.storageError { store.picker = nil }
+        }
       },
       onClose: { store.picker = nil },
       onFeedback: { query in
         missing = query
         feedback = true
-      }
+      },
+      onSelectionChange: creating ? { selection = $0 } : nil
     )
     .alert(
       limit ?? "",
@@ -83,5 +94,26 @@ struct SelfExercisePicker: View {
         get: { limit != nil }, set: { if !$0 { limit = nil } })
     ) { Button(StudentStrings.acknowledge) {} }
     .sheet(isPresented: $feedback) { SelfFeedback(missingExercise: missing) }
+  }
+}
+
+struct SelfLibraryHeader: View {
+  let feedback: () -> Void
+
+  var body: some View {
+    SelfFlexibleRow {
+      VStack(alignment: .leading, spacing: 9) {
+        MeetPRMark(height: 20)
+        Text(selfText("tab.exercises")).font(.MeetPR.display(size: 32))
+      }
+      Spacer(minLength: 0)
+      Button(action: feedback) {
+        HStack(spacing: 6) {
+          Image(systemName: "exclamationmark.bubble")
+          Text(String(localized: "profile.feedback", bundle: .module))
+        }.font(.MeetPR.body(size: 15, weight: .semibold))
+          .padding(.horizontal, 14).frame(minHeight: 44).pickerCapsule()
+      }
+    }.padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 14)
   }
 }

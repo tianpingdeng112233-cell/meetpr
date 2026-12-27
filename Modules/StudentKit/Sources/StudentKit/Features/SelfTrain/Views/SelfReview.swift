@@ -63,7 +63,7 @@ private struct SelfAnswer: View {
         set: { value in
           var reflection = store.ledger.workout(workout.id)?.reflection ?? workout.reflection
           reflection[keyPath: path] = value.selfLimited(200)
-          store.reflect(reflection)
+          store.enqueue { await store.reflect(reflection) }
         }), axis: .vertical
     ).textFieldStyle(.plain)
   }

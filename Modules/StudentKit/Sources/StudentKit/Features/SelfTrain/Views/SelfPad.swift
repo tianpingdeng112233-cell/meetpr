@@ -16,20 +16,26 @@ struct SelfPad: View {
       VStack(spacing: 10) {
         SelfPadHeader(store: store, move: move, row: row)
         MeetPRNumberPadQuickPicks(field: .rpe, selected: row.rpe.map(selfNumber) ?? "") { value in
-          store.update {
-            $0.edit(row.id) { $0.rpe = $0.rpe == Double(value) ? nil : Double(value) }
+          store.enqueue {
+            await store.update {
+              $0.edit(row.id) { $0.rpe = $0.rpe == Double(value) ? nil : Double(value) }
+            }
           }
         }
         HStack(spacing: 8) {
           MeetPRDigitGrid(
             field: cell.weight ? .weight : .reps, onDigit: enter, onDelete: { enter("") })
           VStack(spacing: 8) {
-            Button(selfText("workout.addSet")) { selection = store.addSet(move) }
-              .disabled(move.sets.count >= 50).selfPadKey()
+            Button(selfText("workout.addSet")) {
+              store.enqueue { selection = await store.addSet(move) }
+            }
+            .disabled(move.sets.count >= 50).selfPadKey()
             ForEach([true, false], id: \.self) { upward in
               let title = selfText(upward ? "workout.fillUp" : "workout.fillDown")
               Button {
-                store.update { $0.fill(from: row.id, up: upward, weight: cell.weight) }
+                store.enqueue {
+                  await store.update { $0.fill(from: row.id, up: upward, weight: cell.weight) }
+                }
               } label: {
                 let lines = title.split(separator: " ", maxSplits: 1)
                 VStack(spacing: 2) {
@@ -43,7 +49,7 @@ struct SelfPad: View {
             }
             Button {
               if !cell.weight && input == "" { return }
-              selection = store.tick(row, move: move, keepChecked: true)
+              store.enqueue { selection = await store.tick(row, move: move, keepChecked: true) }
             } label: {
               Label(selfText("workout.complete"), systemImage: "checkmark")
                 .font(.subheadline.bold()).foregroundStyle(.white)
@@ -74,7 +80,7 @@ struct SelfPad: View {
       else { return }
     }
     input = text
-    store.update { $0.input(text, cell: cell) }
+    store.enqueue { await store.update { $0.input(text, cell: cell) } }
   }
 }
 
@@ -133,7 +139,7 @@ private struct SelfWarmupToggle: View {
   let row: SelfSet
   var body: some View {
     Button {
-      store.update { $0.edit(row.id) { $0.warmup.toggle() } }
+      store.enqueue { await store.update { $0.edit(row.id) { $0.warmup.toggle() } } }
     } label: {
       Text(selfText(row.warmup ? "workout.toWorking" : "workout.toWarmup"))
         .font(.footnote.bold()).padding(.horizontal, 12).frame(minHeight: 32)

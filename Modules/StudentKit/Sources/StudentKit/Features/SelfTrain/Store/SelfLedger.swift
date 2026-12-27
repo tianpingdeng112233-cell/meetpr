@@ -117,6 +117,7 @@ struct SelfLedger: Codable, Sendable {
     foldReflection()
     dirty[id] = nil
     // Only active belongs to this device. Keep the server's status and revision intact.
+    if change.deleted { deletions[id] = change.revision }
     workouts[id] = SelfWorkout(change)
   }
 

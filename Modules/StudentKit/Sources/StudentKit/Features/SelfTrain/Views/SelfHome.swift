@@ -3,28 +3,6 @@ import DesignSystem
 import Networking
 import SwiftUI
 
-extension SelfLedger {
-  var playDays: [SelfDayDTO] {
-    var seen = Set(days.map(\.name))
-    var derived: [SelfDayDTO] = []
-    for workout in history {
-      let name = title(workout)
-      let family = workout.exercises.first.flatMap { catalog[$0.id]?.mainLiftFamily }
-      guard !workout.name.isEmpty || family != nil, seen.insert(name).inserted else { continue }
-      derived.append(
-        SelfDayDTO(
-          id: workout.id, name: name, position: 0,
-          exerciseIds: workout.exercises.map(\.id)))
-    }
-    return days
-      + derived.reversed().enumerated().map { index, day in
-        var item = day
-        item.position = days.count + index
-        return item
-      }
-  }
-}
-
 struct SelfHome: View {
   let store: SelfTrainStore
   @State private var detail: SelfWorkout?
@@ -32,11 +10,8 @@ struct SelfHome: View {
 
   var body: some View {
     let today = SelfClock.day(.now)
-    let ledger = store.ledger
-    let history = ledger.history
-    let days = ledger.playDays
-    let latest = Dictionary(
-      history.map { (ledger.title($0), $0) }, uniquingKeysWith: { first, _ in first })
+    let home = store.home(on: today)
+    let days = home.days
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
         MeetPRMark(height: 20).padding(.bottom, 9)
@@ -44,10 +19,10 @@ struct SelfHome: View {
           Text(selfText("home.today")).font(.MeetPR.display(size: 32))
           Spacer(minLength: 0)
           Group {
-            if history.isEmpty {
+            if home.latestByDay.isEmpty {
               Text(SelfClock.date(today), format: .dateTime.month().day())
             } else {
-              Text(selfText("home.weekCount", ["n": String(ledger.weekCount(through: today))]))
+              Text(selfText("home.weekCount", ["n": String(home.weekCount)]))
             }
           }.font(.MeetPR.body(size: 14)).foregroundStyle(Color.MeetPR.textMuted)
         }
@@ -63,7 +38,7 @@ struct SelfHome: View {
           VStack(spacing: 0) {
             ForEach(days) { day in
               SelfDayRow(
-                store: store, day: day, last: latest[day.name], today: today, detail: $detail)
+                store: store, day: day, last: home.latest[day.name], today: today, detail: $detail)
               if day.id != days.last?.id { Divider().padding(.horizontal, 16) }
             }
           }.padding(.vertical, 2).selfPanel().clipShape(.rect(cornerRadius: 16))
@@ -78,7 +53,7 @@ struct SelfHome: View {
             }.disabled(!store.canCreateDay).opacity(store.canCreateDay ? 1 : 0.45).padding(.top, 12)
           }
         }
-        SelfTotalCard(data: SelfTrendData(ledger: ledger, kind: .e1rm, today: today)) {
+        SelfTotalCard(data: home.trend, plot: home.totalPlot) {
           trend = true
         }
         .padding(.top, 16)
@@ -97,7 +72,7 @@ private struct SelfWeek: View {
 
   var body: some View {
     let monday = SelfClock.monday(today)
-    let history = store.ledger.history
+    let latest = store.home(on: today).latestByDay
     let columns = size.isAccessibilitySize ? 3 : 7
     LazyVGrid(
       columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: columns),
@@ -105,10 +80,10 @@ private struct SelfWeek: View {
     ) {
       ForEach(0..<7, id: \.self) { index in
         let key = SelfClock.offset(monday, by: index)
-        let last = history.first { $0.day == key }
+        let last = latest[key]
         Button {
           if key == today && store.active != nil {
-            store.returnToWorkout()
+            store.enqueue { await store.returnToWorkout() }
           } else if let last {
             detail = last
           } else {
@@ -177,11 +152,11 @@ private struct SelfDayRow: View {
           return
         }
         if playing {
-          store.returnToWorkout()
+          store.enqueue { await store.returnToWorkout() }
         } else if let last {
           detail = last
         } else {
-          store.play(day)
+          store.enqueue { await store.play(day) }
         }
       } label: {
         SelfFlexibleRow {
@@ -219,7 +194,11 @@ private struct SelfDayRow: View {
             close += 1
             return
           }
-          if playing { store.togglePause() } else { store.play(day) }
+          if playing {
+            store.enqueue { await store.togglePause() }
+          } else {
+            store.enqueue { await store.play(day) }
+          }
         } label: {
           Image(systemName: playing && !paused ? "pause.fill" : "play.fill").font(.footnote)
             .foregroundStyle(playing ? Color.MeetPR.surfaceCard : Color.MeetPR.goldCTA)
@@ -235,7 +214,8 @@ private struct SelfDayRow: View {
       .modifier(
         AllDaySwipeDeleteModifier(
           enabled: !playing && ledger.days.contains(day), rowID: day.id, tapState: $swipe,
-          closeRequest: close, hint: nil, onDelete: { store.deleteDay(day) },
+          closeRequest: close, hint: nil,
+          onDelete: { store.enqueue { await store.deleteDay(day) } },
           actionTitle: selfText("home.delete")))
   }
 }

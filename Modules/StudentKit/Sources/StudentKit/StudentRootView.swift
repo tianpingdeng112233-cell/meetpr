@@ -10,6 +10,7 @@ import SwiftUI
 @available(iOS 17.0, macOS 14.0, *)
 public struct StudentRootView: View {
   @Environment(StudentSetSyncSession.self) private var setSyncSession: StudentSetSyncSession?
+  @Environment(SelfTrainStore.self) private var selfTrain: SelfTrainStore?
   @Environment(\.isStudentPresentationBlocked) private var ancestorPresentationBlocked
   @Environment(\.bindFirstRun) private var bindFirstRun
   @Environment(\.submitStudentAppFeedback) private var submitAppFeedback
@@ -136,18 +137,7 @@ public struct StudentRootView: View {
     self.readiness = readiness
     let resolvedVideoUploads = videoUploads ?? .demo()
     self.videoUploads = resolvedVideoUploads
-    // Every student-side logout path (profile, account security, bind gate,
-    // evaluation gate) funnels through this closure, so clearing reminders
-    // here covers them all; reconcile-on-appear handles logouts that bypass
-    // StudentKit entirely (e.g. credential expiry).
-    if let onLogout {
-      self.onLogout = { @MainActor in
-        await TrainingReminderServices.live.scheduler.clear()
-        await onLogout()
-      }
-    } else {
-      self.onLogout = nil
-    }
+    self.onLogout = onLogout
     self.onWithdrawConsent = onWithdrawConsent
     self.account = account
     self.restTimerSettings = restTimerSettings
@@ -383,6 +373,8 @@ extension StudentRootView {
         onLogout: onLogout.map { action in
           { @MainActor in
             await weekDates.flush()
+            // A gated logout can still be cancelled by either queue.
+            if selfTrain == nil { await TrainingReminderServices.live.scheduler.clear() }
             await action()
           }
         },
@@ -395,6 +387,7 @@ extension StudentRootView {
       )
       .environment(\.submitStudentAppFeedback, submitAppFeedback)
       .environment(setSyncSession)
+      .environment(selfTrain)
       .environment(meetResults)
       .environment(profileNavigation)
       .studentTabLayer(shell.layer(for: .profile), store: tabHostStore)

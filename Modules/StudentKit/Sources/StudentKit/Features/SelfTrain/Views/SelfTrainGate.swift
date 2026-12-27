@@ -10,9 +10,6 @@ import SwiftUI
   @State private var holder: SelfTrainHolder
   private var store: SelfTrainStore? { holder.store }
   @State private var wasBackgrounded = false
-  @State private var confirmLogout = false
-  @State private var uploading = false
-  @State private var coachedQueue: StudentSetSyncSession?
   @Environment(\.submitStudentAppFeedback) private var feedback
   private let demo: Bool
   private let videos: VideoUploadServices?
@@ -49,14 +46,20 @@ import SwiftUI
     self.push = push
     _holder = State(
       initialValue: SelfTrainHolder {
-        let persona = demo ? SelfDemo.launch(ProcessInfo.processInfo.arguments) : nil
-        guard !demo || persona != nil else { return nil }
-        let file = URL.documentsDirectory.appending(path: "self-train")
-          .appending(path: user.id.uuidString + "-" + (persona?.rawValue ?? "live"))
+        let root = URL.documentsDirectory.appending(path: "self-train")
+        #if DEBUG || (DEMO_MODE && DEMO_USER_STUDENT)
+          if demo, let persona = SelfDemo.launch(ProcessInfo.processInfo.arguments) {
+            return SelfTrainStore(
+              student: user.id,
+              file: root.appending(path: user.id.uuidString + "-" + persona.rawValue),
+              api: .shared, controller: controller, persona: persona, token: { "demo" })
+          }
+        #endif
+        guard !demo else { return nil }
         return SelfTrainStore(
-          student: user.id, file: file, api: .shared, controller: controller, persona: persona,
+          launching: user.id, file: root.appending(path: user.id.uuidString + "-live"),
+          api: .shared, controller: controller,
           token: {
-            if demo { return "demo" }
             let token = try await session.accessToken()
             guard try await session.currentUser().id == user.id else { throw APIError.authInvalid }
             return token
@@ -70,37 +73,45 @@ import SwiftUI
         ZStack {
           if store.choice {
             SelfChoice(store: store)
+          } else if store.ledger.mode == .independent && !store.loadedDetails {
+            ProgressView()
           } else if store.ledger.mode == .independent {
             SelfShell(
               store: store, user: user, plans: plans, logs: logs, services: services,
-              logout: checkCoachedQueue)
+              logout: { await store.requestExit(perform: onLogout) })
           } else {
-            coached(requestLogout)
+            coached { await store.requestExit(checkCoach: false, perform: onLogout) }
           }
         }
         .environment(store)
         .environment(\.submitStudentAppFeedback, demo ? { @Sendable _ in } : feedback)
         .task {
           store.stopped = false
-          store.onAccountDeleted = onLogout
+          store.coachedSession = makeCoachedSession
+          store.onAccountDeleted = { [onLogout] in
+            await TrainingReminderServices.live.scheduler.clear()
+            await onLogout()
+          }
           if pendingInvite || invitation || push != nil
             || PendingUploadFailure.shared.claim(for: store.student)
           {
-            store.goToCoach()
+            await store.goToCoach()
             invitation = false
           }
           await store.refresh(launch: true)
         }
         .onChange(of: invitation) { _, value in
           if value {
-            store.goToCoach()
+            store.enqueue { await store.goToCoach() }
             invitation = false
           }
         }
         .onChange(of: PendingUploadFailure.shared.target) {
-          store.routeUploadFailure(.shared)
+          store.enqueue { await store.routeUploadFailure(.shared) }
         }
-        .onChange(of: push) { _, route in if route != nil { store.goToCoach() } }
+        .onChange(of: push) { _, route in
+          if route != nil { store.enqueue { await store.goToCoach() } }
+        }
         .onChange(of: phase) { _, value in
           if value == .active && wasBackgrounded {
             wasBackgrounded = false
@@ -108,7 +119,10 @@ import SwiftUI
           }
           if value == .background {
             wasBackgrounded = true
-            Task { await store.flush() }
+            Task {
+              await store.finishEdits()
+              await store.flush()
+            }
           }
           if store.ring.model.phase != .idle { store.ring.setForeground(value == .active) }
         }
@@ -116,78 +130,46 @@ import SwiftUI
           if mode == .independent { store.configureRing() }
         }
         .onChange(of: store.restState, initial: true) { _, _ in store.syncRing() }
-        .onChange(of: store.ring.model.endsAt) { _, end in store.persistRing(end) }
+        .onChange(of: store.ring.model.endsAt) { _, end in
+          store.enqueue { await store.persistRing(end) }
+        }
         .onDisappear {
-          coachedQueue?.stop()
           store.stop()
         }
         .overlay {
           if store.storageError {
-            Text(StudentStrings.localized(.setSyncFailedBody)).padding().background(
-              .regularMaterial)
+            Text(selfText("storage.failed")).padding().background(.regularMaterial)
+              .allowsHitTesting(false)
           }
         }
-        .allowsHitTesting(!confirmLogout && coachedQueue?.showsLogout != true)
+        .task(id: store.ledger.mode) {
+          if store.ledger.mode == .independent {
+            await TrainingReminderBootstrap.reconcile(studentID: user.id, services: .live)
+          }
+        }
+        .allowsHitTesting(store.exitWarning == nil)
         .overlay {
-          if let coachedQueue, coachedQueue.showsLogout {
-            SetSyncLogoutDialog(session: coachedQueue)
-          } else if confirmLogout {
+          if let warning = store.exitWarning {
             SetSyncLogoutDialog(
-              count: store.unsentSets, isUnbinding: false, isUploading: uploading,
-              upload: {
-                uploading = true
-                Task {
-                  await store.flush()
-                  if store.storageError || (!store.retryable && store.pending) { uploading = false }
-                  finishLogoutIfReady()
-                }
-              },
-              logout: { Task { await onLogout() } },
-              cancel: {
-                confirmLogout = false
-                uploading = false
-              })
+              count: warning.check.pendingCount, isUnbinding: false, isUploading: warning.uploading,
+              upload: { Task { await store.uploadBeforeExit(warning) } },
+              logout: { Task { await store.confirmExit(warning) } },
+              cancel: store.cancelExit)
           }
         }
-        .onChange(of: coachedQueue?.showsLogout) { _, showing in
-          if showing == false {
-            coachedQueue?.stop()
-            coachedQueue = nil
-          }
-        }
-        .onChange(of: store.pending) { _, _ in finishLogoutIfReady() }
       } else {
         coached(onLogout)
       }
     }
   }
 
-  private func checkCoachedQueue() async {
-    do {
-      let queue: StudentSetSyncSession
-      if let videos, let runtime = videos.completionRuntime {
-        queue = try runtime.session(
-          studentID: user.id, videos: videos.manager, onLogout: requestLogout)
-      } else {
-        queue = try StudentSetSyncSession.live(
-          studentID: user.id, plans: plans, logs: logs, videos: videos?.manager,
-          onLogout: requestLogout)
-      }
-      coachedQueue = queue
-      await queue.requestLogout()
-    } catch {
-      store?.notify(StudentStrings.localized(.setSyncFailedBody))
+  private func makeCoachedSession() throws -> StudentSetSyncSession {
+    if let videos, let runtime = videos.completionRuntime {
+      return try runtime.session(
+        studentID: user.id, videos: videos.manager, onLogout: onLogout)
     }
-  }
-
-  private func finishLogoutIfReady() {
-    guard uploading, store?.pending == false, store?.needsSyncWarning == false else { return }
-    uploading = false
-    Task { await onLogout() }
-  }
-
-  private func requestLogout() async {
-    if store?.needsSyncWarning == true { confirmLogout = true } else { await onLogout() }
+    return try StudentSetSyncSession.live(
+      studentID: user.id, plans: plans, logs: logs, videos: videos?.manager, onLogout: onLogout)
   }
 }
 
@@ -214,9 +196,9 @@ extension SelfTrainStore {
       end: rest.end, seconds: rest.seconds, exercise: ledger.label(move.id), setID: rest.setID)
   }
 
-  func persistRing(_ end: Date?) {
+  func persistRing(_ end: Date?) async {
     guard let rest = restState, end != rest.end else { return }
-    update { workout in
+    await update { workout in
       if let end { workout.rest?.end = end } else { workout.rest = nil }
     }
   }

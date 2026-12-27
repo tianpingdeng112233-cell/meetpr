@@ -25,7 +25,7 @@ struct SelfModeRow: View {
           ForEach([SelfModeDTO.coached, .independent], id: \.rawValue) { mode in
             Button {
               presented = false
-              if store.ledger.mode != mode { store.choose(mode) }
+              if store.ledger.mode != mode { store.enqueue { await store.choose(mode) } }
             } label: {
               HStack {
                 Text(mode.label).bold()
@@ -58,7 +58,7 @@ struct SelfChoice: View {
         ForEach([SelfModeDTO.coached, .independent], id: \.rawValue) { mode in
           let coach = mode == .coached
           Button {
-            store.choose(mode)
+            store.enqueue { await store.choose(mode) }
           } label: {
             HStack(spacing: 16) {
               Image(systemName: coach ? "message" : "dumbbell")

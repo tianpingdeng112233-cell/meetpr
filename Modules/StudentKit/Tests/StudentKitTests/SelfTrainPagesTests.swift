@@ -15,7 +15,7 @@ import ViewInspector
       student: UUID(), file: file, api: SelfDemo.client(seed), seed: seed, token: { "demo" })
   }
 
-  @Test func homeShowsTotalAndUndoRestoresOnlyCreatedDay() throws {
+  @Test func homeShowsTotalAndUndoRestoresOnlyCreatedDay() async throws {
     let store = make(SelfDemo.regular.seed())
     defer {
       store.stop()
@@ -25,44 +25,44 @@ import ViewInspector
     _ = try home.find(text: selfText("home.total"))
     _ = try home.find(text: selfText("home.daysAgo", ["n": "2"]))
     let derived = try #require(store.ledger.playDays.first)
-    store.deleteDay(derived)
+    await store.deleteDay(derived)
     #expect(!store.undoable)
-    store.acceptSelection(derived.exerciseIds, request: .createDay, name: derived.name)
-    store.acceptSelection(derived.exerciseIds, request: .createDay, name: derived.name)
+    await store.acceptSelection(derived.exerciseIds, request: .createDay, name: derived.name)
+    await store.acceptSelection(derived.exerciseIds, request: .createDay, name: derived.name)
     let days = store.ledger.days
     #expect(days.count == 2)
     #expect(days.last?.name == String(derived.name.prefix(SelfStats.nameLimit() - 2)) + " 2")
     #expect(store.ledger.playDays.filter { $0.name == derived.name }.count == 1)
-    store.deleteDay(days[0])
+    await store.deleteDay(days[0])
     #expect(store.ledger.days.count == 1)
-    store.undo()
+    await store.undo()
     #expect(store.ledger.days == days)
     #expect(!store.showWorkout)
   }
 
-  @Test func detailUsesLastWorkoutAndPreservesOpenRows() throws {
+  @Test func detailUsesLastWorkoutAndPreservesOpenRows() async throws {
     let store = make(SelfDemo.new.seed())
     defer {
       store.stop()
       try? FileManager.default.removeItem(at: file)
     }
     for day in store.ledger.days {
-      store.play(day)
+      await store.play(day)
       let row = try #require(store.active?.sets.first)
-      store.update {
+      await store.update {
         $0.edit(row.id) { $0.reps = 0 }
         $0.check(row.id, at: .now, rest: 0)
         $0.exercises[0].sets.append(SelfSet())
       }
-      #expect(store.finish(all: true) == .ready(0))
-      store.reflect(SelfReflection(goal: "Pause"))
+      #expect(await store.finish(all: true) == .ready(0))
+      await store.reflect(SelfReflection(goal: "Pause"))
     }
     let last = try #require(store.ledger.history.first)
     let page = try SelfDayDetail(store: store, day: last.day).inspect()
     _ = try page.find(text: selfText("history.multi", ["n": "2"]))
     _ = try page.find(text: selfText("history.resumeNamed", ["name": last.name]))
     #expect(page.findAll(SelfHistoryMove.self).count == 2)
-    store.reopen(last)
+    await store.reopen(last)
     #expect(store.active?.sets.count == 2)
     #expect(store.active?.sets.first?.failed == true)
     #expect(store.active?.reflection.goal == "Pause")
@@ -101,28 +101,28 @@ extension SelfTrainPagesTests {
       text: selfText("stats.weekly"))
   }
 
-  @Test func trendUsesCalendarDistanceAndResetClearsTotal() throws {
+  @Test func trendUsesCalendarDistanceAndResetClearsTotal() async throws {
     let store = make(SelfDemo.new.seed())
     defer {
       store.stop()
       try? FileManager.default.removeItem(at: file)
     }
     let start = SelfClock.date("2026-09-01") + 43200
-    for lift in LiftFamily.allCases { store.record(lift, weight: 100, now: start) }
-    store.record(.bench, weight: 105, now: start + 86400)
-    store.record(.squat, weight: 120, now: start + 864000)
+    for lift in LiftFamily.allCases { await store.record(lift, weight: 100, now: start) }
+    await store.record(.bench, weight: 105, now: start + 86400)
+    await store.record(.squat, weight: 120, now: start + 864000)
     let trend = SelfTrendData(ledger: store.ledger, kind: .record, today: "2026-09-21")
     let plot = trend.plot(nil)
     #expect(plot.points.map(\.value) == [300, 305, 325])
     #expect(plot.nearest(0.18)?.day == "2026-09-02")
     #expect(plot.nearest(0.8)?.value == 325)
     #expect(trend.value(.squat, on: "2026-09-02") == 100)
-    store.record(.squat, weight: nil)
+    await store.record(.squat, weight: nil)
     #expect(SelfTrendData(ledger: store.ledger, kind: .record).current(nil) == nil)
     _ = try SelfTrendPage(store: store, kind: .record).inspect().find(SelfPRFields.self)
-    store.stepRecord(.squat, by: 2.5)
+    await store.stepRecord(.squat, by: 2.5)
     #expect(store.ledger.records(.squat).last?.value == 20)
-    store.stepRecord(.squat, by: -2.5)
+    await store.stepRecord(.squat, by: -2.5)
     #expect(store.ledger.records(.squat).last?.value == 17.5)
   }
 
@@ -138,10 +138,10 @@ extension SelfTrainPagesTests {
 }
 
 extension SelfTrainPagesTests {
-  @Test func glossaryAndHelpUseSharedRPEAndAllSeventeenTerms() throws {
+  @Test func glossaryAndHelpUseSharedRPEAndAllSeventeenTerms() async throws {
     let store = make(SelfDemo.new.seed())
     defer { store.stop() }
-    store.play(store.ledger.days[0])
+    await store.play(store.ledger.days[0])
     defer { try? FileManager.default.removeItem(at: file) }
     let workout = try #require(store.active)
     let move = try #require(workout.exercises.first)
@@ -194,8 +194,8 @@ extension SelfTrainPagesTests {
       try? FileManager.default.removeItem(at: file)
     }
     let day = try #require(store.ledger.days.first)
-    store.deleteDay(day)
-    store.record(.bench, weight: 77.5)
+    await store.deleteDay(day)
+    await store.record(.bench, weight: 77.5)
     await store.flush()
     #expect(!store.pending)
     await store.refresh()
@@ -277,5 +277,21 @@ extension SelfTrainPagesTests {
     await draft.submit { _ in Issue.record("Submitted without a category") }
     draft.category = .catalog
     #expect(draft.canSubmit)
+  }
+}
+
+extension SelfTrainPagesTests {
+  @Test func pickerProvidesLiveSuggestionsAndLibraryHeader() throws {
+    let seed = SelfDemo.new.seed()
+    let store = make(seed)
+    defer { store.stop() }
+    let create = try SelfExercisePicker(store: store, request: .createDay)
+      .inspect().find(ExercisePicker.self).actualView()
+    #expect(create.onSelectionChange != nil)
+    #expect(create.header == nil)
+    let browse = try SelfExercisePicker(store: store, request: .browse)
+      .inspect().find(ExercisePicker.self).actualView()
+    #expect(browse.header != nil)
+    #expect(browse.editableTitle == nil)
   }
 }

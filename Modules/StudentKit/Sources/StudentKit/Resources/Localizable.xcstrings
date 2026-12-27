@@ -39427,6 +39427,29 @@
         }
       }
     },
+    "student.selfTrain.storage.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在手机上保存训练数据。请检查剩余空间后重试，退出可能会丢失未保存的修改。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save training data on this device. Check available storage and try again. Quitting may discard unsaved changes."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法在手機上儲存訓練資料。請檢查剩餘空間後再試，離開可能會遺失未儲存的修改。"
+          }
+        }
+      }
+    },
     "student.selfTrain.mode.question": {
       "extractionState": "manual",
       "localizations": {

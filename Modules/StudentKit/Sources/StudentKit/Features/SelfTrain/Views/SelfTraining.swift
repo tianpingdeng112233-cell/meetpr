@@ -92,7 +92,7 @@ struct SelfTraining: View {
           count: confirmation, cancel: { self.confirmation = nil },
           complete: { always in
             self.confirmation = nil
-            if always { store.commit { $0.completeAll = true } }
+            if always { store.enqueue { _ = await store.commit { $0.completeAll = true } } }
             finish(all: true)
           })
       }
@@ -100,7 +100,7 @@ struct SelfTraining: View {
     #if os(iOS)
       .fullScreenCover(item: $filming) { capture in
         SelfCamera(capture: capture) {
-          store.update { $0.edit(capture.id) { $0.filmed = true } }
+          store.enqueue { await store.update { $0.edit(capture.id) { $0.filmed = true } } }
           store.notify(selfText("workout.savedVideo"))
         }
       }
@@ -109,14 +109,16 @@ struct SelfTraining: View {
 
   private func finish(all: Bool) {
     focus = nil
-    switch store.finish(all: all) {
-    case .needsReps(let id):
-      let target = workout.exercises.first { $0.sets.contains(where: { $0.id == id }) }
-      store.update { $0.expand(target?.id) }
-      cell = SelfCell(id: id, weight: false)
-      store.notify(selfText("workout.fillReps"))
-    case .confirm(let count): confirmation = count
-    case .ready, .empty: break
+    store.enqueue {
+      switch await store.finish(all: all) {
+      case .needsReps(let id):
+        let target = workout.exercises.first { $0.sets.contains(where: { $0.id == id }) }
+        store.enqueue { await store.update { $0.expand(target?.id) } }
+        cell = SelfCell(id: id, weight: false)
+        store.notify(selfText("workout.fillReps"))
+      case .confirm(let count): confirmation = count
+      case .ready, .empty: break
+      }
     }
   }
 }
@@ -144,13 +146,19 @@ struct SelfWorkoutHeader: View {
                 text: Binding(
                   get: { workout.name },
                   set: { value in
-                    store.update { $0.name = value.selfLimited(SelfStats.nameLimit()) }
+                    store.enqueue {
+                      await store.update { $0.name = value.selfLimited(SelfStats.nameLimit()) }
+                    }
                   }),
                 prompt: Text(store.ledger.title(workout)).foregroundStyle(Color.MeetPR.textPrimary)
               )
               .focused(focus, equals: workout.id)
               .onSubmit {
-                store.update { $0.name = $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+                store.enqueue {
+                  await store.update {
+                    $0.name = $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                  }
+                }
               }
               .textFieldStyle(.plain).multilineTextAlignment(.center).font(.headline)
             }
@@ -175,7 +183,9 @@ struct SelfWorkoutHeader: View {
       .confirmationDialog(
         selfText("workout.discard"), isPresented: $discard, titleVisibility: .hidden
       ) {
-        Button(selfText("workout.discard"), role: .destructive, action: store.discard)
+        Button(
+          selfText("workout.discard"), role: .destructive,
+          action: { store.enqueue { await store.discard() } })
         Button(selfText("workout.cancel"), role: .cancel) {}
       }
   }
@@ -191,7 +201,9 @@ private struct SelfNote: View {
       text: Binding(
         get: { move.note },
         set: { text in
-          store.update { $0.changeMove(move.id) { $0.note = text.selfLimited(200) } }
+          store.enqueue {
+            await store.update { $0.changeMove(move.id) { $0.note = text.selfLimited(200) } }
+          }
         }), axis: .vertical
     )
     .focused(focus, equals: move.id).textFieldStyle(.plain).font(.subheadline)
@@ -214,7 +226,7 @@ private struct SelfExerciseTitle: View {
         return
       }
       cell = nil
-      store.update { $0.expand(move.collapsed ? move.id : nil) }
+      store.enqueue { await store.update { $0.expand(move.collapsed ? move.id : nil) } }
     } label: {
       VStack(alignment: .leading, spacing: 5) {
         HStack {
@@ -246,15 +258,17 @@ private struct SelfExerciseTitle: View {
         hint: nil,
         onDelete: {
           cell = nil
-          store.update(undo: selfText("workout.removed", ["name": label])) {
-            $0.exercises.removeAll { $0.id == move.id }
+          store.enqueue {
+            await store.update(undo: selfText("workout.removed", ["name": label])) {
+              $0.exercises.removeAll { $0.id == move.id }
+            }
           }
         }, actionTitle: selfText("workout.remove"))
     )
     .draggable(move.id.uuidString)
     .dropDestination(for: String.self) { items, _ in
       guard let raw = items.first, let id = UUID(uuidString: raw) else { return false }
-      store.update { $0.move(id, to: move.id) }
+      store.enqueue { await store.update { $0.move(id, to: move.id) } }
       return true
     }
     .clipShape(
@@ -274,7 +288,7 @@ private struct SelfExerciseFooter: View {
   var body: some View {
     HStack(spacing: 10) {
       Button {
-        cell = store.addSet(move)
+        store.enqueue { cell = await store.addSet(move) }
       } label: {
         Text(selfText("workout.addSet")).frame(maxWidth: .infinity, minHeight: 44)
           .background(Color.MeetPR.surfaceKey, in: .rect(cornerRadius: 10))

@@ -31,6 +31,7 @@ private enum ComplianceEntry: String, CaseIterable {
 
 private struct ComplianceSettingsRows: View {
   let onWithdrawConsent: (@MainActor () async -> Void)?
+  @Environment(SelfTrainStore.self) private var selfTrain: SelfTrainStore?
   @Environment(StudentSetSyncSession.self) private var setSync: StudentSetSyncSession?
   @Environment(\.openURL) private var openURL
   @State private var destination: ComplianceEntry?
@@ -56,7 +57,9 @@ private struct ComplianceSettingsRows: View {
           MyProfileDivider()
           PrivacyWithdrawalRow(isPresented: $confirmsWithdrawal) {
             Task {
-              if let setSync {
+              if let selfTrain {
+                await selfTrain.requestExit(session: setSync, perform: onWithdrawConsent)
+              } else if let setSync {
                 await setSync.requestLogout(perform: onWithdrawConsent)
               } else {
                 await onWithdrawConsent()

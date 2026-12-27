@@ -25,7 +25,7 @@ struct SelfSetLine: View {
           close += 1
           return
         }
-        cell = store.tick(row, move: move)
+        store.enqueue { cell = await store.tick(row, move: move) }
       } label: {
         SelfCheck(row: row, number: move.number(row))
           .frame(width: 44, height: 44).contentShape(.rect)
@@ -80,8 +80,10 @@ struct SelfSetLine: View {
           closeRequest: close, hint: nil,
           onDelete: {
             cell = nil
-            store.update(undo: selfText("workout.setDeleted")) {
-              $0.changeMove(move.id) { $0.sets.removeAll { $0.id == row.id } }
+            store.enqueue {
+              await store.update(undo: selfText("workout.setDeleted")) {
+                $0.changeMove(move.id) { $0.sets.removeAll { $0.id == row.id } }
+              }
             }
           })
       )

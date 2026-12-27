@@ -17,36 +17,55 @@ extension SelfLedger {
   }
 
   func personalBest(_ move: SelfMove, in workout: SelfWorkout) -> Double? {
-    guard let exercise = catalog[move.id], exercise.mainLiftFamily != nil,
-      let first = workout.records(for: move.id).map(\.timestamp).min(),
-      let best = move.top?.weight
-    else { return nil }
-    let previous: Double?
-    if let lift = SelfRecord.lift(exercise) {
-      previous = SelfRecord.replay(timeline(lift).filter { $0.timestamp < first }).last?.value
-    } else {
-      previous = history.flatMap { $0.records(for: move.id) }.filter { $0.timestamp < first }.map(
-        \.weight
-      )
-      .max()
+    guard let exercise = catalog[move.id], exercise.mainLiftFamily != nil else { return nil }
+    let lift = SelfRecord.lift(exercise)
+    let previous = history.filter { $0.id != workout.id }.flatMap { $0.records(for: move.id) }
+    let edits = entries.filter { $0.lift == lift }.map {
+      SelfRecord(timestamp: $0.recordedAt, weight: $0.weightKg, manual: true)
     }
-    guard let previous, best > previous else { return nil }
-    return best
+    let baseline = (previous + edits).sorted { $0.timestamp < $1.timestamp }
+    var index = 0
+    var current: Double?
+    var award: Double?
+    for row in workout.records(for: move.id).sorted(by: { $0.timestamp < $1.timestamp }) {
+      while index < baseline.count, baseline[index].timestamp <= row.timestamp {
+        let event = baseline[index]
+        current = event.manual ? event.value : max(current ?? 0, event.weight)
+        index += 1
+      }
+      // The first workout alone does not establish a prior personal best to beat.
+      if let threshold = current, row.weight > threshold {
+        award = max(award ?? 0, row.weight)
+        current = row.weight
+      }
+    }
+    return award
   }
 
-  func estimates() -> SelfEstimates {
+  func estimates(history: [SelfWorkout]? = nil) -> SelfEstimates {
     var series = SelfEstimates()
-    for workout in history.reversed() {
+    struct Estimate {
+      let time: Date
+      let day: String
+      let lift: LiftFamily
+      let value: Double
+    }
+    var events: [Estimate] = []
+    for workout in (history ?? self.history).reversed() {
       for move in workout.exercises {
         guard let exercise = catalog[move.id],
           let family = resolveCompetitionFamily(exercise: exercise, onboarding: nil)
         else { continue }
         for row in move.working {
           if let value = SelfEstimates.estimate(row, family: family) {
-            series.add(value, for: family, on: workout.day)
+            events.append(
+              Estimate(time: workout.recordTime(row), day: workout.day, lift: family, value: value))
           }
         }
       }
+    }
+    for event in events.sorted(by: { $0.time < $1.time }) {
+      series.add(event.value, for: event.lift, on: event.day)
     }
     return series
   }
@@ -64,7 +83,7 @@ extension SelfLedger {
         return move.checked.enumerated().map { index, row in
           let fields: [String] = [
             workout.day, exercise?.name ?? move.id.uuidString,
-            exercise?.nameEn ?? "", String(index + 1), row.weight.map(selfNumber) ?? "",
+            exercise?.nameEn ?? "", String(index), row.weight.map(selfNumber) ?? "",
             String(row.reps ?? 0), row.rpe.map(selfNumber) ?? "", "true", String(row.failed),
             "true",
           ]
@@ -76,7 +95,7 @@ extension SelfLedger {
 }
 
 extension SelfTrainStore {
-  func record(_ lift: LiftFamily, weight: Double?, now: Date = .now) {
+  func record(_ lift: LiftFamily, weight: Double?, now: Date = .now) async {
     let day = SelfClock.day(now)
     let last = ledger.entries.filter { $0.lift == lift && $0.entryDate == day }.max {
       $0.recordedAt < $1.recordedAt
@@ -95,7 +114,7 @@ extension SelfTrainStore {
     let entry = SelfPRDTO(
       id: reuse ?? UUID(), lift: lift, entryDate: day,
       weightKg: (min(999, max(0, weight ?? 0)) * 100).rounded() / 100, recordedAt: now)
-    commit {
+    await commit {
       $0.entries.removeAll { $0.id == entry.id }
       $0.entries.append(entry)
       $0.dirtyEntries.insert(entry.id)
@@ -105,10 +124,10 @@ extension SelfTrainStore {
 
   var canCreateDay: Bool { ledger.days.count < 50 }
 
-  func setDay(_ day: SelfDayDTO, remove: Bool = false) {
+  func setDay(_ day: SelfDayDTO, remove: Bool = false) async {
     guard remove || canCreateDay || ledger.days.contains(where: { $0.id == day.id })
     else { return }
-    commit {
+    await commit {
       $0.days.removeAll { $0.id == day.id }
       if !remove {
         $0.days.append(day)

@@ -14,17 +14,17 @@ extension SelfTrainRecoveryTests {
     let store = SelfTrainStore(
       student: UUID(), file: file, api: SelfDemo.client(seed), seed: seed, token: { "demo" })
     defer { store.stop() }
-    store.play(seed.days[0])
+    await store.play(seed.days[0])
     let workout = try #require(store.active)
-    store.play(seed.days[1])
+    await store.play(seed.days[1])
     let tombstone = try #require(store.ledger.dirty[workout.id])
     await store.flush()
     #expect(store.ledger.dirty[workout.id] == nil)
-    store.undo()
+    await store.undo()
     #expect(store.active?.revision == tombstone + 1)
   }
 
-  @Test func backfillFailureAndAutomaticClose() throws {
+  @Test func backfillFailureAndAutomaticClose() async throws {
     let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: file) }
     let seed = SelfDemo.new.seed()
@@ -33,11 +33,11 @@ extension SelfTrainRecoveryTests {
     defer { store.stop() }
     let today = SelfClock.day(.now)
     let yesterday = SelfClock.offset(today, by: -1)
-    store.play(seed.days[0], past: SelfClock.offset(today, by: 1))
+    await store.play(seed.days[0], past: SelfClock.offset(today, by: 1))
     #expect(store.active == nil)
-    store.play(seed.days[0], past: yesterday)
+    await store.play(seed.days[0], past: yesterday)
     let row = try #require(store.active?.sets.first)
-    store.update {
+    await store.update {
       $0.edit(row.id) {
         $0.weight = 165
         $0.reps = 0
@@ -45,7 +45,7 @@ extension SelfTrainRecoveryTests {
       $0.check(row.id, at: .now, rest: 120)
     }
     #expect(store.active?.rest == nil)
-    store.closeIfNeeded(at: .now + 86400)
+    await store.closeIfNeeded(at: .now + 86400)
     let completed = try #require(store.ledger.history.first)
     #expect(completed.day == yesterday)
     #expect(completed.minutes == nil)
@@ -54,26 +54,26 @@ extension SelfTrainRecoveryTests {
     #expect(completed.checked.first?.failed == true)
     #expect(store.ledger.records(.squat).isEmpty)
     #expect(store.ledger.estimates().best(.squat, on: yesterday) == nil)
-    store.repeatLast(completed)
+    await store.repeatLast(completed)
     #expect(store.active?.sets.first?.weight == 165)
     #expect(store.active?.sets.first?.reps == nil)
-    store.closeIfNeeded(at: .now + 86400)
+    await store.closeIfNeeded(at: .now + 86400)
     #expect(store.active == nil)
     #expect(store.ledger.history.count == 1)
   }
 
-  @Test func manualPRCoalescesAndClearRemovesValue() {
+  @Test func manualPRCoalescesAndClearRemovesValue() async {
     let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: file) }
     let seed = SelfDemo.regular.seed()
     let store = SelfTrainStore(
       student: UUID(), file: file, api: SelfDemo.client(seed), seed: seed, token: { "demo" })
     defer { store.stop() }
-    store.record(.squat, weight: 165)
-    store.record(.squat, weight: 180)
+    await store.record(.squat, weight: 165)
+    await store.record(.squat, weight: 180)
     #expect(store.ledger.entries.count == 1)
     #expect(store.ledger.records(.squat).last?.value == 180)
-    store.record(.squat, weight: nil)
+    await store.record(.squat, weight: nil)
     #expect(store.ledger.entries.count == 1)
     #expect(store.ledger.records(.squat).last?.value == nil)
   }
@@ -179,7 +179,7 @@ extension SelfTrainRecoveryTests {
     #expect(store.scheduled == nil)
     #expect(!store.retryable)
     #expect(store.ledger.dirty.keys.sorted() == [first.id])
-    store.update { $0.name = "Edited" }
+    await store.update { $0.name = "Edited" }
     await store.flush()
     #expect(await server.attempted.count == 3)
     store.stop()
@@ -190,17 +190,17 @@ extension SelfTrainRecoveryTests {
     #expect(next.active?.name == "Edited")
   }
 
-  @Test func discardResumeRestoresFinishedWorkoutAfterRelaunch() throws {
+  @Test func discardResumeRestoresFinishedWorkoutAfterRelaunch() async throws {
     let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: file) }
     let store = SelfTrainStore(
       student: UUID(), file: file, api: .shared, persona: .new, token: { "demo" })
-    store.play(store.ledger.days[0])
-    store.update { $0.exercises[0].sets[0].reps = 6 }
-    #expect(store.finish(all: true) == .ready(1))
+    await store.play(store.ledger.days[0])
+    await store.update { $0.exercises[0].sets[0].reps = 6 }
+    #expect(await store.finish(all: true) == .ready(1))
     let original = try #require(store.ledger.history.first)
-    store.reopen(original)
-    store.update {
+    await store.reopen(original)
+    await store.update {
       $0.name = "Edited"
       $0.exercises[0].sets[0].reps = 8
     }
@@ -210,7 +210,7 @@ extension SelfTrainRecoveryTests {
     defer { next.stop() }
     #expect(next.ledger.resumedFrom?.id == original.id)
     let revision = try #require(next.active?.revision)
-    next.discard()
+    await next.discard()
     #expect(next.active == nil)
     #expect(!next.undoable)
     let restored = try #require(next.ledger.history.first)

@@ -55,8 +55,9 @@ struct SelfShell: View {
         HStack {
           Text(text)
           if store.undoable {
-            Button(selfText("home.undo"), action: store.undo).bold().foregroundStyle(
-              Color.MeetPR.exerciseStart)
+            Button(selfText("home.undo"), action: { store.enqueue { await store.undo() } }).bold()
+              .foregroundStyle(
+                Color.MeetPR.exerciseStart)
           }
         }
         .padding(.horizontal, 18).frame(minHeight: 46)
@@ -89,7 +90,7 @@ private struct SelfNavigation: View {
           let paused = store.active?.pausedAt != nil
           Button {
             if live {
-              store.togglePause()
+              store.enqueue { await store.togglePause() }
             } else {
               store.picker = .start
             }
@@ -131,7 +132,7 @@ struct SelfLiveCard: View {
       workout.exercises.first { $0.sets.contains(where: { $0.completed == nil }) }
       ?? workout.exercises.last
     Button {
-      store.returnToWorkout()
+      store.enqueue { await store.returnToWorkout() }
     } label: {
       SelfFlexibleRow {
         VStack(alignment: .leading, spacing: 7) {

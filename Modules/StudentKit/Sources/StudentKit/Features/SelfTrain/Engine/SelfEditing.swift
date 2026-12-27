@@ -42,24 +42,24 @@ extension SelfTrainStore {
     return accessory ? ring.settings.accessorySeconds : ring.settings.mainSeconds
   }
 
-  func addSet(_ move: SelfMove) -> SelfCell? {
+  func addSet(_ move: SelfMove) async -> SelfCell? {
     guard move.sets.count < 50 else { return nil }
     let last = move.sets.last
     let row = SelfSet(weight: last?.weight, reps: last?.reps, suggested: true, suggestedReps: true)
-    update { $0.changeMove(move.id) { $0.sets.append(row) } }
+    await update { $0.changeMove(move.id) { $0.sets.append(row) } }
     return SelfCell(id: row.id, weight: true)
   }
 
-  func tick(_ row: SelfSet, move: SelfMove, keepChecked: Bool = false) -> SelfCell? {
+  func tick(_ row: SelfSet, move: SelfMove, keepChecked: Bool = false) async -> SelfCell? {
     guard
       let current = editingWorkout?.exercises.first(where: { $0.id == move.id })?
         .sets.first(where: { $0.id == row.id })
     else { return nil }
     guard current.reps != nil else {
-      return SelfCell(id: current.id, weight: current.weight == nil)
+      return SelfCell(id: current.id, weight: false)
     }
     let duration = restSeconds(move.id)
-    update { $0.check(row.id, at: .now, rest: duration, keepChecked: keepChecked) }
+    await update { $0.check(row.id, at: .now, rest: duration, keepChecked: keepChecked) }
     return nil
   }
 }
