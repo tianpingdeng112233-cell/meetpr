@@ -15,44 +15,23 @@ struct ExercisePicker: View {
   let emptyAction: String
   let actionTitle: (Int) -> String
   let source: Source
+  /// While the text is empty the field shows `title`, so a caller can derive it from the selection.
   var editableTitle: Binding<String>?
+  /// Replaces the close button, title and feedback row, for example on a tab page.
+  var header: AnyView?
   var showsClose = true
   var bottomNavigationInset: CGFloat = 0
   let onComplete: ([Exercise]) -> Void
   let onClose: () -> Void
   let onFeedback: (String?) -> Void
+  var onSelectionChange: (([UUID]) -> Void)?
   @State var state = ExercisePickerState()
   @State private var filters = false
   @State private var message: String?
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 0) {
-        ZStack(alignment: .leading) {
-          Color.clear.frame(height: 44)
-          if showsClose {
-            Button(StudentStrings.localized(.calendarClose), systemImage: "xmark", action: onClose)
-              .labelStyle(.iconOnly).frame(width: 44, height: 44)
-              .background(Color.MeetPR.surfaceCard, in: .circle)
-          }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-        if let editableTitle {
-          TextField(title, text: editableTitle)
-            .multilineTextAlignment(.center).textFieldStyle(.plain).font(.headline)
-        } else {
-          Text(title).font(.MeetPR.body(size: 17, weight: .bold))
-            .multilineTextAlignment(.center).layoutPriority(1)
-        }
-        Button {
-          onFeedback(nil)
-        } label: {
-          HStack(spacing: 6) {
-            Image(systemName: "exclamationmark.bubble")
-            Text(String(localized: "profile.feedback", bundle: .module))
-          }.font(.MeetPR.body(size: 15, weight: .semibold))
-            .padding(.horizontal, 14).frame(minHeight: 44).pickerCapsule()
-        }.frame(maxWidth: .infinity, alignment: .trailing)
-      }.padding(.horizontal, 14).padding(.vertical, 10)
+      if let header { header } else { titleBar }
       HStack(spacing: 10) {
         Image(systemName: "magnifyingglass").foregroundStyle(Color.MeetPR.textSecondary)
         TextField(
@@ -83,6 +62,7 @@ struct ExercisePicker: View {
       }
     }
     .padding(.bottom, bottomNavigationInset)
+    .onChange(of: state.selected) { _, ids in onSelectionChange?(ids) }
     .buttonStyle(.plain)
     .foregroundStyle(Color.MeetPR.textPrimary)
     .background(Color.MeetPR.bgBase.ignoresSafeArea())
@@ -99,6 +79,43 @@ struct ExercisePicker: View {
           }
       }
     }
+  }
+
+  private var titleBar: some View {
+    HStack(spacing: 0) {
+      ZStack(alignment: .leading) {
+        Color.clear.frame(height: 44)
+        if showsClose {
+          Button(StudentStrings.localized(.calendarClose), systemImage: "xmark", action: onClose)
+            .labelStyle(.iconOnly).frame(width: 44, height: 44)
+            .background(Color.MeetPR.surfaceCard, in: .circle)
+        }
+      }.frame(maxWidth: .infinity, alignment: .leading)
+      if let editableTitle {
+        HStack(spacing: 5) {
+          TextField(
+            title, text: editableTitle,
+            prompt: Text(title).foregroundStyle(Color.MeetPR.textPrimary)
+          )
+          .multilineTextAlignment(.center).textFieldStyle(.plain)
+          .font(.MeetPR.body(size: 17, weight: .bold)).fixedSize()
+          Image(systemName: "pencil").font(.footnote.weight(.semibold))
+            .foregroundStyle(Color.MeetPR.textMuted).accessibilityHidden(true)
+        }.frame(minHeight: 44).layoutPriority(1)
+      } else {
+        Text(title).font(.MeetPR.body(size: 17, weight: .bold))
+          .multilineTextAlignment(.center).layoutPriority(1)
+      }
+      Button {
+        onFeedback(nil)
+      } label: {
+        HStack(spacing: 6) {
+          Image(systemName: "exclamationmark.bubble")
+          Text(String(localized: "profile.feedback", bundle: .module))
+        }.font(.MeetPR.body(size: 15, weight: .semibold))
+          .padding(.horizontal, 14).frame(minHeight: 44).pickerCapsule()
+      }.frame(maxWidth: .infinity, alignment: .trailing)
+    }.padding(.horizontal, 14).padding(.vertical, 10)
   }
 }
 
