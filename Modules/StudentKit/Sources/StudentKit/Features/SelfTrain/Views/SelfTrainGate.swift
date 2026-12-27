@@ -9,6 +9,7 @@ import SwiftUI
   @Binding private var invitation: Bool
   @State private var holder: SelfTrainHolder
   private var store: SelfTrainStore? { holder.store }
+  @State private var openedCoach = false
   @State private var wasBackgrounded = false
   @Environment(\.submitStudentAppFeedback) private var feedback
   private let demo: Bool
@@ -71,6 +72,14 @@ import SwiftUI
     Group {
       if let store {
         ZStack {
+          SelfCoachLayer(store: store, opened: $openedCoach) {
+            let root = coached { await store.requestExit(checkCoach: false, perform: onLogout) }
+            #if os(iOS)
+              SelfCoachHost(store: store, content: root)
+            #else
+              root
+            #endif
+          }
           if store.choice {
             SelfChoice(store: store)
           } else if store.ledger.mode == .independent && !store.loadedDetails {
@@ -79,8 +88,6 @@ import SwiftUI
             SelfShell(
               store: store, user: user, plans: plans, logs: logs, services: services,
               logout: { await store.requestExit(perform: onLogout) })
-          } else {
-            coached { await store.requestExit(checkCoach: false, perform: onLogout) }
           }
         }
         .environment(store)
@@ -131,7 +138,8 @@ import SwiftUI
         }
         .onChange(of: store.restState, initial: true) { _, _ in store.syncRing() }
         .onChange(of: store.ring.model.endsAt) { _, end in
-          store.enqueue { await store.persistRing(end) }
+          let trigger = store.ringTrigger
+          store.enqueue { await store.persistRing(end, for: trigger) }
         }
         .onDisappear {
           store.stop()
@@ -173,6 +181,11 @@ import SwiftUI
   }
 }
 
+struct SelfRingTrigger: Equatable {
+  let setID: UUID
+  let checkedAt: Date
+}
+
 extension SelfTrainStore {
   var unsentSets: Int {
     max(1, ledger.dirty.keys.reduce(0) { $0 + (ledger.workout($1)?.checked.count ?? 0) })
@@ -183,7 +196,19 @@ extension SelfTrainStore {
     return active?.rest
   }
 
+  private var currentTrigger: SelfRingTrigger? {
+    guard let rest = restState,
+      let tick = active?.checked.first(where: { $0.id == rest.setID })?.completed
+    else { return nil }
+    return SelfRingTrigger(setID: rest.setID, checkedAt: tick)
+  }
+
   func syncRing() {
+    // An adjusted deadline is an output of this timer. Replaying its disk
+    // acknowledgement would overwrite a subsequent adjustment or stop.
+    let trigger = currentTrigger
+    guard trigger != ringTrigger else { return }
+    ringTrigger = trigger
     guard let rest = restState, rest.end > .now,
       let move = active?.exercises.first(where: { $0.sets.contains(where: { $0.id == rest.setID }) }
       )
@@ -196,8 +221,8 @@ extension SelfTrainStore {
       end: rest.end, seconds: rest.seconds, exercise: ledger.label(move.id), setID: rest.setID)
   }
 
-  func persistRing(_ end: Date?) async {
-    guard let rest = restState, end != rest.end else { return }
+  func persistRing(_ end: Date?, for trigger: SelfRingTrigger?) async {
+    guard trigger == currentTrigger, let rest = restState, end != rest.end else { return }
     await update { workout in
       if let end { workout.rest?.end = end } else { workout.rest = nil }
     }

@@ -11,13 +11,19 @@ struct SelfLedger: Codable, Sendable {
   }
   private enum CodingKeys: CodingKey {
     case slots, mode, available, needsChoice, modePending, days, entries, dirtyDays, dirtyEntries
-    case active, resumedFrom, dirty, deletions, cursor, completeAll, reflectionEdit
+    case active, resumedFrom, dirty, deletions, cursor, completeAll, reflectionEdit, deferred
   }
   struct ReflectionEdit: Codable, Sendable {
     let id: UUID
     let revision: Int
     let reflection: SelfReflection
   }
+  // Saved atomically with the cursor, including across a restart before the PUT returns.
+  private struct Remote: Codable, Sendable {
+    let revision: Int
+    let workout: SelfWorkout?
+  }
+  private var deferred: [UUID: Remote]?
   var reflectionEdit: ReflectionEdit?
   var slots = Slots()
   var mode = SelfModeDTO.coached
@@ -102,13 +108,35 @@ struct SelfLedger: Codable, Sendable {
 
   mutating func merge(_ change: SelfChangeDTO, conflict: Bool = false) {
     let id = change.id
-    if let revision = deletions[id] {
-      if change.revision < revision || (change.revision == revision && !change.deleted) { return }
-      deletions[id] = nil
+    if let deleted = deletions[id], change.revision <= deleted { return }
+    if !conflict {
+      guard change.revision > (workout(id)?.revision ?? 0) else { return }
+      if let pending = dirty[id] {
+        if change.revision > max(pending, deferred?[id]?.revision ?? 0) {
+          if deferred == nil { deferred = [:] }
+          deferred?[id] = Remote(revision: change.revision, workout: SelfWorkout(change))
+        }
+        return
+      }
     }
-    if !conflict && (dirty[id] != nil || (workout(id)?.revision ?? 0) >= change.revision) {
-      return
+    let incoming = Remote(revision: change.revision, workout: SelfWorkout(change))
+    if let newer = deferred?.removeValue(forKey: id), newer.revision > change.revision {
+      apply(newer, to: id)
+    } else {
+      apply(incoming, to: id)
     }
+  }
+
+  mutating func acknowledge(_ id: UUID, revision: Int) {
+    guard dirty[id] == revision else { return }
+    dirty[id] = nil
+    if workout(id) == nil { deletions[id] = revision }
+    if let newer = deferred?.removeValue(forKey: id), newer.revision > revision {
+      apply(newer, to: id)
+    }
+  }
+
+  private mutating func apply(_ change: Remote, to id: UUID) {
     if activeID == id, var current = active {
       current.revision = change.revision
       save(current)
@@ -116,9 +144,10 @@ struct SelfLedger: Codable, Sendable {
     }
     foldReflection()
     dirty[id] = nil
-    // Only active belongs to this device. Keep the server's status and revision intact.
-    if change.deleted { deletions[id] = change.revision }
-    workouts[id] = SelfWorkout(change)
+    deletions[id] = change.workout == nil ? change.revision : nil
+    var remote = change.workout
+    remote?.retainDraft(from: workouts[id])
+    workouts[id] = remote
   }
 
   mutating func apply(_ profile: SelfProfileDTO) {

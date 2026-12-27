@@ -17,6 +17,7 @@ import Observation
   let api: APIClient
   let token: @Sendable () async throws -> String
   let ring: RestRingSession
+  @ObservationIgnored var ringTrigger: SelfRingTrigger?
   private(set) var ledger: SelfLedger
   private var unsavedEdit: SelfWorkout?
   private var writeFailed = false
@@ -213,6 +214,22 @@ extension SelfTrainStore {
     schedule()
   }
 
+  // After a cross-device merge, drafts may exceed the upload limits.
+  // Keep all local rows editable and only reject checks that exceed the wire format.
+  private func fitsUploadLimits(_ workout: SelfWorkout) -> Bool {
+    if workout.exercises.count > 30 && workout.exercises.filter({ !$0.checked.isEmpty }).count > 30
+    {
+      notify(selfText("exerciseLimit"))
+      return false
+    }
+    if workout.exercises.contains(where: { $0.sets.count > 50 && $0.checked.count > 50 }) {
+      let limit = selfText("workout.sets", ["n": "50"])
+      notify(StudentStrings.replacing(.cameraRecorderComponents001, values: [limit]))
+      return false
+    }
+    return true
+  }
+
   func update(undo message: String? = nil, _ change: (inout SelfWorkout) -> Void) async {
     guard var value = editingWorkout else { return }
     let old = value
@@ -220,7 +237,7 @@ extension SelfTrainStore {
     if let trigger = value.rest?.setID, !value.checked.contains(where: { $0.id == trigger }) {
       value.rest = nil
     }
-    guard value != old || unsavedEdit != nil else { return }
+    guard value != old || unsavedEdit != nil, fitsUploadLimits(value) else { return }
     guard await commit({ $0.save(value) }) else {
       // Preserve input for a retry, but never replay a failed deletion or check on a later tap.
       if value.exercises.map(\.id) == old.exercises.map(\.id),
@@ -241,6 +258,7 @@ extension SelfTrainStore {
     let old = value
     let result = value.complete(at: now, all: all)
     guard case .ready(let count) = result else { return result }
+    guard fitsUploadLimits(value) else { return .empty }
     let source = ledger.resumedFrom
     guard
       await commit({
@@ -249,7 +267,9 @@ extension SelfTrainStore {
       })
     else { return .empty }
     clearNotice()
-    if count > 0 { notify(selfText("workout.filled", ["n": String(count)]), undo: old) }
+    if value.checked.count > old.checked.count {
+      notify(selfText("workout.filled", ["n": String(count)]), undo: old)
+    }
     if undoable { undoSource = source }
     rewardID = value.id
     reviewing = false

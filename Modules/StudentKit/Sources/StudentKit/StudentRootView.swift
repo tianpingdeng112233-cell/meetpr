@@ -43,6 +43,12 @@ public struct StudentRootView: View {
   private let restTimerSettings: any StudentRestTimerSettingsStoring
   private let restTimerActivityController: any RestTimerActivityControlling
   @Binding private var pushRoute: PushRouteIntent?
+  private var visiblePush: PushRouteIntent? {
+    selfTrain?.coachVisible == false ? nil : pushRoute
+  }
+  private var visibleFailure: UploadFailureDestination? {
+    selfTrain?.coachVisible == false ? nil : PendingUploadFailure.shared.target
+  }
   @State private var feedbackViewModel: FeedbackInboxViewModel
   @State private var evaluationSummaryViewModel: StudentEvaluationSummaryViewModel
   @State private var notifications: StudentNotificationsCoordinator?
@@ -462,7 +468,7 @@ extension StudentRootView {
     .task {
       await weightEntry.load()
       guard invitation == nil else { return }
-      handlePushRoute(pushRoute)
+      handlePushRoute(visiblePush)
       await TrainingReminderBootstrap.reconcile(
         studentID: studentID,
         services: .live
@@ -480,8 +486,9 @@ extension StudentRootView {
       }
       await runImportedHistoryBackfill()
     }
-    .onChange(of: PendingUploadFailure.shared.target, initial: true) {
-      guard invitation == nil, let destination = PendingUploadFailure.shared.consume(for: studentID)
+    .onChange(of: visibleFailure, initial: true) {
+      guard visibleFailure != nil, invitation == nil,
+        let destination = PendingUploadFailure.shared.consume(for: studentID)
       else {
         return
       }
@@ -505,7 +512,7 @@ extension StudentRootView {
         Analytics.shared.screen(.account)
       }
     }
-    .onChange(of: pushRoute) { _, route in
+    .onChange(of: visiblePush) { _, route in
       handlePushRoute(route)
     }
     .onChange(of: scenePhase) { _, phase in

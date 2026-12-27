@@ -165,11 +165,7 @@ extension SelfTrainStore {
       body: ledger.workout(id)?.payload, token: token())
     guard !stopped, ledger.dirty[id] == revision else { return }
     guard let remote else {
-      await commit {
-        guard $0.dirty[id] == revision else { return }
-        if $0.workout(id) == nil { $0.deletions[id] = revision }
-        $0.dirty[id] = nil
-      }
+      await commit { $0.acknowledge(id, revision: revision) }
       return
     }
     await commit { if $0.dirty[id] == revision { $0.merge(remote, conflict: true) } }

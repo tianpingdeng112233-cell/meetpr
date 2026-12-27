@@ -150,17 +150,43 @@ extension SelfWorkout {
     }
   }
 
+  // The wire format has no row IDs. Replace checked slots in order and
+  // preserve the local gaps without exposing them in history or uploads.
+  mutating func retainDraft(from local: SelfWorkout?) {
+    guard day == SelfClock.day(.now), local?.day == day,
+      let draft = local?.resumeExercises
+    else { return }
+    var remaining = exercises
+    var merged: [SelfMove] = []
+    for var move in draft {
+      let emptyDraft = move.sets.isEmpty
+      let previouslyChecked = !move.checked.isEmpty
+      let index = remaining.firstIndex { $0.id == move.id }
+      let remote = index.map { remaining.remove(at: $0) }
+      var rows = (remote?.checked ?? []).makeIterator()
+      move.sets = move.sets.compactMap { $0.completed == nil ? $0 : rows.next() }
+      move.sets.append(contentsOf: rows)
+      if let remote, previouslyChecked || !remote.note.isEmpty {
+        move.note = remote.note
+      }
+      if !move.sets.isEmpty || emptyDraft {
+        merged.append(move)
+      }
+    }
+    resumeExercises = merged + remaining
+  }
+
   mutating func reopen(at now: Date) {
+    if let resumeExercises, !coached {
+      exercises = resumeExercises
+      self.resumeExercises = nil
+    }
     guard let ended, !coached else { return }
     pauses = pauses.compactMap { interval in
       guard interval.start < ended else { return nil }
       return DateInterval(start: interval.start, end: min(interval.end, ended))
     }
     pauses.append(DateInterval(start: ended, end: max(now, ended)))
-    if let resumeExercises {
-      exercises = resumeExercises
-      self.resumeExercises = nil
-    }
     self.ended = nil
     finished = nil
   }
@@ -184,7 +210,7 @@ extension SelfWorkout {
     guard !fill.isEmpty || !checked.isEmpty else { return .needsReps(first.id) }
     for row in fill { edit(row.id) { $0.completed = now } }
     finish(at: now)
-    return .ready(fill.count)
+    return .ready(fill.filter { !$0.warmup }.count)
   }
 
   mutating func fill(from id: UUID, up upward: Bool, weight: Bool) {

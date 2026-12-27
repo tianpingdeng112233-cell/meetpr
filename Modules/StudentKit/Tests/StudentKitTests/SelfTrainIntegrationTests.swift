@@ -361,7 +361,11 @@ extension SelfTrainIntegrationTests {
     #expect(day.entries.count == 2)
     #expect(store.ledger.history.map(\.name) == ["Evening", "Morning"])
     #expect(store.ledger.weekCount(through: today) == 2)
-    _ = try SelfHome(store: store).inspect().find(text: "Even")
+    let expected = InterfaceLanguage.current == .english ? "Evening" : "Even"
+    let cell = try SelfHome(store: store).inspect().find(SelfWeekCell.self) {
+      try $0.actualView().today
+    }
+    _ = try cell.find(text: expected)
   }
 
   @Test func backfillHasNeitherRingNorTimer() async throws {

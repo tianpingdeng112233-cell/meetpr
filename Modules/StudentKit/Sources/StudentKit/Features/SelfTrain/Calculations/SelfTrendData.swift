@@ -16,6 +16,7 @@ enum SelfTrendKind: Sendable {
 struct SelfPoint: Sendable {
   let day: String
   let value: Double
+  var projected = false
 }
 
 struct SelfPlot: Sendable {
@@ -118,9 +119,11 @@ struct SelfTrendData: Sendable {
   func series(_ lift: LiftFamily?, after: String = "") -> [SelfPoint] {
     let families = lift.map { [$0] } ?? LiftFamily.allCases
     var days = Set(families.flatMap { values[$0, default: []].map(\.day) })
-    if kind == .e1rm { days.insert(today) }
+    let projectsToday = kind == .e1rm && days.insert(today).inserted
     return days.filter { $0 > after && $0 <= today }.sorted().compactMap { day in
-      value(lift, on: day).map { SelfPoint(day: day, value: $0) }
+      value(lift, on: day).map {
+        SelfPoint(day: day, value: $0, projected: projectsToday && day == today)
+      }
     }
   }
 

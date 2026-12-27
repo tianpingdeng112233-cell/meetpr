@@ -39,7 +39,7 @@ struct SelfTraining: View {
           .foregroundStyle(Color.MeetPR.goldText)
           .overlay { Capsule().stroke(Color.MeetPR.gold500) }
           .disabled(workout.exercises.count >= 30)
-          Color.clear.frame(height: 100)
+          Color.clear.frame(height: 100 + (workout.backfilled ? 0 : RestRingMetrics.diameter))
         }.scrollTargetLayout().padding(.horizontal, 18)
       }
       .scrollPosition(id: $scrollID, anchor: .center)

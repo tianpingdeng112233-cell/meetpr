@@ -82,7 +82,7 @@ private struct SelfTrendChart: View {
           } else {
             Text("—").font(.MeetPR.mono(size: 58, weight: .bold))
           }
-          if let first = plot.points.first, plot.points.count > 1 {
+          if let first = plot.points.first, plot.points.lazy.filter({ !$0.projected }).count > 1 {
             let delta = point.value - first.value
             Text(
               selected != nil || point.value == 0

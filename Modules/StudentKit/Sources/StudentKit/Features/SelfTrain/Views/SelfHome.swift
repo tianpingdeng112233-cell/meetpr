@@ -97,10 +97,20 @@ private struct SelfWeek: View {
   }
 }
 
-private struct SelfWeekCell: View {
+struct SelfWeekCell: View {
   let day: String
   let today: Bool
   let name: String?
+  var language: InterfaceLanguage = .current
+
+  private var shortName: String {
+    guard let name else { return "" }
+    if language == .english {
+      return name.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? ""
+    }
+    return String(name.prefix(4))
+  }
+
   @Environment(\.dynamicTypeSize) private var size
   var body: some View {
     let date = SelfClock.date(day)
@@ -125,7 +135,8 @@ private struct SelfWeekCell: View {
             .offset(x: 3, y: 3)
         }
       }
-      Text(String((name ?? "").prefix(4))).font(.MeetPR.body(size: 11.5, weight: .semibold))
+      Text(shortName).font(.MeetPR.body(size: 11.5, weight: .semibold))
+        .lineLimit(1).truncationMode(.tail)
         .foregroundStyle(Color.MeetPR.goldText).frame(minHeight: 15)
     }.frame(maxWidth: .infinity, alignment: .top).accessibilityElement(children: .combine)
   }

@@ -24,6 +24,7 @@ struct SelfShell: View {
   let services: SelfProfileServices
   let logout: @MainActor () async -> Void
   @State private var tab = SelfTab.home
+  @State private var searching = false
   var body: some View {
     ZStack(alignment: .bottom) {
       if let id = store.rewardID, let workout = store.ledger.workout(id) {
@@ -38,17 +39,31 @@ struct SelfShell: View {
         VStack(spacing: 0) {
           switch tab {
           case .home: SelfHome(store: store)
-          case .exercises: SelfExercisePicker(store: store, request: .browse)
+          case .exercises:
+            SelfExercisePicker(store: store, request: .browse)
+              #if os(iOS)
+                .onReceive(
+                  NotificationCenter.default.publisher(
+                    for: UIResponder.keyboardWillShowNotification)
+                ) { _ in searching = true }
+                .onReceive(
+                  NotificationCenter.default.publisher(
+                    for: UIResponder.keyboardWillHideNotification)
+                ) { _ in searching = false }
+              #endif
+              .onDisappear { searching = false }
           case .history: SelfHistory(store: store)
           case .profile:
             SelfProfile(
               store: store, name: user.name, plans: plans, logs: logs, logout: logout,
               avatar: user.avatarURL, services: services)
           }
-          if let workout = store.active {
-            SelfLiveCard(store: store, workout: workout)
+          if !searching || tab != .exercises {
+            if let workout = store.active {
+              SelfLiveCard(store: store, workout: workout)
+            }
+            SelfNavigation(store: store, tab: $tab)
           }
-          SelfNavigation(store: store, tab: $tab)
         }
       }
       if let text = store.toast, text != selfText("workout.fillReps") {
@@ -129,7 +144,8 @@ struct SelfLiveCard: View {
   var body: some View {
     let paused = workout.pausedAt != nil
     let move =
-      workout.exercises.first { $0.sets.contains(where: { $0.completed == nil }) }
+      workout.exercises.first { !$0.collapsed }
+      ?? workout.exercises.first { $0.sets.contains(where: { $0.completed == nil }) }
       ?? workout.exercises.last
     Button {
       store.enqueue { await store.returnToWorkout() }

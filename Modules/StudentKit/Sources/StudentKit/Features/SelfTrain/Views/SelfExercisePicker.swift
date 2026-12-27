@@ -22,6 +22,7 @@ extension SelfTrainStore {
 struct SelfExercisePicker: View {
   let store: SelfTrainStore
   let request: SelfPickerRequest
+  @ScaledMetric(relativeTo: .body) private var controlsHeight: CGFloat = 180
   @State private var name = ""
   @State private var selection: [UUID] = []
   @State private var feedback = false
@@ -52,42 +53,52 @@ struct SelfExercisePicker: View {
       ? SelfStats.name(
         selection.compactMap { store.ledger.catalog[$0] }, number: store.ledger.days.count + 1)
       : selfText(browsing ? "tab.exercises" : "picker.title")
-    ExercisePicker(
-      title: title, placeholder: selfText("picker.search"),
-      emptyAction: adding
-        ? ExercisePickerCopy.joinEmpty.text
-        : selfText(creating ? "picker.createEmpty" : "picker.startEmpty"),
-      actionTitle: { count in
-        if adding { return ExercisePickerCopy.join.counted(count) }
-        return selfText(creating ? "picker.create" : "picker.start", ["n": String(count)])
-      },
-      source: source,
-      editableTitle: creating
-        ? Binding(get: { name }, set: { name = $0.selfLimited(SelfStats.nameLimit()) }) : nil,
-      header: browsing
-        ? AnyView(
-          SelfLibraryHeader {
-            missing = nil
-            feedback = true
-          }) : nil,
-      showsClose: !browsing,
-      onComplete: { exercises in
-        if let message = store.selectionLimit(request, count: exercises.count) {
-          limit = message
-          return
-        }
-        store.enqueue {
-          await store.acceptSelection(exercises.map(\.id), request: request, name: name)
-          if !store.storageError { store.picker = nil }
-        }
-      },
-      onClose: { store.picker = nil },
-      onFeedback: { query in
-        missing = query
-        feedback = true
-      },
-      onSelectionChange: creating ? { selection = $0 } : nil
-    )
+    ScrollView {
+      ExercisePicker(
+        title: title, placeholder: selfText("picker.search"),
+        emptyAction: adding
+          ? ExercisePickerCopy.joinEmpty.text
+          : selfText(creating ? "picker.createEmpty" : "picker.startEmpty"),
+        actionTitle: { count in
+          if adding { return ExercisePickerCopy.join.counted(count) }
+          return selfText(creating ? "picker.create" : "picker.start", ["n": String(count)])
+        },
+        source: source,
+        editableTitle: creating
+          ? Binding(get: { name }, set: { name = $0.selfLimited(SelfStats.nameLimit()) }) : nil,
+        header: browsing
+          ? AnyView(
+            SelfLibraryHeader {
+              missing = nil
+              feedback = true
+            }) : nil,
+        showsClose: !browsing,
+        onComplete: { exercises in
+          if let message = store.selectionLimit(request, count: exercises.count) {
+            limit = message
+            return
+          }
+          store.enqueue {
+            await store.acceptSelection(exercises.map(\.id), request: request, name: name)
+            if !store.storageError { store.picker = nil }
+          }
+        },
+        onClose: { store.picker = nil },
+        onFeedback: { query in
+          missing = query
+          feedback = true
+        },
+        onSelectionChange: creating ? { selection = $0 } : nil
+      )
+      // Keep a usable list between the controls and selection tray. If
+      // the keyboard leaves less room, the entire picker can scroll too.
+      .containerRelativeFrame(.vertical) { height, _ in
+        max(height, 220 + controlsHeight)
+      }
+    }
+    .scrollBounceBehavior(.basedOnSize)
+    .scrollDismissesKeyboard(.interactively)
+    .background(Color.MeetPR.bgBase.ignoresSafeArea())
     .alert(
       limit ?? "",
       isPresented: Binding(
@@ -114,6 +125,7 @@ struct SelfLibraryHeader: View {
         }.font(.MeetPR.body(size: 15, weight: .semibold))
           .padding(.horizontal, 14).frame(minHeight: 44).pickerCapsule()
       }
-    }.padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 14)
+    }.fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 14)
   }
 }
