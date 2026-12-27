@@ -53,7 +53,8 @@ final class WeekDateSession {
 
   @ObservationIgnored private(set) var writes = WeekDateWrites()
   var selectionRevision = 0
-  var showIntro = false
+  var intro: TrainingIntro?
+  var introReadFailed = false
   var coach: ActiveCoachContext?
   var send: ((String, String) async throws -> Void)?
   @ObservationIgnored weak var workout: TodayWorkoutViewModel?
@@ -319,40 +320,6 @@ extension WeekDateSession {
       case .bindRequired, .noActiveCoach: throw ChatRepositoryError.bindRequired
       case .failed: throw URLError(.cannotConnectToHost)
       }
-    }
-  }
-
-  private var introKey: String { "meetpr.weekDates.intro.\(studentID)" }
-
-  func considerIntro(eligible: Bool) async {
-    guard eligible else {
-      showIntro = false
-      return
-    }
-    guard let repository = plans as? any WeekDateRepository,
-      UserDefaults.standard.string(forKey: introKey) == nil,
-      let seen = try? await repository.hasSeenWeekDateIntro(studentID: studentID),
-      !Task.isCancelled
-    else { return }
-    if seen { UserDefaults.standard.set("seen", forKey: introKey) }
-    showIntro = !seen
-  }
-
-  func acknowledgeIntro() {
-    showIntro = false
-    UserDefaults.standard.set("pending", forKey: introKey)
-    Task { await retryIntro() }
-  }
-
-  func retryIntro() async {
-    guard UserDefaults.standard.string(forKey: introKey) == "pending",
-      let repository = plans as? any WeekDateRepository
-    else { return }
-    do {
-      try await repository.markWeekDateIntroSeen(studentID: studentID)
-      UserDefaults.standard.set("seen", forKey: introKey)
-    } catch {
-      // Acknowledged on this device, retry at the next sign-in or launch.
     }
   }
 }

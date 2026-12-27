@@ -243,11 +243,20 @@ public struct TodayWorkoutView: View {
         if !Task.isCancelled { planNotices.clearToast() }
       }
       .task(id: noticeOpportunity) {
-        let eligible = canShowWeekDateIntro
-        let reserved = await planNotices?.presentIfNeeded(eligible: eligible) == true
+        let opportunity = noticeOpportunity
+        let reserved = await planNotices?.presentIfNeeded(eligible: opportunity.eligible) == true
         guard !Task.isCancelled else { return }
-        await weekDates?.considerIntro(
-          eligible: eligible && !reserved && weekEditing?.hasMovableDay == true)
+        if planNotices?.presented != nil { TrainingIntroLaunch.consumed = true }
+        guard let weekDates else { return }
+        let training = await viewModel.introHistory(
+          studentID: studentID, noPlan: opportunity.noPlan,
+          bound: opportunity.bound, needsCheck: weekDates.needsHistoryCheck)
+        guard !Task.isCancelled else { return }
+        await weekDates.considerIntro(
+          .init(
+            eligible: opportunity.eligible, bound: opportunity.bound, movable: opportunity.movable,
+            planReserved: reserved && !opportunity.noPlan, training: training,
+            inProgress: opportunity.inProgress))
       }
       .sheet(isPresented: $showsTargetEditor, onDismiss: workoutModalDidDismiss) {
         if let meetResults { TargetMeetEditorSheet(store: meetResults) }
@@ -265,7 +274,7 @@ public struct TodayWorkoutView: View {
           session: viewModel.restRing,
           available: isVisible && restRingAvailable,
           hidden: keypad?.current != nil || editing != nil || viewModel.warmupRoute != nil,
-          hasOtherPresentation: restRingPresentationBlocked || weekDates?.showIntro == true
+          hasOtherPresentation: restRingPresentationBlocked || weekDates?.intro != nil
             || planNotices?.presented != nil,
           seconds: viewModel.currentRestSeconds,
           headerBottom: restRingHeaderBottom, dockTop: completionDockTop)
@@ -970,15 +979,24 @@ public struct TodayWorkoutView: View {
     let eligible: Bool
     let movable: Bool
     let revision: Int?
+    let bound: Bool
+    let training: Bool?
+    let noPlan: Bool
+    let inProgress: Bool
   }
 
   private var noticeOpportunity: NoticeOpportunity {
     .init(
       eligible: canShowWeekDateIntro, movable: weekEditing?.hasMovableDay == true,
-      revision: planNotices?.revision)
+      revision: planNotices?.revision, bound: planNotices?.request != nil,
+      training: viewModel.trainingBeforeIntro, noPlan: viewModel.state == .noPlan,
+      inProgress: viewModel.currentDay?.completedAt == nil
+        && viewModel.currentDrafts?.contains(where: {
+          $0.hasSavedRecord && !$0.assumed && $0.filledBy == nil
+        }) == true)
   }
 
-  // Both cards share the safety checks. Only the date intro needs a movable day.
+  // All cards share the safety checks. Only the date intro needs a movable day.
   private var canShowWeekDateIntro: Bool {
     guard isVisible, scenePhase == .active, viewModel.restRing.model.phase != .running,
       !viewModel.isCompletionMutationInFlight, !viewModel.accessoryBatchInFlight,
@@ -987,7 +1005,7 @@ public struct TodayWorkoutView: View {
       !started, !viewModel.allDayWriting, safeHandoffBoundary, !albumSaveFailed
     else { return false }
     if case .loaded = viewModel.state { return true }
-    return false
+    return viewModel.state == .noPlan
   }
 
   private var sequencePage: TrainingSequencePage {

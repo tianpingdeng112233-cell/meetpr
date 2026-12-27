@@ -12,7 +12,7 @@ struct CalendarExercisePanel: View {
     VStack(spacing: 0) {
       Button(action: toggle) {
         HStack(spacing: 0) {
-          Text(move.name)
+          Text(move.name + (move.isAdded ? " · " + StudentStrings.localized(.addedAdded) : ""))
             .lineLimit(2)
             .frame(maxWidth: .infinity, alignment: .leading)
           CalendarBlocks(
@@ -120,7 +120,7 @@ private struct CalendarSetLine: View {
         }
         .frame(width: CalendarSpace.point64, alignment: .leading)
         Text(row.loadText).bold().frame(maxWidth: .infinity)
-        Text(repetitionText(row)).frame(maxWidth: .infinity)
+        Text(row.repetitionText).frame(maxWidth: .infinity)
         Text(row.effortText).frame(maxWidth: .infinity)
         CalendarSetStatus(row: row).frame(maxWidth: .infinity)
       } else {
@@ -141,13 +141,6 @@ private struct CalendarSetLine: View {
     .padding(.leading, CalendarSpace.space1)
   }
 
-  private func repetitionText(_ set: CalendarSet) -> String {
-    guard set.logID != nil, let reps = set.reps else { return set.targetText }
-    if let target = set.plan?.reps, target != reps {
-      return "\(reps)/\(set.targetText)"
-    }
-    return String(reps)
-  }
 }
 
 private struct CalendarSetStatus: View {
@@ -165,5 +158,27 @@ private struct CalendarSetStatus: View {
     } else {
       Text(StudentStrings.localized(.calendarPending)).foregroundStyle(.secondary)
     }
+  }
+}
+
+private struct CalendarBlocks: View {
+  let move: CalendarMove
+  let setsWidth: CGFloat
+  let weightWidth: CGFloat
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ForEach(move.blocks.indices, id: \.self) { idx in
+        let block = move.blocks[idx]
+        HStack(spacing: 0) {
+          Text(block.setsText).foregroundStyle(CalendarStyle.secondary).frame(width: setsWidth)
+          Text(block.weight)
+            .frame(width: weightWidth, alignment: .trailing)
+        }
+      }
+    }
+    .lineLimit(1)
+    .minimumScaleFactor(0.5)
+    .monospacedDigit()
   }
 }

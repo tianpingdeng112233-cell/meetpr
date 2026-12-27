@@ -63,19 +63,18 @@ public final class TrainingHistoryViewModel {
   }
 
   func load(studentID: UUID, includeCalendar: Bool) async {
+    if includeCalendar { calendarData?.refreshToday(at: now()) }
     let isInitialLoad = state == .idle
     if isInitialLoad { state = .loading }
     do {
-      let plan = personalHistoryOnly ? nil : try await plans.fetchCurrentPlan(studentID: studentID)
-      let days: [StudentPlanDay]
-      if let plan {
-        days = StudentPlanSequence.orderedDays(in: plan)
-      } else {
-        days = personalHistoryOnly ? [] : try await plans.fetchCycleDays(studentID: studentID)
-      }
+      let snapshot = try await historySnapshot(studentID: studentID)
+      let (plan, days) = (snapshot.plan, snapshot.days)
       let weeks = Self.groupByWeek(days, startDate: plan?.startDate)
       let timestamp = now()
       let fetchedLogs = try await fetchHistory(studentID: studentID, days: days, at: timestamp)
+      if let snapshotFailure = snapshot.failure, fetchedLogs.isEmpty && addedLogs.isEmpty {
+        throw snapshotFailure
+      }
       if includeCalendar || calendarData != nil {
         let cycles = try await additionalCycles(for: plan, studentID: studentID)
         calendarData = await StudentCalendarData.project(
@@ -98,6 +97,27 @@ public final class TrainingHistoryViewModel {
     }
   }
 
+  private struct HistorySnapshot {
+    var plan: StudentPlanView?
+    var days: [StudentPlanDay] = []
+    var failure: (any Error)?
+  }
+
+  private func historySnapshot(studentID: UUID) async throws -> HistorySnapshot {
+    guard !personalHistoryOnly else { return HistorySnapshot() }
+    do {
+      if let plan = try await plans.fetchCurrentPlan(studentID: studentID) {
+        return HistorySnapshot(plan: plan, days: StudentPlanSequence.orderedDays(in: plan))
+      }
+      return HistorySnapshot(days: try await plans.fetchCycleDays(studentID: studentID))
+    } catch {
+      if error.isTaskCancellation { throw error }
+      if case .loaded = state { throw error }
+      // A first read may still have the student's numbered ledger without a plan.
+      return HistorySnapshot(failure: error)
+    }
+  }
+
   private func fetchHistory(studentID: UUID, days: [StudentPlanDay], at timestamp: Date)
     async throws -> [StudentSetLog]
   {
@@ -109,7 +129,7 @@ public final class TrainingHistoryViewModel {
       ) ?? timestamp
     let fetchedLogs: [StudentSetLog]
     if let repository = logs as? any StudentAddedLogRepository {
-      let all = try await repository.fetchAllLogs(
+      let all = try await repository.fetchHistoryLogs(
         studentID: studentID,
         in: Self.allHistoryStart...max(timestamp, todayNoon))
       fetchedLogs = all.planned

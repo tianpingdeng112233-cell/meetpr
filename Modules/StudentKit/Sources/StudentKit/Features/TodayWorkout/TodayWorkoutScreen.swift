@@ -118,12 +118,14 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
     .onPreferenceChange(ExerciseTitleKey.self) { title in
       guard let title, let model = accessoryViewModel, model.exerciseScrollTarget == title.id
       else { return }
+      let added = model.addedScrollTarget == title.id
       model.didCheckExerciseTitle(title.id)
       let panelTop = keypad?.panelTop ?? 0
       keypad?.dismiss()
       guard
-        title.needsScroll(
-          in: viewport, dockTop: completionDockTop, panelTop: panelTop > 0 ? panelTop : nil)
+        added
+          || title.needsScroll(
+            in: viewport, dockTop: completionDockTop, panelTop: panelTop > 0 ? panelTop : nil)
       else { return }
       withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
         scrollTarget = title.id

@@ -61,11 +61,32 @@
     let profile: OnboardingProfile
     let hasEmptyConversation: Bool
 
+    var trainingLogs: InMemoryStudentTrainingLogRepository {
+      InMemoryStudentTrainingLogRepository(
+        seed: Self.history?.logs ?? (logs + CoachDemoSeed.pendingVideoSetLogs()),
+        added: Self.history?.added ?? StudentDemoSeed.makeStudentAddedLogs(plan: plan),
+        completeHistory: Self.history != nil)
+    }
+
+    static let history = CoachedHistoryDemo.launch(arguments: ProcessInfo.processInfo.arguments) {
+      let repository = InMemoryPlanRepository.preview()
+      let main = try await repository.fetchMainLiftCatalog()
+      let accessories = try await repository.fetchAccessoryExercises(filters: .empty)
+      return main + accessories
+    }
+
     static func make(
       scenario: DemoEmptyStateScenario?,
       includesTodayByDefault: Bool
     ) -> Self {
-      switch scenario {
+      if let history {
+        return Self(
+          plan: history.plan, logs: history.logs, feedback: [], e1rmPoints: [],
+          prEvents: [],
+          profile: StudentDemoSeed.makeOnboardingProfile(studentID: StudentDemoSeed.studentID),
+          hasEmptyConversation: false)
+      }
+      return switch scenario {
       case .feedbackPending:
         feedbackPendingState()
       case .nextPlanPending:

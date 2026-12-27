@@ -140,12 +140,18 @@ private struct AllDayStandardWeightValue: View {
 extension TodayWorkoutSetRowDraft {
   func pendingAnchorText(unit: UnitPreference, summary: Bool = false) -> String? {
     guard needsTrainingResult, actualWeight == nil, prescribed.usesAnchorWeight else { return nil }
-    if let drop = prescribed.topSetDropKg {
-      if prescribed.refRowKey == nil { return StudentFormatting.topSetDrop([drop], unit: unit) }
+    return prescribed.pendingAnchorText(unit: unit, summary: summary)
+  }
+}
+
+extension PrescribedSet {
+  func pendingAnchorText(unit: UnitPreference, summary: Bool = false) -> String? {
+    if let drop = topSetDropKg {
+      if refRowKey == nil { return StudentFormatting.topSetDrop([drop], unit: unit) }
       let amount = "−" + UnitDisplay.weightText(kg: drop, unit: unit)
       return summary ? amount : amount + " " + UnitDisplay.weightUnitSuffix(unit)
     }
-    if prescribed.hasExplicitAnchor, case .percentage(let pct) = prescribed.intensity {
+    if hasExplicitAnchor, case .percentage(let pct) = intensity {
       return StudentFormatting.decimal(pct) + "%"
     }
     return nil

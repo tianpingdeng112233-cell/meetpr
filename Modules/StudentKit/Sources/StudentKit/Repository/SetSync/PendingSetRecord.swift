@@ -188,3 +188,20 @@ extension SetSyncQueue {
     return slots.count
   }
 }
+
+extension SetSyncQueue {
+  func storeDraft(dayID: UUID, trainingDate: Date, draft: TodayWorkoutSetRowDraft) throws {
+    guard !draft.hasSavedRecord else { return }
+    try storeDrafts(dayID: dayID, trainingDate: trainingDate, drafts: [draft])
+  }
+
+  var pendingCount: Int { records.count(where: \.isPending) }
+
+  func pendingCount(dayID: UUID) -> Int {
+    records.count { $0.dayID == dayID && $0.isPending }
+  }
+
+  func hasRejected(dayID: UUID) -> Bool {
+    records.contains { $0.dayID == dayID && $0.isPending && $0.rejected }
+  }
+}

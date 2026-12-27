@@ -32,6 +32,32 @@ public actor TrainingLogCache {
     await store.load(fileName: fileName(studentID: studentID, from: from, endDate: endDate))
   }
 
+  /// The workout and calendar screens refresh independent full ledgers.
+  /// A newer workout write can supersede even an exact calendar cache hit.
+  public func loadLatestHistory(studentID: UUID, from: String, endDate: String) async
+    -> [StudentSetLog]?
+  {
+    let starts = from == "2000-01-01" ? [from, "1970-01-01"] : [from]
+    let prefixes = starts.map { "student-\(studentID.uuidString)-sets-\($0)-" }
+    let keys: Set<URLResourceKey> = [.contentModificationDateKey]
+    guard
+      let files = try? FileManager.default.contentsOfDirectory(
+        at: directory, includingPropertiesForKeys: Array(keys))
+    else { return nil }
+    let candidates = files.compactMap { url -> (name: String, modified: Date)? in
+      let name = url.lastPathComponent
+      guard let prefix = prefixes.first(where: { name.hasPrefix($0) }),
+        name.hasSuffix(".json"), name <= prefix + endDate + ".json",
+        let date = try? url.resourceValues(forKeys: keys).contentModificationDate
+      else { return nil }
+      return (name, date)
+    }
+    for file in candidates.sorted(by: { $0.modified > $1.modified }) {
+      if let logs = await store.load(fileName: file.name) { return logs }
+    }
+    return nil
+  }
+
   /// Writes carry the last issued sequence, so only smaller values predate this request.
   public func beginAddedSnapshot() -> Int {
     sequence += 1
@@ -49,9 +75,28 @@ public actor TrainingLogCache {
     return active(rows.map(\.log), for: studentID).filter { days.contains($0.trainingDate) }
   }
 
-  public func upsertAddedLog(_ log: StudentAddedSetLog) {
-    guard removedIDs[log.studentID]?.contains(log.id) != true else { return }
-    _ = merge(for: log.studentID) { $0 + [(log, sequence)] }
+  @discardableResult
+  public func upsertAddedLog(_ log: StudentAddedSetLog, replacing previousID: UUID? = nil)
+    -> StudentAddedSetLog
+  {
+    guard removedIDs[log.studentID]?.contains(log.id) != true else { return log }
+    // POST returns only an ID and timestamp. Keep the last GET's day identity on edits.
+    var saved = log
+    _ = merge(for: log.studentID) { rows in
+      if let old = rows.last(where: { $0.log.id == log.id || $0.log.id == previousID })?.log {
+        saved = StudentAddedSetLog(
+          id: log.id, studentID: log.studentID, planDayID: log.planDayID ?? old.planDayID,
+          exerciseID: log.exerciseID, setIndex: log.setIndex, loggedAt: log.loggedAt,
+          planDayNumber: log.planDayNumber ?? old.planDayNumber,
+          planWeekNumber: log.planWeekNumber ?? old.planWeekNumber,
+          planSessionID: log.planSessionID ?? old.planSessionID, loggedDate: log.loggedDate,
+          weightKg: log.weightKg, reps: log.reps, rpe: log.rpe, actualRIR: log.actualRIR,
+          coachRPE: log.coachRPE, completed: log.completed, failed: log.failed, assumed: log.assumed
+        )
+      }
+      return rows.filter { $0.log.id != previousID } + [(saved, sequence)]
+    }
+    return saved
   }
 
   /// Throws while the file cannot be read. Part of a ledger would hand out used set numbers.
@@ -75,13 +120,21 @@ public actor TrainingLogCache {
   private func unique(_ rows: Ledger) -> Ledger {
     struct Slot: Hashable {
       let exercise: UUID
+      let owner: UUID?
+      let week: Int?
+      let number: Int?
       let day: String
       let index: Int
     }
     var ids = Set<UUID>()
     var slots = Set<Slot>()
     return rows.reversed().filter { log, _ in
-      let slot = Slot(exercise: log.exerciseID, day: log.trainingDate, index: log.setIndex)
+      let owner = log.planSessionID ?? log.planDayID
+      let slot = Slot(
+        exercise: log.exerciseID, owner: owner,
+        week: owner == nil ? log.planWeekNumber : nil,
+        number: owner == nil ? log.planDayNumber : nil,
+        day: log.trainingDate, index: log.setIndex)
       return ids.insert(log.id).inserted && slots.insert(slot).inserted
     }.reversed()
   }

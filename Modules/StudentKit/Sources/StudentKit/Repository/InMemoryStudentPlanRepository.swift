@@ -168,6 +168,6 @@ extension InMemoryStudentPlanRepository: WeekDateRepository {
       }, dateWindow: window)
   }
 
-  func hasSeenWeekDateIntro(studentID: UUID) async throws -> Bool { false }
-  func markWeekDateIntroSeen(studentID: UUID) async throws {}
+  func seenTrainingIntros(studentID: UUID) async throws -> Set<TrainingIntro> { [] }
+  func markTrainingIntroSeen(_ intro: TrainingIntro, studentID: UUID) async throws {}
 }

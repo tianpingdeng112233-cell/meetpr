@@ -6,11 +6,18 @@ import SwiftUI
 struct FeedbackFormView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.submitStudentAppFeedback) private var send
-  @State private var model = FeedbackViewModel()
+  @State private var model: FeedbackViewModel
   @State private var selection: [PhotosPickerItem] = []
   @State private var loadingImages = false
   @State private var imageFailed = false
   let onSent: () -> Void
+
+  init(prefill: String = "", onSent: @escaping () -> Void) {
+    let model = FeedbackViewModel()
+    model.message = prefill
+    _model = State(initialValue: model)
+    self.onSent = onSent
+  }
 
   var body: some View {
     @Bindable var model = model

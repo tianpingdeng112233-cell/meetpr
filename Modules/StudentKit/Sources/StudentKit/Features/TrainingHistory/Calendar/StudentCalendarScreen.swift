@@ -12,120 +12,123 @@ struct StudentCalendarScreen: View {
   let data: StudentCalendarData
   let viewModel: TrainingHistoryViewModel
   let studentID: UUID
-  @State private var viewport: CalendarViewport
-  @State private var yearly = false
-  @State private var statistics = false
-  @State private var selected: Selection?
-  @State private var multiple: Date?
+  @State private var selected: HistoryTarget?
+  @State private var statistics: Date?
+  @State private var multiple: Choice?
+  @State private var afterDismiss: HistoryTarget?
   @Environment(\.dismiss) private var dismiss
 
-  private struct Selection: Identifiable, Hashable {
-    let id: UUID
-    let date: Date
-    let move: UUID?
-  }
-
-  init(data: StudentCalendarData, viewModel: TrainingHistoryViewModel, studentID: UUID) {
-    self.data = data
-    self.viewModel = viewModel
-    self.studentID = studentID
-    _viewport = State(initialValue: CalendarViewport(date: data.focus, calendar: data.calendar))
-  }
+  private struct Choice: Identifiable { let id: Date }
 
   var body: some View {
-    VStack(spacing: 0) {
-      ZStack {
-        HStack(spacing: 0) {
-          Button(StudentStrings.localized(.calendarBack), systemImage: "chevron.left") { dismiss() }
-            .labelStyle(.iconOnly)
-            .font(.subheadline.weight(.semibold))
-            .frame(width: CalendarSpace.point30, height: CalendarSpace.minimumHitTarget)
-            .contentShape(.rect)
-          CalendarPeriodButton(date: viewport.centerDate, yearly: yearly) { date in
-            viewport.jump(to: date, overview: true)
+    WorkoutCalendar(
+      data: data.grid, storageKey: "student.coached.calendar.\(studentID)",
+      onBack: { dismiss() }, onTap: open,
+      listContent: { selection in
+        CalendarDayList(data: data, selection: selection, open: open)
+      },
+      empty: {
+        Label(StudentStrings.localized(.e1rmSourceHistoryEmpty), systemImage: "calendar")
+          .foregroundStyle(Color.MeetPR.textSecondary)
+          .frame(maxWidth: .infinity, minHeight: 76)
+          .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 16))
+      },
+      trailing: { month in
+        Button {
+          statistics = month
+        } label: {
+          HStack(spacing: 6) {
+            Image(systemName: "chart.bar.fill").font(.caption)
+            Text(StudentStrings.localized(.calendarStats)).font(.subheadline.bold())
           }
-          Spacer(minLength: 0)
-          Button {
-            statistics = true
-          } label: {
-            HStack(spacing: CalendarSpace.point6) {
-              Image(systemName: "chart.bar.fill").font(.caption)
-              Text(StudentStrings.localized(.calendarStats)).font(.subheadline.bold())
-            }
-            .padding(.horizontal, CalendarSpace.point14)
-            .frame(minHeight: CalendarSpace.point36)
-            .background(CalendarStyle.pill, in: .capsule)
-            .frame(minHeight: CalendarSpace.minimumHitTarget)
-          }
-          .accessibilityIdentifier("calendar.stats")
+          .padding(.horizontal, 14).frame(minHeight: 42)
+          .foregroundStyle(Color.MeetPR.workoutActionText)
+          .background(Color.MeetPR.workoutAction, in: .capsule)
+          .overlay { Capsule().strokeBorder(Color.MeetPR.gold500, lineWidth: 1.3) }
+          .frame(minHeight: 44)
         }
-        .padding(.leading, CalendarSpace.space1)
-        .padding(.trailing, CalendarSpace.space4)
-        CalendarSegments(yearly: yearly) { year in
-          if !year && !yearly {
-            viewport.jump(
-              to: viewport.overview ? data.focus : viewport.centerDate,
-              overview: !viewport.overview)
-          }
-          yearly = year
-        }
+        .accessibilityIdentifier("calendar.stats")
       }
-      .buttonStyle(.plain)
-      HStack(spacing: CalendarSpace.space4) {
-        CalendarMark(state: .done, label: true, legend: true)
-        CalendarMark(state: .active, label: true)
-        CalendarMark(state: .pending, label: true)
-        Spacer(minLength: 0)
-      }
-      .font(.caption)
-      .padding(.horizontal, CalendarSpace.space4)
-      .padding(.top, CalendarSpace.space1)
-      .padding(.bottom, CalendarSpace.space3)
-      Divider()
-      if yearly {
-        CalendarYearGrid(data: data, date: viewport.centerDate) { month in
-          viewport.jump(to: month, overview: true)
-          yearly = false
-        }
-      } else {
-        CalendarMonthGrid(data: data, viewport: $viewport, open: open) { multiple = $0 }
-      }
-    }
-    .background(CalendarStyle.paper)
-    .foregroundStyle(CalendarStyle.ink)
+    )
+    .id(data.today)
     .environment(\.calendar, data.calendar)
-    .confirmationDialog(
-      StudentStrings.localized(.calendarDetail),
-      isPresented: Binding(get: { multiple != nil }, set: { if !$0 { multiple = nil } }),
-      presenting: multiple
-    ) { date in
-      ForEach(choices(on: date)) { session in
-        Button(title(for: session)) { open(session, move: nil) }
+    .sheet(
+      item: $multiple,
+      onDismiss: {
+        if let afterDismiss { selected = afterDismiss }
+        afterDismiss = nil
+      },
+      content: { choice in
+        let date = choice.id
+        let sessions = (data.sessions[date] ?? []) + (data.moved[date] ?? [])
+        CalendarChoiceSheet(date: date, sessions: sessions) { target in
+          afterDismiss = target
+          multiple = nil
+        }
+      }
+    )
+    .navigationDestination(item: $selected) { target in
+      if case .detail(let date, let id, let move) = target,
+        let session = data.sessions[date]?.first(where: { $0.id == id })
+      {
+        CalendarSessionDetail(data: data, session: session, move: move)
       }
     }
-    .navigationDestination(item: $selected) { selection in
-      if let session = data.sessions[selection.date]?.first(where: { $0.id == selection.id }) {
-        CalendarSessionDetail(data: data, session: session, move: selection.move)
-      }
-    }
-    .navigationDestination(isPresented: $statistics) {
+    .navigationDestination(item: $statistics) { month in
       CalendarStatsScreen(
-        data: data, date: viewport.centerDate, yearly: yearly, model: viewModel,
+        data: data, date: month, yearly: false, model: viewModel,
         studentID: studentID)
     }
   }
 
-  private func choices(on date: Date) -> [CalendarSession] {
-    let sessions = data.sessions[date] ?? []
-    return sessions + (data.moved[date] ?? [])
+  private func open(_ target: HistoryTarget) {
+    switch target {
+    case .choose(let date): multiple = Choice(id: date)
+    case .detail: selected = target
+    }
   }
+}
 
-  private func title(for session: CalendarSession) -> String {
-    let name = session.moves.first?.name ?? StudentStrings.localized(.calendarDetail)
-    return [StudentFormatting.monthDay(session.date), name].joined(separator: " · ")
-  }
-
-  private func open(_ session: CalendarSession, move: UUID?) {
-    selected = Selection(id: session.id, date: session.date, move: move)
+private struct CalendarChoiceSheet: View {
+  let date: Date
+  let sessions: [CalendarSession]
+  let select: (HistoryTarget?) -> Void
+  var body: some View {
+    VStack(spacing: 10) {
+      HStack {
+        Text(date, format: .dateTime.month(.abbreviated).day().weekday(.abbreviated))
+          .font(.headline)
+        Spacer()
+        Button(StudentStrings.localized(.calendarClose)) { select(nil) }
+          .padding(.horizontal, 18).frame(minHeight: 44)
+          .background(Color.MeetPR.surfaceCard, in: .capsule)
+      }
+      ScrollView {
+        VStack(spacing: 0) {
+          ForEach(sessions) { session in
+            if session.id != sessions.first?.id { Divider() }
+            Button {
+              select(session.destination)
+            } label: {
+              HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(session.code).font(.headline)
+                  Text(session.moves.map(\.name).joined(separator: " · "))
+                    .font(.footnote).foregroundStyle(CalendarStyle.secondary).lineLimit(2)
+                }
+                Spacer()
+                CalendarStatus(session: session, summary: false)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+              }.frame(minHeight: 68).contentShape(.rect)
+            }
+          }
+        }.padding(.horizontal, 14)
+          .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 16))
+      }
+    }
+    .foregroundStyle(CalendarStyle.ink).buttonStyle(.plain)
+    .padding(18).background(Color.MeetPR.bgBase.ignoresSafeArea())
+    .presentationDetents([.height(CGFloat(min(4, sessions.count)) * 70 + 110), .large])
+    .presentationDragIndicator(.visible)
   }
 }

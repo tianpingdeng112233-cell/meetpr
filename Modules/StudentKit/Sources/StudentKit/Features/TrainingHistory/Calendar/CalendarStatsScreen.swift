@@ -30,7 +30,7 @@ struct CalendarStatsScreen: View {
     VStack(spacing: 0) {
       CalendarSubpageBar(title: .calendarTitle)
       HStack {
-        CalendarPeriodButton(date: date, yearly: yearly, statistics: true) { date = $0 }
+        CalendarPeriodButton(date: date, yearly: yearly) { date = $0 }
         Spacer()
         CalendarSegments(yearly: yearly) { yearly = $0 }
       }
@@ -50,7 +50,8 @@ struct CalendarStatsScreen: View {
           HStack(spacing: CalendarSpace.space2) {
             CalendarMetric(
               label: .calendarVolume, symbol: "dumbbell",
-              value: report.volume.formatted(.number.precision(.fractionLength(0...2))), unit: "kg"
+              value: report.volume.formatted(
+                .number.grouping(.never).precision(.fractionLength(0...2))), unit: "kg"
             )
             .frame(maxWidth: .infinity, alignment: .leading)
             Divider()
@@ -155,7 +156,8 @@ private struct CalendarLiftTable: View {
 
 private func formattedChange(_ value: Double?) -> String {
   value?.formatted(
-    .number.sign(strategy: .always(includingZero: false)).precision(.fractionLength(0...1))) ?? "—"
+    .number.grouping(.never).sign(strategy: .always(includingZero: false)).precision(
+      .fractionLength(0...1))) ?? "—"
 }
 
 private struct CalendarLiftLine: View {
@@ -165,10 +167,14 @@ private struct CalendarLiftLine: View {
   var body: some View {
     GridRow {
       Text(StudentStrings.localized(label)).frame(maxWidth: .infinity, alignment: .leading)
-      Text(change.first?.formatted(.number.precision(.fractionLength(0...1))) ?? "—")
-        .frame(maxWidth: .infinity, alignment: .trailing)
-      Text(change.last?.formatted(.number.precision(.fractionLength(0...1))) ?? "—")
-        .frame(maxWidth: .infinity, alignment: .trailing)
+      Text(
+        change.first?.formatted(.number.grouping(.never).precision(.fractionLength(0...1))) ?? "—"
+      )
+      .frame(maxWidth: .infinity, alignment: .trailing)
+      Text(
+        change.last?.formatted(.number.grouping(.never).precision(.fractionLength(0...1))) ?? "—"
+      )
+      .frame(maxWidth: .infinity, alignment: .trailing)
       Text(formattedChange(change.delta))
         .foregroundStyle(change.delta == nil ? CalendarStyle.secondary : Color.MeetPR.goldText)
         .bold().frame(maxWidth: .infinity, alignment: .trailing)
@@ -217,8 +223,10 @@ private struct CalendarBucketTable: View {
                 }
               }
               .frame(maxWidth: .infinity, alignment: .leading)
-              Text(bucket.volume, format: .number.precision(.fractionLength(0...2)))
-                .frame(maxWidth: .infinity, alignment: .trailing)
+              Text(
+                bucket.volume, format: .number.grouping(.never).precision(.fractionLength(0...2))
+              )
+              .frame(maxWidth: .infinity, alignment: .trailing)
               Text(
                 bucket.averageMinutes.map {
                   String($0) + " " + StudentStrings.localized(.calendarMinutes)

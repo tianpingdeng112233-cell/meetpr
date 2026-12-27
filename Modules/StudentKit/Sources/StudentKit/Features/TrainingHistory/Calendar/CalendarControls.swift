@@ -7,7 +7,6 @@ enum CalendarStyle {
   static let ink = Color.MeetPR.textPrimary
   static let paper = Color.MeetPR.surfaceCard
   static let secondary = Color.MeetPR.textSecondary
-  static let hairline = ink.opacity(0.16)
   static let pill = secondary.opacity(0.095)
   static let selected = secondary.opacity(0.17)
   static let success = Color.MeetPR.success
@@ -17,14 +16,13 @@ enum CalendarStyle {
 struct CalendarMark: View {
   let state: CalendarSession.State
   var label = false
-  var legend = false
 
   var body: some View {
     HStack(spacing: CalendarSpace.space1) {
       switch state {
       case .done:
         Image(systemName: "checkmark.circle.fill").foregroundStyle(CalendarStyle.success)
-        if label { Text(StudentStrings.localized(legend ? .calendarTrained : .calendarDone)) }
+        if label { Text(StudentStrings.localized(.calendarDone)) }
       case .active:
         Image(systemName: "circle.inset.filled").foregroundStyle(CalendarStyle.active)
         if label { Text(StudentStrings.localized(.calendarActive)) }
@@ -77,7 +75,6 @@ struct CalendarSegments: View {
 struct CalendarPeriodButton: View {
   let date: Date
   let yearly: Bool
-  var statistics = false
   let choose: (Date) -> Void
   @State private var presented = false
 
@@ -88,14 +85,12 @@ struct CalendarPeriodButton: View {
       HStack(spacing: CalendarSpace.point6) {
         if yearly {
           Text(date, format: .dateTime.year())
-        } else if statistics {
-          Text(date, format: .dateTime.year().month(.abbreviated))
         } else {
-          Text(date, format: .dateTime.month(.abbreviated))
+          Text(date, format: .dateTime.year().month(.abbreviated))
         }
         Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
       }
-      .font(statistics ? .title3.bold() : .title2.bold())
+      .font(.title3.bold())
       .lineLimit(1)
       .minimumScaleFactor(0.7)
       .frame(minHeight: CalendarSpace.minimumHitTarget)

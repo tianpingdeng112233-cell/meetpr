@@ -54,16 +54,6 @@ import Observation
     try pruneReceipts()
   }
 
-  var pendingCount: Int { records.count(where: \.isPending) }
-
-  func pendingCount(dayID: UUID) -> Int {
-    records.count { $0.dayID == dayID && $0.isPending }
-  }
-
-  func hasRejected(dayID: UUID) -> Bool {
-    records.contains { $0.dayID == dayID && $0.isPending && $0.rejected }
-  }
-
   func isRemovingVideo(setID: UUID?) -> Bool {
     guard let setID else { return false }
     return records.contains {
@@ -112,12 +102,21 @@ import Observation
     wake()
   }
 
-  func storeDraft(dayID: UUID, trainingDate: Date, draft: TodayWorkoutSetRowDraft) throws {
-    guard active, !draft.hasSavedRecord else { return }
-    let record = PendingSetRecord(
-      id: UUID(), studentID: studentID, dayID: dayID, trainingDate: trainingDate,
-      draft: draft, recordedAt: now(), loggedDate: "", draftOnly: true)
-    let next = records.filter { !($0.draftOnly == true && $0.sameSlot(as: record)) } + [record]
+  func storeDrafts(dayID: UUID, trainingDate: Date, drafts: [TodayWorkoutSetRowDraft]) throws {
+    guard active else { throw CancellationError() }
+    let batch = drafts.map { draft in
+      PendingSetRecord(
+        id: UUID(), studentID: studentID, dayID: dayID, trainingDate: trainingDate,
+        draft: draft, recordedAt: now(), loggedDate: "", draftOnly: true)
+    }
+    var next = records
+    for record in batch {
+      if let slot = records.firstIndex(where: { $0.draftOnly == true && $0.sameSlot(as: record) }) {
+        next[slot] = record
+      } else {
+        next.append(record)
+      }
+    }
     try save(next)
     records = next
     changed()
