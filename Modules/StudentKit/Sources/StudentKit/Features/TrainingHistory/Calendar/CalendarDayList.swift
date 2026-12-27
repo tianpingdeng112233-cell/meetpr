@@ -108,6 +108,9 @@ struct CalendarSetChip: View {
       {
         Text(row.actualRIR == nil ? "RPE \(row.effortText)" : row.effortText)
           .font(.MeetPR.body(size: 11, weight: .semibold))
+          .foregroundStyle(
+            missed || pending || row.assumed
+              ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.MeetPR.goldText))
       }
       if row.assumed && !row.imported { Text(StudentStrings.localized(.calendarAssumed)) }
       if let video = replay?.historyVideo(setLogID: row.logID) {
@@ -142,11 +145,9 @@ struct CalendarSetChip: View {
     .padding(.horizontal, 10).frame(minHeight: 34)
     .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 9))
     .overlay {
-      if pending {
-        RoundedRectangle(cornerRadius: 9).strokeBorder(
-          Color.MeetPR.borderSubtle,
-          style: StrokeStyle(lineWidth: 1, dash: [3]))
-      }
+      RoundedRectangle(cornerRadius: 9).strokeBorder(
+        Color.MeetPR.borderSubtle,
+        style: StrokeStyle(lineWidth: 1, dash: pending ? [3] : []))
     }
     .accessibilityElement(children: .contain)
   }
