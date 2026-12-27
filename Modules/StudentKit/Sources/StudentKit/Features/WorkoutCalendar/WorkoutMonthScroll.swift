@@ -21,7 +21,7 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
       ScrollView {
         LazyVStack(spacing: 0) {
           ForEach(data.weeks) { week in
-            row(week, mode: mode).id(week.id)
+            row(week, mode: mode, onTap: onTap).id(week.id)
               .onAppear { if week.id == data.todayWeek { showToday = false } }
               .onDisappear { if week.id == data.todayWeek { showToday = true } }
           }
@@ -38,7 +38,9 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
     data.range.calendar.component(.day, from: week.id) == 1 ? 48 : 0
   }
 
-  func row(_ week: WorkoutWeek, mode: WorkoutCalendarMode) -> some View {
+  func row(
+    _ week: WorkoutWeek, mode: WorkoutCalendarMode, onTap: @escaping (Target) -> Void
+  ) -> some View {
     let calendar = data.range.calendar
     let year =
       calendar.component(.month, from: week.id) == 1 || week.id == data.range.bounds.lowerBound
@@ -50,12 +52,28 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
           .frame(maxWidth: .infinity, minHeight: 48, alignment: .bottomLeading)
       }
       WorkoutWeekView(data: data, week: week, mode: mode, onTap: onTap)
-    }.background(Color.MeetPR.surfaceCard)
+    }.background(Color.MeetPR.surfaceCard).calendarTypeSize()
+  }
+}
+
+extension View {
+  /// Seven columns share the width, so larger text would only cut dates and names off.
+  func calendarTypeSize() -> some View {
+    dynamicTypeSize(...DynamicTypeSize.xxLarge)
   }
 }
 
 #if os(iOS)
   import UIKit
+
+  private final class WorkoutTable: UITableView {
+    var afterLayout: (() -> Void)?
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      afterLayout?()
+    }
+  }
 
   /// Each self-sizing cell owns one week. Only visible cells are hosted, even across years.
   private struct WorkoutWeekTable<Target: Hashable & Sendable>: UIViewRepresentable {
@@ -64,7 +82,7 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
     func makeCoordinator() -> Coordinator { Coordinator(content) }
 
     func makeUIView(context: Context) -> UITableView {
-      let table = UITableView(frame: .zero, style: .plain)
+      let table = WorkoutTable(frame: .zero, style: .plain)
       let coordinator = context.coordinator
       table.backgroundColor = .clear
       table.separatorStyle = .none
@@ -76,11 +94,12 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
       table.delegate = coordinator
       table.dataSource = coordinator
       table.panGestureRecognizer.maximumNumberOfTouches = 1
-      table.addGestureRecognizer(
-        UIPinchGestureRecognizer(
-          target: coordinator,
-          action: #selector(Coordinator.pinch(_:))))
+      let pinch = UIPinchGestureRecognizer(
+        target: coordinator, action: #selector(Coordinator.pinch(_:)))
+      pinch.delegate = coordinator
+      table.addGestureRecognizer(pinch)
       coordinator.table = table
+      table.afterLayout = { [weak coordinator] in coordinator?.keepOpening() }
       return table
     }
 
@@ -89,7 +108,9 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UITableViewDataSource, UITableViewDelegate {
+    final class Coordinator: NSObject, UITableViewDataSource, UITableViewDelegate,
+      UIGestureRecognizerDelegate
+    {
       weak var table: UITableView?
       private var content: WorkoutMonthScroll<Target>
       private var renderedMode: WorkoutCalendarMode
@@ -97,6 +118,16 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
       private var pinchAnchor: WorkoutViewport.Anchor?
       private var updating = false
       private var pending: Task<Void, Never>?
+      /// Work owed by an update that a newer one replaced before it ran. Fresh data often lands
+      /// right after the calendar opens, and must not swallow the jump to this month.
+      private var owedJump = false
+      private var owedReload = false
+      /// The month just opened, until the student moves the calendar. The tab bar leaves after the
+      /// first layout and estimated heights keep changing, and both would push it off its place.
+      private var opening: Date?
+      private var openedLayout: [CGSize] = []
+      /// Both fingers rest on SwiftUI buttons. Lifting them after a pinch is not a tap.
+      private var pinching = false
 
       init(_ content: WorkoutMonthScroll<Target>) {
         self.content = content
@@ -113,8 +144,10 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
         let cell = tableView.dequeueReusableCell(withIdentifier: "week", for: indexPath)
         let week = content.data.weeks[indexPath.row]
         cell.selectionStyle = .none
-        cell.contentConfiguration = UIHostingConfiguration { [content, renderedMode] in
-          content.row(week, mode: renderedMode)
+        cell.contentConfiguration = UIHostingConfiguration { [content, renderedMode, weak self] in
+          content.row(week, mode: renderedMode) { target in
+            if self?.pinching != true { content.onTap(target) }
+          }
         }.margins(.all, 0)
         return cell
       }
@@ -130,7 +163,24 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
         return WorkoutViewport(weeks: frames, height: table.bounds.height)
       }
 
+      /// The buttons inside each week and the table's pan also claim these touches.
+      func gestureRecognizer(
+        _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+      ) -> Bool { true }
+
       @objc func pinch(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+          pinching = true
+          opening = nil
+          // Drop a pan that started with the first finger, or the list scrolls while it zooms.
+          table?.panGestureRecognizer.isEnabled = false
+          table?.panGestureRecognizer.isEnabled = true
+        case .ended, .cancelled, .failed:
+          // A button reports its tap in the same event, so clear the flag one turn later.
+          Task { @MainActor [weak self] in self?.pinching = false }
+        default: break
+        }
         guard let table, gesture.state == .changed, gesture.numberOfTouches == 2, !updating else {
           return
         }
@@ -146,7 +196,8 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
         guard let table else { return }
         let changed = renderedMode != next.mode
         let refresh = next.data != content.data
-        let jump = next.jump.id != jumpID
+        let jump =
+          owedJump || next.jump.id != jumpID || (refresh && !changed && opening != nil)
         let anchor =
           pinchAnchor ?? viewport(table).anchor(at: table.bounds.midY - table.bounds.minY)
         guard changed || refresh || jump else {
@@ -155,6 +206,8 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
         }
         renderedMode = next.mode
         jumpID = next.jump.id
+        owedJump = jump
+        owedReload = !refresh && (owedReload || changed)
         pinchAnchor = nil
         updating = true
         pending?.cancel()
@@ -163,13 +216,20 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
         pending = Task { @MainActor [weak self, weak table] in
           guard let self, let table, !Task.isCancelled else { return }
           table.layoutIfNeeded()
+          let reload = self.owedReload
+          self.owedReload = false
+          self.owedJump = false
           let apply = {
-            if changed && !refresh { table.reloadData() }
+            if reload { table.reloadData() }
             table.layoutIfNeeded()
             if !jump, let anchor, let path = self.path(for: anchor.week) {
+              self.opening = nil
               self.place(table, path, at: anchor.top)
             } else {
-              self.open(table, month: jump ? next.jump.month : next.month)
+              let month = jump ? next.jump.month : next.month
+              self.opening = month
+              self.open(table, month: month)
+              self.openedLayout = [table.bounds.size, table.contentSize]
             }
           }
           if changed && !next.reduceMotion {
@@ -182,6 +242,20 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
           self.updating = false
           self.scrollViewDidScroll(table)
         }
+      }
+
+      func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        opening = nil
+      }
+
+      func keepOpening() {
+        guard let table, let opening, !updating,
+          openedLayout != [table.bounds.size, table.contentSize]
+        else { return }
+        updating = true
+        UIView.performWithoutAnimation { open(table, month: opening) }
+        openedLayout = [table.bounds.size, table.contentSize]
+        updating = false
       }
 
       private func path(for week: Date) -> IndexPath? {
@@ -221,7 +295,8 @@ struct WorkoutMonthScroll<Target: Hashable & Sendable>: View {
         // actual frames after layout, never multiply a row index by an average height.
         let week = content.data.weeks[path.row]
         let anchor = WorkoutViewport.Anchor(week: week.id, top: top)
-        for _ in 0..<3 {
+        // Tall detail rows replace several estimates per pass, so keep going until it settles.
+        for _ in 0..<24 {
           let current = table.contentOffset.y
           let newTop = table.rectForRow(at: path).minY + content.headerHeight(week) - current
           let y = max(0, anchor.offset(afterLayoutAt: newTop, currentOffset: current))

@@ -44,8 +44,9 @@ struct WorkoutCalendar<Target: Hashable & Sendable, ListContent: View, Empty: Vi
       WorkoutCalendarHeader(
         month: month, calendar: data.range.calendar, mode: mode,
         showMenu: { showingMenu = true }, onBack: onBack,
-        open: { pickingMonth = true }, trailing: trailing)
-      WorkoutWeekdays(calendar: data.range.calendar)
+        open: { pickingMonth = true }, trailing: trailing
+      ).calendarTypeSize()
+      WorkoutWeekdays(calendar: data.range.calendar).calendarTypeSize()
       if mode == .list {
         WorkoutCalendarList(
           data: data, month: month, selection: selection, onTap: onTap,
@@ -57,7 +58,7 @@ struct WorkoutCalendar<Target: Hashable & Sendable, ListContent: View, Empty: Vi
         )
         .overlay(alignment: .bottom) {
           if data.days.isEmpty {
-            empty().padding(.horizontal, 18).padding(.bottom, 14)
+            empty().padding(.horizontal, 18).padding(.bottom, 18)
           }
         }
       }
@@ -74,7 +75,7 @@ struct WorkoutCalendar<Target: Hashable & Sendable, ListContent: View, Empty: Vi
             .foregroundStyle(Color.MeetPR.workoutActionText)
             .background(Color.MeetPR.workoutAction, in: .capsule)
             .overlay { Capsule().strokeBorder(Color.MeetPR.gold500, lineWidth: 1.3) }
-        }.padding(.leading, 16).padding(.bottom, data.days.isEmpty && mode != .list ? 96 : 14)
+        }.padding(.leading, 16).padding(.bottom, data.days.isEmpty && mode != .list ? 102 : 14)
       }
     }
     .accessibilityHidden(showingMenu)
@@ -91,7 +92,7 @@ struct WorkoutCalendar<Target: Hashable & Sendable, ListContent: View, Empty: Vi
     .buttonStyle(.plain).foregroundStyle(Color.MeetPR.textPrimary)
     .background(Color.MeetPR.bgBase.ignoresSafeArea())
     .sheet(isPresented: $pickingMonth) {
-      WorkoutMonthPicker(range: data.range, month: month, choose: go)
+      WorkoutMonthPicker(range: data.range, month: month, choose: go).calendarTypeSize()
     }
     .onChange(of: mode) { old, new in
       if new == .list { selected = nil }
@@ -144,7 +145,7 @@ private struct WorkoutCalendarList<Target: Hashable & Sendable, ListContent: Vie
             data: data, week: week, mode: .list, onTap: onTap,
             selected: selection.wrappedValue, select: { selection.wrappedValue = $0 })
         }
-      }.contentShape(.rect)
+      }.calendarTypeSize().contentShape(.rect)
         .simultaneousGesture(
           DragGesture(minimumDistance: 24).onEnded { value in
             let delta = value.translation
@@ -155,7 +156,7 @@ private struct WorkoutCalendarList<Target: Hashable & Sendable, ListContent: Vie
           })
       Divider()
       if data.days.isEmpty {
-        empty().frame(maxWidth: .infinity, maxHeight: .infinity)
+        empty().padding(.horizontal, 18).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         listContent(selection).id(selection.wrappedValue)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
