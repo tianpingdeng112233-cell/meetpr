@@ -121,9 +121,11 @@ private struct WorkoutDayView<Target: Hashable & Sendable>: View {
       }
     case .label(let text, let style, let moves, let target, _):
       item(target, spoken: entry.accessibilityLabel) {
+        // Up to five characters stay on one line. The label shrinks a little to fit them.
+        let short = text.workoutLabelUnits <= 5
         Text(text).font(.MeetPR.body(size: 11.5, weight: .semibold)).tracking(-0.1)
-          .foregroundStyle(ink(style)).lineLimit(compact ? 1 : 2)
-          .minimumScaleFactor(0.8).multilineTextAlignment(.center)
+          .foregroundStyle(ink(style)).lineLimit(compact || short ? 1 : 2)
+          .minimumScaleFactor(short ? 0.6 : 0.8).multilineTextAlignment(.center)
           .padding(.vertical, compact ? 0 : 3)
           .frame(maxWidth: .infinity, minHeight: compact ? 13 : 20)
           .background(
