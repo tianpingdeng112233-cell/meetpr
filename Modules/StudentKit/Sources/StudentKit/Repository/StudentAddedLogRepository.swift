@@ -24,9 +24,6 @@ public struct StudentWorkoutLogs: Sendable {
   public internal(set) var added: [StudentAddedSetLog]
   public let isAuthoritative: Bool
   public let isCompleteLedger: Bool
-  /// Only a successful full query can decide this, before merging local changes.
-  var trainingBeforeIntro: Bool?
-
   public init(
     planned: [StudentSetLog], added: [StudentAddedSetLog],
     isAuthoritative: Bool = true, isCompleteLedger: Bool = false

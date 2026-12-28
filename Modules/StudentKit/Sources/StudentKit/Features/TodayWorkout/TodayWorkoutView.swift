@@ -27,6 +27,8 @@ public struct TodayWorkoutView: View {
   private let notifications: StudentNotificationsCoordinator?
   private let onOpenPlanNotification: () -> Void
   private let onPlanChanged: (StudentPlanView) -> Void
+  @Environment(SelfTrainStore.self) private var trainingMode: SelfTrainStore?
+  @Environment(UpdateNotesSession.self) private var updates: UpdateNotesSession?
   @Environment(PlanNoticeSession.self) private var planNotices: PlanNoticeSession?
   @State private var wasBackgrounded = false
   @State private var pendingNoticeRefresh = false
@@ -245,20 +247,7 @@ public struct TodayWorkoutView: View {
         if !Task.isCancelled { planNotices.clearToast() }
       }
       .task(id: noticeOpportunity) {
-        let opportunity = noticeOpportunity
-        let reserved = await planNotices?.presentIfNeeded(eligible: opportunity.eligible) == true
-        guard !Task.isCancelled else { return }
-        if planNotices?.presented != nil { TrainingIntroLaunch.consumed = true }
-        guard let weekDates else { return }
-        let training = await viewModel.introHistory(
-          studentID: studentID, noPlan: opportunity.noPlan,
-          bound: opportunity.bound, needsCheck: weekDates.needsHistoryCheck)
-        guard !Task.isCancelled else { return }
-        await weekDates.considerIntro(
-          .init(
-            eligible: opportunity.eligible, bound: opportunity.bound, movable: opportunity.movable,
-            planReserved: reserved && !opportunity.noPlan, training: training,
-            inProgress: opportunity.inProgress))
+        await noticeOpportunity.present(plans: planNotices, updates: updates)
       }
       .sheet(isPresented: $showsTargetEditor, onDismiss: workoutModalDidDismiss) {
         if let meetResults { TargetMeetEditorSheet(store: meetResults) }
@@ -276,7 +265,7 @@ public struct TodayWorkoutView: View {
           session: viewModel.restRing,
           available: isVisible && restRingAvailable,
           hidden: keypad?.current != nil || editing != nil || viewModel.warmupRoute != nil,
-          hasOtherPresentation: restRingPresentationBlocked || weekDates?.intro != nil
+          hasOtherPresentation: restRingPresentationBlocked || updates?.isPresented == true
             || planNotices?.presented != nil,
           seconds: viewModel.currentRestSeconds,
           headerBottom: restRingHeaderBottom, dockTop: completionDockTop)
@@ -321,7 +310,7 @@ public struct TodayWorkoutView: View {
       .onChange(of: safeHandoffBoundary) { _, _ in
         viewModel.invalidatePlanNavigation()
       }
-      .onChange(of: canShowWeekDateIntro) { _, eligible in
+      .onChange(of: canPresentTrainingNotice) { _, eligible in
         if eligible, pendingNoticeRefresh {
           pendingNoticeRefresh = false
           Task { await refreshWorkoutPlan() }
@@ -973,36 +962,52 @@ public struct TodayWorkoutView: View {
     }
   }
 
-  private var hasMovableDay: Bool {
-    guard weekEditing != nil, let window = viewModel.displayedPlan?.dateWindow else { return false }
-    let today = PlanCalendarDayIdentity.planDate(
-      matching: .now, selectedCalendar: WorkoutDatePolicy.deviceCalendar)
-    return sequencePage.hasMovableDay(window: window, today: today ?? window.from)
-  }
-
-  private struct NoticeOpportunity: Equatable {
+  struct NoticeOpportunity: Equatable {
     let eligible: Bool
-    let movable: Bool
+    let coached: Bool
+    let updatesReady: Bool
     let revision: Int?
     let bound: Bool
-    let training: Bool?
     let noPlan: Bool
     let inProgress: Bool
+    let dateBlocksUpdates: Bool
+
+    @MainActor
+    static func dateBlocksUpdates(_ session: WeekDateSession?, plan: StudentPlanView?) -> Bool {
+      guard let session else { return false }
+      if session.canUndo || (session.failure && session.notice != nil) { return true }
+      guard let plan else { return false }
+      if session.isSaving(planID: plan.cycleID) { return true }
+      // Turning the page commits the previous plan before loading the adjacent one.
+      return plan.handoff?.plans.contains { session.isSaving(planID: $0.id) } == true
+    }
+
+    @MainActor
+    func present(plans: PlanNoticeSession?, updates: UpdateNotesSession?) async {
+      let reserved = await plans?.presentIfNeeded(eligible: eligible) == true
+      guard !Task.isCancelled else { return }
+      updates?.consider(
+        eligible: eligible && !inProgress && !dateBlocksUpdates,
+        bound: bound, planPresented: plans?.presented != nil,
+        planReserved: reserved && !noPlan, coached: coached)
+    }
   }
 
   private var noticeOpportunity: NoticeOpportunity {
     .init(
-      eligible: canShowWeekDateIntro, movable: hasMovableDay,
+      eligible: canPresentTrainingNotice, coached: trainingMode?.coachVisible != false,
+      updatesReady: updates?.ready == true,
       revision: planNotices?.revision, bound: planNotices?.request != nil,
-      training: viewModel.trainingBeforeIntro, noPlan: viewModel.state == .noPlan,
+      noPlan: viewModel.state == .noPlan,
       inProgress: viewModel.currentDay?.completedAt == nil
         && viewModel.currentDrafts?.contains(where: {
           $0.hasSavedRecord && !$0.assumed && $0.filledBy == nil
-        }) == true)
+        }) == true,
+      dateBlocksUpdates: NoticeOpportunity.dateBlocksUpdates(
+        weekDates, plan: viewModel.planProjection))
   }
 
-  // All cards share the safety checks. Only the date intro needs a movable day.
-  private var canShowWeekDateIntro: Bool {
+  private var canPresentTrainingNotice: Bool {
     guard weekDates?.calendar == nil, isVisible, scenePhase == .active,
       viewModel.restRing.model.phase != .running,
       !viewModel.isCompletionMutationInFlight, !viewModel.accessoryBatchInFlight,

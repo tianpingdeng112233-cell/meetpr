@@ -351,12 +351,20 @@ extension BackendStudentPlanRepository: WeekDateRepository {
     return result
   }
 
-  func seenTrainingIntros(studentID: UUID) async throws -> Set<TrainingIntro> {
-    try await api.seenTrainingIntros(accessToken: studentToken(for: studentID))
+}
+
+extension BackendStudentPlanRepository: UpdateNotesRepository {
+  func seenUpdateNumber(studentID: UUID) async throws -> Int {
+    try await api.seenUpdateNumber(accessToken: studentToken(for: studentID))
   }
 
-  func markTrainingIntroSeen(_ intro: TrainingIntro, studentID: UUID) async throws {
-    try await api.markTrainingIntroSeen(intro, accessToken: studentToken(for: studentID))
+  func markUpdateSeen(_ number: Int, studentID: UUID) async throws {
+    try await api.markUpdateSeen(number, accessToken: studentToken(for: studentID))
+  }
+
+  func hasTraining(studentID: UUID, before today: String) async throws -> Bool {
+    try await api.hasEarlierTraining(
+      studentID: studentID, today: today, token: studentToken(for: studentID))
   }
 }
 

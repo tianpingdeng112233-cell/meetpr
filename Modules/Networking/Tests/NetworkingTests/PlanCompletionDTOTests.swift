@@ -135,16 +135,20 @@ import Testing
   #expect(disabled.dateWindow == nil)
 }
 
-@Test func weekDateIntroReadsSeenKeysAndAcceptsEmptyAcknowledgement() async throws {
+@Test func updateNotesReadHighestNumberAndAcceptEmptyAcknowledgement() async throws {
   let api = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
     if request.httpMethod == "GET" {
       #expect(request.url?.path.hasSuffix("/me/intros") == true)
-      return APIResponse(data: Data(#"{"seen":["student_date_calendar"]}"#.utf8), statusCode: 200)
+      let json = """
+        {"seen":["student_update_2","student_update_12","student_update_4",
+        "student_update_40x","student_update_+50","other_99"]}
+        """
+      return APIResponse(data: Data(json.utf8), statusCode: 200)
     }
     #expect(request.httpMethod == "PUT")
-    #expect(request.url?.path.hasSuffix("/me/intros/student_date_calendar") == true)
+    #expect(request.url?.path.hasSuffix("/me/intros/student_update_13") == true)
     return APIResponse(data: Data(), statusCode: 204)
   }
-  #expect(try await api.hasSeenWeekDateIntro(accessToken: "fixture"))
-  try await api.markWeekDateIntroSeen(accessToken: "fixture")
+  #expect(try await api.seenUpdateNumber(accessToken: "fixture") == 12)
+  try await api.markUpdateSeen(13, accessToken: "fixture")
 }

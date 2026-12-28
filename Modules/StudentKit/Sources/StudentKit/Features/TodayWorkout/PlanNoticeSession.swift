@@ -114,10 +114,14 @@ final class PlanNoticeSession {
     invalidate()
     let generation = revision
     let entries = load.entries(for: request)
-    guard !entries.isEmpty else { return }
+    let completeHistory = records?.isAuthoritative == true && records?.isCompleteLedger == true
+    guard !entries.isEmpty else {
+      // Leave the first receipt uninitialized so the first applicable plan still checks history.
+      ready = completeHistory && load.canTrustEmptyEntries(for: request)
+      return
+    }
     let saved = store[key]
-    guard saved != nil || (records?.isAuthoritative == true && records?.isCompleteLedger == true)
-    else { return }
+    guard saved != nil || completeHistory else { return }
     let history =
       request.firstRun?.hasSettledDay == true
       || entries.contains { $0.completedTrainingDays > 0 }
@@ -277,6 +281,16 @@ final class PlanNoticeSession {
   }
 
   func clearToast() { toast = nil }
+}
+
+extension WorkoutPlanLoad {
+  fileprivate func canTrustEmptyEntries(for request: BindRequest) -> Bool {
+    // Only firstPlan promises a published plan. The count also includes paused and completed ones.
+    guard request.firstRun?.firstPlan == nil, request.respondedAt != nil,
+      let plan, let handoff = plan.handoff, handoff.currentPlanID == plan.cycleID
+    else { return false }
+    return handoff.plans.allSatisfy { publications[$0.id]?.publishedAt != nil }
+  }
 }
 
 extension StudentWorkoutLogs {

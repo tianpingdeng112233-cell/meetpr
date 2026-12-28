@@ -103,19 +103,6 @@ extension TrainingSequencePage {
     }
   }
 
-  func hasMovableDay(window: TrainingDateWindow, today: Date) -> Bool {
-    calendarCells.contains { cell in
-      guard let day = cell.trainingDay, day.state != .completed else { return false }
-      return calendarWeeks(for: cell.date, start: window.from, today: today).contains { week in
-        (0..<7).contains { offset in
-          let date = TrainingSequenceLayout.adding(days: offset, to: week)
-          if case .move = placement(of: day.id, to: date, window: window) { return true }
-          return false
-        }
-      }
-    }
-  }
-
   func placement(
     of id: UUID, to date: Date, window: TrainingDateWindow?, shiftRest: Bool = false,
     baseline: [UUID: Date] = [:]

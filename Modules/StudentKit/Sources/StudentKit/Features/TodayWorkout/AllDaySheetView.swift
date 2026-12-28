@@ -139,9 +139,7 @@ struct AllDaySheetView: View {
       }
     }
     .scrollTargetLayout()
-    .transformPreference(TrainingPresentationBlockedKey.self) {
-      $0 = $0 || showsPicker || pickerIsPresented || removal != nil
-    }
+    .trainingPresentationBlocked(showsPicker || pickerIsPresented || removal != nil)
     .transaction(value: viewModel?.expandedAllDayExerciseID ?? previewExpanded) { transaction in
       transaction.animation = nil
       transaction.disablesAnimations = true

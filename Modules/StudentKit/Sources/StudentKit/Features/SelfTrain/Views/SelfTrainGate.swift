@@ -13,6 +13,7 @@ import SwiftUI
 @MainActor public struct SelfTrainGate<Coached: View>: View {
   @Environment(\.scenePhase) private var phase
   @Binding private var invitation: Bool
+  @State private var updates: UpdateNotesSession
   @State private var holder: SelfTrainHolder
   private var store: SelfTrainStore? { holder.store }
   @State private var openedCoach = false
@@ -40,6 +41,7 @@ import SwiftUI
     onLogout: @escaping @MainActor () async -> Void,
     @ViewBuilder coached: @escaping (@escaping @MainActor () async -> Void) -> Coached
   ) {
+    _updates = State(initialValue: UpdateNotesSession(studentID: user.id, plans: plans))
     self.demo = demo
     self.videos = videos
     self.user = user
@@ -76,6 +78,7 @@ import SwiftUI
         ZStack {
           SelfCoachLayer(store: store, opened: $openedCoach) {
             let root = coached { await store.requestExit(checkCoach: false, perform: onLogout) }
+              .environment(updates)
             #if os(iOS)
               SelfCoachHost(store: store, content: root)
             #else
@@ -175,9 +178,10 @@ import SwiftUI
           }
         }
       } else {
-        coached(onLogout)
+        coached(onLogout).environment(updates)
       }
     }
+    .task { await updates.prepare(storage: FileSetSyncStorage(), selfTrain: store) }
   }
 
   private func makeCoachedSession() throws -> StudentSetSyncSession {

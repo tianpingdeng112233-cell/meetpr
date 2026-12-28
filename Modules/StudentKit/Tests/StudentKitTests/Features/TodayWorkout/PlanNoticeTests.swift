@@ -1,5 +1,6 @@
 import CoreModels
 import Foundation
+import Networking
 import Testing
 
 @testable import StudentKit
@@ -132,5 +133,81 @@ extension PlanNoticeTests {
     let copy = PlanNoticeText(notice, coach: nil, locale: Locale(identifier: "en"))
     #expect(copy.summary == "A · 1 session added to W1")
     #expect(copy.toast == "Accepted. 1 session added to W1")
+  }
+}
+
+extension PlanNoticeSessionTests {
+  private func rebind(planCount: Int = 0, firstPlan: BindFirstRun.FirstPlan? = nil) -> BindRequest {
+    BindRequest(
+      id: UUID(), studentId: student, coachId: coach, status: .accepted,
+      submittedAt: .distantPast, respondedAt: .now, expiredAt: .distantFuture,
+      firstRun: .init(bindingPlanCount: planCount, hasSettledDay: false, firstPlan: firstPlan))
+  }
+
+  private func previousBindingPlan(_ plan: StudentPlanView) -> WorkoutPlanLoad {
+    let publication = PlanDTO(
+      id: plan.cycleID, coachID: coach, traineeID: student, name: "Old", startDate: .distantPast,
+      endDate: .distantFuture, planWeeks: 2, source: .coach, status: .published,
+      publishedAt: .distantPast, createdAt: .distantPast, updatedAt: .distantPast)
+    return WorkoutPlanLoad(plan: plan, publications: [plan.cycleID: publication])
+  }
+
+  @Test(arguments: [false, true])
+  func previousBindingReleasesUpdatesWithoutInitializingFirstPlan(hasHistory: Bool) async throws {
+    let repository = NoticeRepository(fixture: HandoffWorkoutFixture())
+    if !hasHistory { await repository.clearCompletions() }
+    let plan = try #require(try await repository.fetchCurrentPlan(studentID: student))
+    let records = StudentWorkoutLogs(planned: [], added: [], isCompleteLedger: true)
+    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
+    session.connect(studentID: student, request: rebind())
+    #expect(await session.presentIfNeeded(eligible: true))
+    await session.receive(previousBindingPlan(plan), records: records, repository: repository)
+    #expect(await session.presentIfNeeded(eligible: true) == false)
+    #expect(session.presented == nil)
+
+    session.invalidate()
+    #expect(await session.presentIfNeeded(eligible: true))
+    await session.receive(WorkoutPlanLoad(plan: plan), records: records, repository: repository)
+    #expect(await session.presentIfNeeded(eligible: true) == !hasHistory)
+    #expect(session.presented?.planID == (hasHistory ? nil : plan.cycleID))
+  }
+
+  @Test func previousBindingStillWaitsForReliablePlanAndHistory() async throws {
+    let repository = NoticeRepository(fixture: HandoffWorkoutFixture())
+    let plan = try #require(try await repository.fetchCurrentPlan(studentID: student))
+    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
+    let records = StudentWorkoutLogs(planned: [], added: [], isCompleteLedger: true)
+    var load = previousBindingPlan(plan)
+    session.connect(studentID: student, request: rebind())
+    load.isFresh = false
+    await session.receive(load, records: records, repository: repository)
+    #expect(await session.presentIfNeeded(eligible: true))
+    load.isFresh = true
+    for history: StudentWorkoutLogs? in [
+      nil, .init(planned: [], added: []),
+      .init(planned: [], added: [], isAuthoritative: false, isCompleteLedger: true),
+    ] {
+      await session.receive(load, records: history, repository: repository)
+      #expect(await session.presentIfNeeded(eligible: true))
+      #expect(session.presented == nil)
+    }
+    let first = BindFirstRun.FirstPlan(
+      id: UUID(), publishedAt: .distantFuture, planWeeks: 2, dayCount: 4, hasSettledDay: false)
+    session.connect(studentID: student, request: rebind(planCount: 1, firstPlan: first))
+    await session.receive(load, records: records, repository: repository)
+    #expect(await session.presentIfNeeded(eligible: true))
+    #expect(session.presented == nil)
+  }
+
+  @Test func previousBindingDoesNotReserveForAPausedFirstPlan() async throws {
+    let repository = NoticeRepository(fixture: HandoffWorkoutFixture())
+    let plan = try #require(try await repository.fetchCurrentPlan(studentID: student))
+    let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
+    session.connect(studentID: student, request: rebind(planCount: 1))
+    await session.receive(
+      previousBindingPlan(plan), records: .init(planned: [], added: [], isCompleteLedger: true),
+      repository: repository)
+    #expect(await session.presentIfNeeded(eligible: true) == false)
+    #expect(session.presented == nil)
   }
 }

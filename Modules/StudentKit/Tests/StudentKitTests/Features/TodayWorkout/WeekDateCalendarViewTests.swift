@@ -190,15 +190,6 @@ extension TodayWorkoutWeekDateTests {
     #expect(model.displayedPlan?.days[1].date == dates[3])
   }
 
-  @Test func introductionShowsNewCopyAndCanBeDismissed() throws {
-    var dismissed = false
-    let card = WeekDateIntro { dismissed = true }
-    _ = try card.inspect().find(text: StudentStrings.localized(.dateCalendarTitle))
-    _ = try card.inspect().find(text: StudentStrings.localized(.dateCalendarDetail))
-    try card.inspect().find(button: StudentStrings.localized(.weekDatesOk)).tap()
-    #expect(dismissed)
-  }
-
   @Test func previewReschedulesOnlyChangedCirclesAndCapsDuration() {
     let timing = WeekDateTiming()
     let first = timing.interval(index: 0, count: 9, movesSource: true)
@@ -209,6 +200,90 @@ extension TodayWorkoutWeekDateTests {
     #expect(last.upperBound + timing.landing <= 1.8)
     let immediate = WeekDateTiming(scale: 0).interval(index: 5, count: 8, movesSource: true)
     #expect(immediate == 0...0)
+  }
+}
+
+private struct UnreadWeekDateUpdates: UpdateNotesRepository {
+  func seenUpdateNumber(studentID: UUID) async throws -> Int { 0 }
+  func hasTraining(studentID: UUID, before today: String) async throws -> Bool { true }
+  func markUpdateSeen(_ number: Int, studentID: UUID) async throws {
+    Issue.record("Showing a notice must not acknowledge the update")
+  }
+}
+
+extension TodayWorkoutWeekDateTests {
+  private func publishedPlan(days: [StudentPlanDay]) -> StudentPlanView {
+    let entry = StudentPlanHandoff.Entry(
+      id: plan.cycleID, name: "W1", weeks: 1, completedTrainingDays: 1,
+      totalTrainingDays: days.count, status: .current)
+    return StudentPlanView(
+      cycleID: plan.cycleID, handoff: .init(currentPlanID: plan.cycleID, plans: [entry]),
+      weekIndex: 1, startDate: plan.startDate, days: days)
+  }
+
+  private func boundPlanNotices(for account: UUID) -> PlanNoticeSession {
+    let notices = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
+    let request = BindRequest(
+      id: UUID(), studentId: account, coachId: UUID(), status: .accepted,
+      submittedAt: .distantPast, respondedAt: .distantPast, expiredAt: .distantPast)
+    notices.connect(studentID: account, request: request)
+    return notices
+  }
+
+  @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+  func dateConflictRestoresPlanNoticePriorityBeforeUpdateNotes(coachAppended: Bool) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let account = UUID()
+    let defaults = try #require(UserDefaults(suiteName: account.uuidString))
+    defer { defaults.removePersistentDomain(forName: account.uuidString) }
+    let updates = UpdateNotesSession(
+      studentID: account, repository: UnreadWeekDateUpdates(), defaults: defaults,
+      launch: UpdateLaunch())
+    await updates.prepare()
+    let notices = boundPlanNotices(for: account)
+    var initial = publishedPlan(days: plan.days)
+    initial.dateWindow = plan.dateWindow
+    let store = TestStudentPlanStore(seed: [account: initial])
+    let plans = InMemoryStudentPlanRepository(store: store)
+    let session = WeekDateSession(studentID: account, plans: plans, directory: directory)
+    let model = TodayWorkoutViewModel(
+      plans: plans, logs: InMemoryStudentTrainingLogRepository(completeHistory: true))
+    model.weekDates = session
+    model.planNotices = notices
+    let selected = plan.days[2].id
+    await model.load(dayID: selected, studentID: account)
+    try #require(model.currentDay?.id == selected)
+    try #require(updates.ready && notices.ready)
+    try #require(await notices.presentIfNeeded(eligible: true) == false)
+
+    // Closing the date window makes the pending save return 409 for the same plan.
+    let extra = StudentPlanDay(id: UUID(), dayOfWeek: 7, date: dates[6], exercises: [])
+    let refreshed = publishedPlan(days: coachAppended ? plan.days + [extra] : plan.days)
+    try #require(model.moveTrainingDay(selected, to: dates[5]) != nil)
+    session.setPressing(true)
+    await store.savePublishedProjection(refreshed, forStudent: account)
+    await session.flush()
+    try #require(session.failure && session.notice == StudentStrings.localized(.weekDatesConflict))
+    #expect(model.currentDay?.id == selected)
+    #expect(model.displayedPlan == refreshed)
+
+    func present() async {
+      let opportunity = TodayWorkoutView.NoticeOpportunity(
+        eligible: true, coached: true, updatesReady: updates.ready, revision: notices.revision,
+        bound: notices.request != nil, noPlan: false, inProgress: false,
+        dateBlocksUpdates: TodayWorkoutView.NoticeOpportunity.dateBlocksUpdates(
+          session, plan: model.planProjection))
+      await opportunity.present(plans: notices, updates: updates)
+    }
+    await present()
+    #expect(!updates.isPresented)
+    if coachAppended {
+      #expect(notices.presented?.days == [extra])
+      notices.accept()
+    }
+    await waitForNoticeToClear(in: session)
+    await present()
+    #expect(updates.isPresented == !coachAppended)
   }
 }
 
