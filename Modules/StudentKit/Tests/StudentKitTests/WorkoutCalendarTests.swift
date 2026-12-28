@@ -103,4 +103,30 @@ struct WorkoutCalendarTests {
     let image = try #require(renderer.cgImage)
     #expect(image.height == 51)
   }
+
+  /// Three labels in one day, so that a wrapped name makes the whole week taller.
+  @MainActor private func weekHeight(_ name: String, width: CGFloat) throws -> Int {
+    let today = Date.now
+    let styles: [WorkoutCalendarDay<String>.Style] = [.filled, .outline, .green]
+    let entries = styles.map {
+      WorkoutCalendarDay<String>.Entry.label(
+        name, style: $0, moves: [], target: name, spoken: name)
+    }
+    let key = Calendar.current.startOfDay(for: today)
+    let data = WorkoutCalendarData<String>(
+      range: today...today, days: [key: .init(entries: entries)])
+    let week = try #require(data.weeks.first { $0.days.contains(key) })
+    let row = WorkoutWeekView(data: data, week: week, mode: .names, onTap: { _ in })
+    let renderer = ImageRenderer(content: row)
+    renderer.proposedSize = ProposedViewSize(width: width, height: 600)
+    return try #require(renderer.cgImage).height
+  }
+
+  @MainActor @Test(arguments: [360, 390, 430] as [CGFloat])
+  func fiveCharacterNameKeepsToOneLine(width: CGFloat) throws {
+    let short = try weekHeight("W4D3", width: width)
+    #expect(short > 99)
+    #expect(try weekHeight("深蹲卧推日", width: width) == short)
+    #expect(try weekHeight("深蹲卧推辅助日", width: width) > short)
+  }
 #endif
