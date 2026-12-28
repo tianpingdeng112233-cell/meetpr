@@ -17,6 +17,9 @@ struct MeetFieldsSection: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.lg) {
+      if let event = Binding($draft.competitionEvent) {
+        MeetEventPicker(event: event)
+      }
       MeetDateField(value: $draft.competitionDate, showsErrors: showsErrors)
       VStack(alignment: .leading, spacing: MeetPRSpacing.sm) {
         OnboardingFieldLabel(
@@ -29,7 +32,7 @@ struct MeetFieldsSection: View {
         }
         HStack(spacing: MeetPRSpacing.xs) {
           ForEach(MeetFederation.allCases, id: \.self) { item in
-            StudentSelectionBlock(title: item.rawValue, isSelected: federation == item) {
+            MeetChoice(title: item.rawValue, isSelected: federation == item) {
               guard federation != item else { return }
               federation = item
               selectedClass = nil
@@ -44,8 +47,7 @@ struct MeetFieldsSection: View {
             title: StudentStrings.localized(.meetWeightClass),
             isHighlighted: showsErrors && selectedClass == nil)
           if allowsSexChoice {
-            Picker(
-              StudentStrings.localized(.meetWeightClass),
+            MeetSegments(
               selection: Binding(
                 get: { tableSex },
                 set: {
@@ -53,16 +55,13 @@ struct MeetFieldsSection: View {
                   selectedClass = nil
                   draft.targetWeightClass = ""
                 }
-              )
-            ) {
-              Text(StudentStrings.localized(.meetMen)).tag(MeetSex.male)
-              Text(StudentStrings.localized(.meetWomen)).tag(MeetSex.female)
-            }
-            .pickerStyle(.segmented)
+              ),
+              first: (StudentStrings.localized(.meetMen), .male),
+              second: (StudentStrings.localized(.meetWomen), .female))
           }
           LazyVGrid(columns: columns, spacing: MeetPRSpacing.sm) {
             ForEach(federation.classes(for: tableSex), id: \.self) { value in
-              StudentSelectionBlock(title: "\(value) kg", isSelected: selectedClass == value) {
+              MeetChoice(title: "\(value) kg", isSelected: selectedClass == value) {
                 selectedClass = value
                 draft.targetWeightClass =
                   MeetClass(federation: federation, weightClass: value)?.formatted ?? ""
@@ -104,10 +103,11 @@ private struct MeetDateField: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: MeetPRSpacing.sm) {
+    HStack {
       OnboardingFieldLabel(
         title: StudentStrings.localized(.step7ExtrasSection011),
         isHighlighted: showsErrors && value == nil)
+      Spacer()
       DatePicker(
         StudentStrings.localized(.step7ExtrasSection011),
         selection: DateOnly.binding($value, default: range.lowerBound),
@@ -116,7 +116,7 @@ private struct MeetDateField: View {
       )
       .labelsHidden()
       #if os(iOS)
-        .datePickerStyle(.wheel)
+        .datePickerStyle(.compact)
       #endif
       .onAppear {
         if value == nil { value = DateOnly.string(from: range.lowerBound) }

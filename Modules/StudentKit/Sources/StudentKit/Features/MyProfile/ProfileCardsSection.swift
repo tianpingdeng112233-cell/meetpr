@@ -237,13 +237,19 @@ struct StandardProfileEditor: View {
             .font(.MeetPR.body(size: MeetPRFontMetrics.size11, weight: .medium))
             .foregroundStyle(Color.MeetPR.dangerMuted)
         }
-        GoldCTA(
-          StudentStrings.localized(.profileCardsSection013),
-          sub: nil,
-          icon: .none,
-          isLoading: viewModel.isSaving
-        ) {
-          Task { await save() }
+        if kind == .competition {
+          MeetAction(title: meetText(.save)) {
+            Task { await save() }
+          }.disabled(viewModel.isSaving)
+        } else {
+          GoldCTA(
+            StudentStrings.localized(.profileCardsSection013),
+            sub: nil,
+            icon: .none,
+            isLoading: viewModel.isSaving
+          ) {
+            Task { await save() }
+          }
         }
         if kind == .competition, hasMeet {
           Button(role: .destructive) {
@@ -272,9 +278,7 @@ struct StandardProfileEditor: View {
   private func removeMeet() async {
     guard !viewModel.isSaving else { return }
     var removed = draft
-    removed.isCompeting = false
-    removed.competitionDate = nil
-    removed.targetWeightClass = ""
+    removed.removeCompetition()
     if await viewModel.save(removed.profilePatch(for: .competition)) { finish() }
   }
 

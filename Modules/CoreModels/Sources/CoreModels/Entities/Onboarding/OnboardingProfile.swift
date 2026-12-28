@@ -67,6 +67,8 @@ public struct OnboardingProfile: Codable, Hashable, Sendable {
   public let isCompeting: Bool?
   /// "yyyy-MM-dd" date-only string.
   public let competitionDate: String?
+  /// A missing event means the server still accepts only three-lift targets.
+  public let competitionEvent: MeetEvent?
   public let targetWeightClass: String?
   public let noteToCoach: String?
   // Metadata
@@ -102,6 +104,7 @@ public struct OnboardingProfile: Codable, Hashable, Sendable {
     injuryConsent: InjuryConsent? = nil,
     isCompeting: Bool? = nil,
     competitionDate: String? = nil,
+    competitionEvent: MeetEvent? = nil,
     targetWeightClass: String? = nil,
     noteToCoach: String? = nil,
     completedAt: Date? = nil,
@@ -135,6 +138,7 @@ public struct OnboardingProfile: Codable, Hashable, Sendable {
     self.recordedConsent = injuryConsent
     self.isCompeting = isCompeting
     self.competitionDate = competitionDate
+    self.competitionEvent = competitionEvent
     self.targetWeightClass = targetWeightClass
     self.noteToCoach = noteToCoach
     self.completedAt = completedAt
@@ -168,7 +172,7 @@ extension OnboardingProfile {
     case muscleGroupsToStrengthen, uploadAttachmentIds
     case recordedConsent = "injuryConsent"
     case injuryNotes, injuryAreas, isCompeting, competitionDate
-    case targetWeightClass, noteToCoach
+    case competitionEvent, targetWeightClass, noteToCoach
     case completedAt, createdAt, updatedAt
   }
 }

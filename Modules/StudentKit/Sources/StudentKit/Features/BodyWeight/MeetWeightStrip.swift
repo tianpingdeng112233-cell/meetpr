@@ -26,6 +26,8 @@ struct MeetWeightStrip: View {
             HStack(spacing: MeetPRSpacing.space2) {
               Image(systemName: "flag").font(.body)
               Text(competitionText)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
                 .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .bold))
                 .monospacedDigit()
             }

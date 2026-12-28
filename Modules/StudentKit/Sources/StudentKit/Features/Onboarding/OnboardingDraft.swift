@@ -58,6 +58,8 @@ public struct OnboardingDraft: Codable, Equatable, Sendable {
   public var injuryAreas: [InjuryArea] = []
   public var isCompeting: Bool?
   public var competitionDate: String?
+  public var competitionEvent: MeetEvent?
+
   public var targetWeightClass: String = ""
   public var noteToCoach: String = ""
   // Resume metadata (D6)
@@ -70,6 +72,13 @@ public struct OnboardingDraft: Codable, Equatable, Sendable {
 // MARK: - Server snapshot ↔ draft (D6 merge)
 
 extension OnboardingDraft {
+  mutating func removeCompetition() {
+    isCompeting = false
+    competitionDate = nil
+    targetWeightClass = ""
+    if competitionEvent != nil { competitionEvent = .threeLift }
+  }
+
   public static func from(_ profile: OnboardingProfile) -> OnboardingDraft {
     var draft = OnboardingDraft()
     draft.unitPreference = profile.unitPreference
@@ -96,6 +105,7 @@ extension OnboardingDraft {
     draft.injuryAreas = profile.injuryAreas
     draft.isCompeting = profile.isCompeting
     draft.competitionDate = profile.competitionDate
+    draft.competitionEvent = profile.competitionEvent
     draft.targetWeightClass = profile.targetWeightClass ?? ""
     draft.noteToCoach = profile.noteToCoach ?? ""
     draft.savedAt = profile.updatedAt
@@ -149,6 +159,7 @@ extension OnboardingDraft {
     merged.injuryNotes = local.injuryNotes.isEmpty ? injuryNotes : local.injuryNotes
     merged.injuryAreas = local.injuryAreas.isEmpty ? injuryAreas : local.injuryAreas
     merged.isCompeting = local.isCompeting ?? isCompeting
+    merged.competitionEvent = competitionEvent.map { local.competitionEvent ?? $0 }
     merged.competitionDate = local.competitionDate ?? competitionDate
     merged.targetWeightClass =
       local.targetWeightClass.isEmpty ? targetWeightClass : local.targetWeightClass
@@ -215,14 +226,21 @@ extension OnboardingDraft {
     case 4:
       patch.injuryNotes = Self.nullableText(injuryNotes)
       patch.injuryAreas = injuryAreas.isEmpty ? .null : .value(injuryAreas)
-      patch.isCompeting = .value(isCompeting == true)
-      patch.competitionDate = isCompeting == true ? Self.nullable(competitionDate) : .null
-      patch.targetWeightClass = isCompeting == true ? Self.nullableText(targetWeightClass) : .null
+      applyCompetition(to: &patch)
       patch.noteToCoach = Self.nullableText(noteToCoach)
     default:
       break
     }
     return patch
+  }
+
+  private func applyCompetition(to patch: inout OnboardingPatch) {
+    patch.isCompeting = .value(isCompeting == true)
+    patch.competitionDate = isCompeting == true ? Self.nullable(competitionDate) : .null
+    patch.targetWeightClass = isCompeting == true ? Self.nullableText(targetWeightClass) : .null
+    if let competitionEvent {
+      patch.competitionEvent = .value(isCompeting == true ? competitionEvent : .threeLift)
+    }
   }
 
   /// Whole-draft patch — the pre-complete catch-all PUT (D6: re-sends
@@ -281,6 +299,7 @@ extension OnboardingPatch {
     injuryAreas = Self.pick(injuryAreas, other.injuryAreas)
     isCompeting = Self.pick(isCompeting, other.isCompeting)
     competitionDate = Self.pick(competitionDate, other.competitionDate)
+    competitionEvent = Self.pick(competitionEvent, other.competitionEvent)
     targetWeightClass = Self.pick(targetWeightClass, other.targetWeightClass)
     noteToCoach = Self.pick(noteToCoach, other.noteToCoach)
   }
@@ -327,9 +346,7 @@ extension OnboardingDraft {
     case .weight:
       patch.weightKg = Self.ifSet(weightKg)
     case .competition:
-      patch.isCompeting = .value(isCompeting == true)
-      patch.competitionDate = isCompeting == true ? Self.nullable(competitionDate) : .null
-      patch.targetWeightClass = isCompeting == true ? Self.nullableText(targetWeightClass) : .null
+      applyCompetition(to: &patch)
     case .note:
       patch.noteToCoach = Self.nullableText(noteToCoach)
     case .injuries:

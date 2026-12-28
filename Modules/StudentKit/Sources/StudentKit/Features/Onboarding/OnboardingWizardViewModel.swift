@@ -90,6 +90,7 @@ public final class OnboardingWizardViewModel {
     let local = await draftStore.load(studentId: studentId)
     usedDraftResume = local != nil
     draft = OnboardingDraft.merged(server: server, local: local)
+    if serverAnswered && server == nil { draft.competitionEvent = nil }
     await restoreInjuryConsent(from: server, serverAnswered: serverAnswered)
     step = draft.resumeStep
     phase = .editing
@@ -298,7 +299,9 @@ public final class OnboardingWizardViewModel {
       var patch = draft.patch(forStep: step)
       patch.injuryNotes = .absent
       patch.injuryAreas = .absent
-      _ = try await repo.upsert(patch)
+      let profile = try await repo.upsert(patch)
+      // A new account can have no GET profile until its first step is saved.
+      draft.competitionEvent = profile.competitionEvent.map { draft.competitionEvent ?? $0 }
       saveBanner = nil
     } catch {
       saveBanner = StudentStrings.localized(.onboardingWizardViewModel004)
