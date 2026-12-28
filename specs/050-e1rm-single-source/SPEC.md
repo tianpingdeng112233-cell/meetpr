@@ -9,7 +9,7 @@
 
 - `completed == true && failed == false`；
 - `reps > 10` 不入；
-- 硬拉只信 `reps <= 5`。
+- 硬拉只信 `reps <= 6`（2026-12-28 修订）。
 
 RPE 不再设最低入选门（2026-07-28 拍板）。计算统一使用
 `effectiveRPE = coach_rpe ?? rpe`，并沿用 `E1RMCalculator` 已落地的分段口径：
@@ -49,6 +49,8 @@ RPE 不再设最低入选门（2026-07-28 拍板）。计算统一使用
 
 ## 3. 端上重算
 
-升级后按学员执行一次新版 `E1RMCompetitionLiftMigration`：按时间顺序从零重放 canonical `set_logs`，每组使用 `coach_rpe ?? rpe` 并通过同一个 `E1RMRecorder` 同时重建 e1RM running best 与独立重量基线，再用一次 repository replacement 原子替换该学员的 points / 重量基线 / PR（旧 PR 清空）。因此 `220kg × 6` 硬拉即使不生成 e1RM point，也必须在重放后留下 220kg 重量基线。此前因 `RPE < 7` 被排除的历史组首次批量入选时必须按时序建立基线，不得把整批标为 low-confidence，也不得触发误记确认。迁移标记按 student ID + 本次口径版本存储；只有替换成功后才写入，确保失败可重试、成功不重复。旧版仅含 `planExerciseID` 的日志通过计划槽位或既有 `setLogId → exerciseId` 关联解析；既有点的 confidence 按 `setLogId` 原样保留，兼容 imported/assumed 点的人工复核结果。完整 catalog 中仍存在的旧动作可以重放；catalog 也无法识别的孤儿点因无法证明通过新主项门而有意丢弃。`ImportedHistoryBackfill` 写入 point 的 `family` 也必须使用 `resolveCompetitionFamily(exercise:onboarding:)`，不得直接落 catalog 原始 `mainLiftFamily`。评估期与正常 tabs 必须位于同一个迁移 gate 下，失败时阻塞并允许重试，不得静默消费旧历史。
+升级后按学员执行一次新版 `E1RMCompetitionLiftMigration`：按时间顺序从零重放 canonical `set_logs`，每组使用 `coach_rpe ?? rpe` 并通过同一个 `E1RMRecorder` 同时重建 e1RM running best 与独立重量基线，再用一次 repository replacement 原子替换该学员的 points / 重量基线 / PR（旧 PR 清空）。因此 `220kg × 7` 硬拉即使不生成 e1RM point，也必须在重放后留下 220kg 重量基线。此前因 `RPE < 7` 被排除的历史组首次批量入选时必须按时序建立基线，不得把整批标为 low-confidence，也不得触发误记确认。迁移标记按 student ID + 本次口径版本存储；只有替换成功后才写入，确保失败可重试、成功不重复。旧版仅含 `planExerciseID` 的日志通过计划槽位或既有 `setLogId → exerciseId` 关联解析；既有点的 confidence 按 `setLogId` 原样保留，兼容 imported/assumed 点的人工复核结果。完整 catalog 中仍存在的旧动作可以重放；catalog 也无法识别的孤儿点因无法证明通过新主项门而有意丢弃。`ImportedHistoryBackfill` 写入 point 的 `family` 也必须使用 `resolveCompetitionFamily(exercise:onboarding:)`，不得直接落 catalog 原始 `mainLiftFamily`。评估期与正常 tabs 必须位于同一个迁移 gate 下，失败时阻塞并允许重试，不得静默消费旧历史。
 
 2026-07-31 追加追更：一次性迁移完成后，学员端仍需在低频 set-log 刷新点对比 canonical log 的 `coach_rpe` 与本地点 `sourceCoachRPE`。指纹变化时按完整时间序列重放，confidence 必须逐点相对此前可信 running best 重建；既有 PR 事件按实测重量语义原样保留，不得因重放重新发 banner/推送。若新日志落库后追更抢先重放、实时 e1RM 派生随后恢复，实时路径必须按 `setLogID` 幂等补齐该组尚缺的 PR 事件；同一 `setLogID` 最多生成一次事件。相同指纹零写入，失败静默并留待下次刷新重试。
+
+2026-12-28 修订（iOS 1.0(57)）：硬拉上限放宽到 6 次。首页可用后，按学员独立补算一次缺失的 6 次比赛硬拉点。按组记录时间和教练校准优先的 RPE 计算，按此前可信的实测点判定异常。按组记录 ID 去重，只追加新点，保留原点、实测重量基线和 PR 事件，不发庆祝或推送。断网、读取或写入失败、补算期间本地历史变动都不写完成标记，留待下次进入重试。旧重建版本不变。

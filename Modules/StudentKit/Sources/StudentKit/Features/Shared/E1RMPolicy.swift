@@ -6,7 +6,8 @@ import Foundation
 /// them without hunting through recording and presentation code.
 enum E1RMPolicy {
   static let maximumEligibleReps = 10
-  static let maximumEligibleDeadliftReps = 5
+  /// Deadlifts count through six reps. The measured-weight PR has no rep limit.
+  static let maximumEligibleDeadliftReps = 6
 
   static let rollingWindowDays = 28
   static let rollingWindow = TimeInterval(rollingWindowDays * 24 * 60 * 60)

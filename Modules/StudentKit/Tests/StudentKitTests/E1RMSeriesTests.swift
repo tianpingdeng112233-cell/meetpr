@@ -48,10 +48,13 @@ private func seriesPoint(
   )
   #expect(E1RMEligibility.isEligible(reps: 5, rpe: 6.5, family: .squat))
   #expect(E1RMEligibility.isEligible(reps: 5, rpe: 11, family: .squat) == false)
+  #expect(E1RMEligibility.isEligible(reps: 10, rpe: 9, family: .squat))
   #expect(E1RMEligibility.isEligible(reps: 11, rpe: 9, family: .squat) == false)
-  #expect(E1RMEligibility.isEligible(reps: 6, rpe: 9, family: .deadlift) == false)
+  #expect(E1RMEligibility.isEligible(reps: 7, rpe: 9, family: .deadlift) == false)
+  #expect(E1RMEligibility.isEligible(reps: 6, rpe: 9, family: .deadlift))
   #expect(E1RMEligibility.isEligible(reps: 5, rpe: 9, family: .deadlift))
-  #expect(E1RMEligibility.isEligible(reps: 6, rpe: 9, family: .bench))
+  #expect(E1RMEligibility.isEligible(reps: 10, rpe: 9, family: .bench))
+  #expect(E1RMEligibility.isEligible(reps: 11, rpe: 9, family: .bench) == false)
 }
 
 @Test func ineligibleSpikeDoesNotMoveTheSeries() {

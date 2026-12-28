@@ -2,7 +2,7 @@ import Foundation
 
 /// The highest completed, non-failed competition-lift weight recorded for one
 /// student and lift family. This state is independent from e1RM point
-/// eligibility so sets such as a six-rep deadlift still establish the
+/// eligibility so sets such as a seven-rep deadlift still establish the
 /// measured-weight PR baseline.
 public struct E1RMWeightBaseline: Codable, Hashable, Sendable {
   public let studentId: UUID

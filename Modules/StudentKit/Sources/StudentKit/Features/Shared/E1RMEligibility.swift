@@ -1,7 +1,7 @@
 import CoreModels
 
-/// The single eligibility gate for sets entering e1RM estimation and PR
-/// detection (spec 050 §1). Ineligible sets still remain in the training log.
+/// The single eligibility gate for e1RM estimation (spec 050 §1).
+/// Ineligible sets still count toward measured-weight PRs.
 enum E1RMEligibility {
   /// Every calculator-supported RPE is eligible, including `nil` and values
   /// below 7. Deadlifts use a tighter rep ceiling because grip and position

@@ -21,9 +21,24 @@ final class E1RMCompetitionLiftGateViewModel {
 
   private(set) var state: State = .idle
   @ObservationIgnored private let migration: any E1RMCompetitionLiftRunning
+  @ObservationIgnored private let backfill: E1RMDeadliftSixMigration?
 
-  init(migration: any E1RMCompetitionLiftRunning) {
+  init(migration: any E1RMCompetitionLiftRunning, backfill: E1RMDeadliftSixMigration? = nil) {
     self.migration = migration
+    self.backfill = backfill
+  }
+
+  convenience init(
+    plans: any StudentPlanRepository, logs: any StudentTrainingLogRepository,
+    onboarding: any OnboardingProfileReading, e1rm: any E1RMRepository
+  ) {
+    self.init(
+      migration: E1RMCompetitionLiftMigration(
+        logs: logs, onboarding: onboarding, plans: plans,
+        catalogReader: plans as? any ExerciseCatalogReading, e1rm: e1rm),
+      backfill: (e1rm as? LocalE1RMRepository).map {
+        E1RMDeadliftSixMigration(logs: logs, onboarding: onboarding, plans: plans, e1rm: $0)
+      })
   }
 
   func migrate(studentID: UUID) async {
@@ -31,10 +46,13 @@ final class E1RMCompetitionLiftGateViewModel {
     state = .migrating
     do {
       _ = try await migration.runIfNeeded(studentID: studentID)
-      state = .ready
     } catch {
       state = .failed
+      return
     }
+    state = .ready
+    // The student can start logging while the optional history fetch is in flight.
+    try? await backfill?.runIfNeeded(studentID: studentID)
   }
 }
 
@@ -55,17 +73,11 @@ public struct E1RMCompetitionLiftGate<Content: View>: View {
     e1rm: any E1RMRepository,
     @ViewBuilder content: () -> Content
   ) {
-    let migration = E1RMCompetitionLiftMigration(
-      logs: logs,
-      onboarding: onboarding,
-      plans: plans,
-      catalogReader: plans as? any ExerciseCatalogReading,
-      e1rm: e1rm
-    )
     self.studentID = studentID
     self.content = content()
     self._viewModel = State(
-      initialValue: E1RMCompetitionLiftGateViewModel(migration: migration)
+      initialValue: E1RMCompetitionLiftGateViewModel(
+        plans: plans, logs: logs, onboarding: onboarding, e1rm: e1rm)
     )
   }
 
