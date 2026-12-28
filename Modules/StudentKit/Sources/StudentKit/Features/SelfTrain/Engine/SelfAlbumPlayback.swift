@@ -28,17 +28,19 @@ extension SelfAlbum {
 
     let options = PHVideoRequestOptions()
     options.isNetworkAccessAllowed = true
+    // Download the whole clip first. A streamed item can stall mid-set with no failure to report.
+    options.deliveryMode = .highQualityFormat
     let manager = PHImageManager.default()
-    let stream = AsyncStream<AVPlayerItem> { continuation in
-      let request = manager.requestPlayerItem(forVideo: asset, options: options) { item, info in
-        if let item, info?[PHImageErrorKey] == nil { continuation.yield(item) }
+    let stream = AsyncStream<AVAsset> { continuation in
+      let request = manager.requestAVAsset(forVideo: asset, options: options) { movie, _, info in
+        if let movie, info?[PHImageErrorKey] == nil { continuation.yield(movie) }
         continuation.finish()
       }
       continuation.onTermination = { reason in
         if case .cancelled = reason { PHImageManager.default().cancelImageRequest(request) }
       }
     }
-    for await item in stream { return item }
+    for await movie in stream { return AVPlayerItem(asset: movie) }
     throw SelfVideoFailure.retry
   }
 }

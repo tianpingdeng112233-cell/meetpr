@@ -137,8 +137,15 @@ extension SelfTrainVideoTests {
     }
     try #require(player.currentTime().seconds >= playback.state.duration - 0.01)
     playback.togglePlayback()
-    try await Task.sleep(for: .milliseconds(700))
-    #expect(player.currentTime().seconds > 0 && player.currentTime().seconds < 2)
-    #expect(player.rate > 0)
+    // Wait for the facts, not a duration: back near the start, then moving forward again.
+    let half = playback.state.duration / 2
+    var rewound: Double?
+    var advanced = false
+    for _ in 0..<400 where !advanced {
+      let now = player.currentTime().seconds
+      if let start = rewound { advanced = now > start } else if now < half { rewound = now }
+      try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(advanced)
   }
 }

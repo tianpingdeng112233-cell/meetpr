@@ -128,6 +128,8 @@ private struct SelfNavigation: View {
         .accessibilityAddTraits(tab == item ? .isSelected : [])
       }
     }.padding(.vertical, 8).background(Color.MeetPR.surfaceCard)
+      // System tab bars stop growing too. Larger sizes push the labels into each other.
+      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
   }
 }
 

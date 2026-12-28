@@ -8,18 +8,12 @@ struct SelfModeRow: View {
 
   var body: some View {
     if let store, store.ledger.available {
-      Button {
+      StudentMenuRow(
+        icon: "arrow.left.arrow.right", title: selfText("mode.rowTitle"),
+        value: store.ledger.mode.label
+      ) {
         store.cancelChatPush()
         presented = true
-      } label: {
-        HStack {
-          Text(selfText("mode.rowTitle")).bold()
-          Spacer()
-          Text(store.ledger.mode.label).foregroundStyle(Color.MeetPR.textSecondary)
-          Image(systemName: "chevron.right").font(.footnote)
-        }
-        .padding(.horizontal, 18).frame(minHeight: 60)
-        .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 18))
       }
       .sheet(isPresented: $presented) {
         VStack(spacing: 10) {

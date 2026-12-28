@@ -31,7 +31,7 @@ struct SelfVideoPage: View {
       SelfVideoStage(
         clip: playlist.current, seed: store.seedVideos[playlist.current.asset],
         retake: retake, step: step, previous: playlist.destination(-1),
-        next: playlist.destination(1)
+        next: playlist.destination(1), began: began
       ).id(playlist.current.id)
     }
     .buttonStyle(.plain).foregroundStyle(.white)
@@ -40,12 +40,18 @@ struct SelfVideoPage: View {
     .accessibilityAction(.escape) { dismiss() }
     .transaction { if reduceMotion { $0.disablesAnimations = true } }
     #if os(iOS)
-      .onAppear { audio.begin() }
       .onDisappear { audio.end() }
     #endif
   }
 
   private func step(_ offset: Int) { playlist.step(offset) }
+
+  // Leave other apps' music alone until there is something to play.
+  private func began() {
+    #if os(iOS)
+      audio.begin()
+    #endif
+  }
 }
 
 private struct SelfVideoStage: View {
@@ -55,6 +61,7 @@ private struct SelfVideoStage: View {
   let step: (Int) -> Void
   let previous: String?
   let next: String?
+  let began: () -> Void
   @State private var playback = SetEntryVideoPlayer()
   @State private var failure: SelfVideoFailure?
   @State private var attempt = 0
@@ -136,6 +143,7 @@ private struct SelfVideoStage: View {
   private func startIfActive() {
     guard autoplay, phase == .active, playback.player != nil else { return }
     autoplay = false
+    began()
     playback.togglePlayback()
   }
 
