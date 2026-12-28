@@ -37,6 +37,12 @@ extension SelfWorkout {
 }
 
 extension SelfTrainStore {
+  func recordVideo(_ identifier: String, for setID: UUID) async {
+    await update { workout in
+      workout.edit(setID) { $0.videoAssetID = identifier }
+    }
+  }
+
   func restSeconds(_ id: UUID?) -> Int {
     let accessory = id.flatMap { ledger.catalog[$0]?.mainLiftFamily } == nil
     return accessory ? ring.settings.accessorySeconds : ring.settings.mainSeconds

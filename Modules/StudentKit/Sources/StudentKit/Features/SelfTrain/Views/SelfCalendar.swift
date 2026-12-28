@@ -140,13 +140,12 @@ private struct SelfCalendarWorkout: View {
         }
       }
     }
-    ForEach(workout.exercises) { move in
+    ForEach(workout.exercises.filter { $0.sets.contains { !$0.warmup } }) { move in
       Divider()
       Text(store.ledger.label(move.id)).font(.headline)
       LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 6)], alignment: .leading) {
-        ForEach(move.sets) { row in
+        ForEach(move.sets.filter { !$0.warmup }) { row in
           HStack(spacing: 4) {
-            if row.warmup { Text(selfText("workout.warmupMark")) }
             if row.failed { Image(systemName: "xmark") }
             Text((row.weight.map(selfNumber) ?? "—") + " × " + (row.reps.map(String.init) ?? "—"))
             if let rpe = row.rpe {

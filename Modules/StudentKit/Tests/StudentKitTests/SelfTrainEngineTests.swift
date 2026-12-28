@@ -62,25 +62,25 @@ extension SelfTrainEngineTests {
 extension SelfTrainEngineTests {
   @MainActor @Test func albumUsesOnlyBadgedOutputAndRemovesTemporaryFiles() async throws {
     let output = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    for saves in [true, false] {
-      let success = await SelfAlbum.save(
+    for identifier in ["asset/L0/001", nil] {
+      let saved = await SelfAlbum.save(
         export: {
           try Data([1]).write(to: output)
           return output
         },
         write: { file in
           #expect(file == output)
-          return saves
+          return identifier
         })
-      #expect(success == saves)
+      #expect(saved == identifier)
       #expect(!FileManager.default.fileExists(atPath: output.path))
     }
     let result = await SelfAlbum.save(
       export: { throw CocoaError(.fileWriteUnknown) },
       write: { _ in
         Issue.record("Unbadged export")
-        return true
+        return "unexpected"
       })
-    #expect(!result)
+    #expect(result == nil)
   }
 }

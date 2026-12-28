@@ -25,6 +25,35 @@ private actor SelfHTTP {
 }
 
 @MainActor struct SelfTrainSyncTests {
+  @Test func retakeSurvivesFinishUndoRelaunchAndResumeButNotRepeat() async throws {
+    let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let student = UUID()
+    let api = APIClient { _ in throw URLError(.notConnectedToInternet) }
+    let store = SelfTrainStore(student: student, file: file, api: api, token: { "test" })
+    let row = SelfSet(reps: 5)
+    let warmup = SelfSet(reps: 8, warmup: true, completed: .now)
+    let move = SelfMove(id: UUID(), sets: [warmup, row])
+    await store.start(SelfWorkout(start: .now, exercises: [move]))
+    #expect(!row.filmed)
+    await store.recordVideo("warm", for: warmup.id)
+    await store.recordVideo("first", for: row.id)
+    #expect(store.active?.sets.last?.filmed == true)
+    await store.recordVideo("retake", for: row.id)
+    #expect(await store.finish(all: true) == .ready(1))
+    await store.undo()
+    #expect(store.active?.sets.map(\.videoAssetID) == ["warm", "retake"])
+    #expect(await store.finish(all: true) == .ready(1))
+    store.stop()
+    let next = SelfTrainStore(student: student, file: file, api: api, token: { "test" })
+    defer { next.stop() }
+    let done = try #require(next.ledger.history.first)
+    #expect(done.sets.map(\.videoAssetID) == ["warm", "retake"])
+    #expect(next.ledger.repeatWorkout(done, now: .now).sets.allSatisfy { !$0.filmed })
+    await next.reopen(done)
+    #expect(next.active?.sets.map(\.videoAssetID) == ["warm", "retake"])
+  }
+
   @Test func offlineRelaunchCoalescesAndRebasesEditingWorkout() async throws {
     let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: file) }
@@ -41,6 +70,8 @@ private actor SelfHTTP {
     workout.reopen(at: .now)
     workout.revision = 0
     await original.start(workout)
+    let row = try #require(workout.checked.first)
+    await original.recordVideo("private-video", for: row.id)
     await original.update { $0.name = "A" }
     await original.update { $0.name = "B" }
     await original.flush()
@@ -56,7 +87,101 @@ private actor SelfHTTP {
     let last = try MeetPRCodec.decoder.decode(SelfWorkoutDTO.self, from: try #require(writes.last))
     #expect(last.revision == 8)
     #expect(last.name == "B")
+    #expect(store.active?.checked.first?.videoAssetID == "private-video")
+    #expect(writes.allSatisfy { !$0.contains(Data("private-video".utf8)) })
+    let rows = store.ledger.csvRows()
+    #expect(!rows.isEmpty)
+    #expect(rows.allSatisfy { !$0.contains("private-video") })
     #expect(!store.pending)
+  }
+}
+extension SelfTrainSyncTests {
+  @Test(arguments: [0.001, 0.0199, 0.12389, 0.5, 0.99999])
+  func sameTickVideosStayInOrderAcrossDeferredMerge(fraction: Double) throws {
+    let now = Date(timeIntervalSince1970: 1_780_000_000 + fraction)
+    let rows = [
+      SelfSet(reps: 6), SelfSet(reps: 4, videoAssetID: "second"),
+      SelfSet(reps: 2, videoAssetID: "third"),
+    ]
+    var workout = SelfWorkout(start: now, exercises: [SelfMove(id: UUID(), sets: rows)])
+    #expect(workout.complete(at: now, all: true) == .ready(3))
+    var ledger = SelfLedger()
+    ledger.save(workout)
+    workout.revision = 2
+    func change(_ workout: SelfWorkout) throws -> SelfChangeDTO {
+      let data = try MeetPRCodec.encoder.encode(workout.payload)
+      var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      json["id"] = workout.id.uuidString
+      return try MeetPRCodec.decoder.decode(
+        SelfChangeDTO.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+    let first = try change(workout)
+    var downloaded = try #require(SelfWorkout(first))
+    downloaded.exercises[0].sets[0].videoAssetID = "after-download"
+    var other = SelfLedger()
+    other.workouts[workout.id] = downloaded
+    other.merge(first, conflict: true)
+    #expect(other.workout(workout.id)?.sets.first?.videoAssetID == "after-download")
+    ledger.merge(first)
+    ledger.acknowledge(workout.id, revision: 1)
+    let merged = try #require(ledger.workout(workout.id))
+    #expect(merged.revision == 2)
+    #expect(merged.sets.map(\.videoAssetID) == [nil, "second", "third"])
+    // A later pull inserts a different tick one millisecond before the original rows.
+    let tick = try #require(first.workout?.exercises.first?.sets.first?.completedAt)
+    workout.exercises[0].sets.insert(SelfSet(reps: 1, completed: tick - 0.0005), at: 0)
+    workout.revision = 3
+    ledger.merge(try change(workout))
+    let latest = try #require(ledger.workout(workout.id))
+    #expect(latest.checked.first?.completed != tick)
+    #expect(latest.sets.map(\.videoAssetID) == [nil, nil, "second", "third"])
+    workout.exercises[0].sets = (1...3).map { SelfSet(reps: $0, completed: tick - 0.0005) }
+    workout.revision = 4
+    ledger.merge(try change(workout))
+    let replaced = try #require(ledger.workout(workout.id))
+    #expect(replaced.sets.allSatisfy { !$0.filmed })
+  }
+
+  @Test(arguments: [false, true])
+  func completedVideoFollowsTickAcrossPullAndConflict(conflict: Bool) async throws {
+    let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let now = Date.now
+    let tick = Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.down) + 0.12389)
+    let move = UUID()
+    let checked = SelfSet(reps: 5, completed: tick, videoAssetID: "checked")
+    let later = SelfSet(reps: 4, completed: tick + 1, videoAssetID: "later")
+    let draft = SelfSet(videoAssetID: "draft")
+    var local = SelfWorkout(
+      start: now, exercises: [SelfMove(id: move, sets: [checked, draft, later])])
+    local.finish(at: now)
+    var seed = SelfLedger()
+    seed.save(local)
+    if !conflict { seed.dirty.removeAll() }
+    var remote = local
+    remote.revision = 7
+    remote.exercises = [
+      SelfMove(id: UUID(), sets: [checked]),
+      SelfMove(id: move, sets: [later, SelfSet(reps: 6, completed: tick + 0.01), checked]),
+    ]
+    let encoded = try MeetPRCodec.encoder.encode(remote.payload)
+    var body = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    body["id"] = local.id.uuidString
+    let stale = try JSONSerialization.data(withJSONObject: ["current": body])
+    let page = try JSONSerialization.data(
+      withJSONObject: ["workouts": [body], "next": 1, "has_more": false])
+    let api = APIClient { request in
+      if request.httpMethod == "PUT" { return APIResponse(data: stale, statusCode: 409) }
+      return APIResponse(data: page, statusCode: 200)
+    }
+    let store = SelfTrainStore(student: UUID(), file: file, api: api, seed: seed, token: { "test" })
+    defer { store.stop() }
+    if conflict { await store.flush() } else { await store.pullHistory() }
+    let merged = try #require(store.ledger.workout(local.id))
+    #expect(merged.revision == 7)
+    #expect(merged.sets.map(\.videoAssetID) == [nil, "later", nil, "checked"])
+    await store.reopen(merged)
+    #expect(store.active?.sets.map(\.videoAssetID) == ["later", "draft", nil, "checked", nil])
   }
 }
 extension SelfTrainSyncTests {

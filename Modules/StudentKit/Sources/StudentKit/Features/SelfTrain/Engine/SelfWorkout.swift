@@ -9,7 +9,8 @@ struct SelfSet: Codable, Identifiable, Sendable, Equatable {
   var completed: Date?
   var suggested = false
   var suggestedReps = false
-  var filmed = false
+  var videoAssetID: String?
+  var filmed: Bool { videoAssetID != nil }
   var failed: Bool { completed != nil && reps == 0 }
   var blank: Bool { weight == nil && reps == nil && rpe == nil }
 
@@ -132,6 +133,37 @@ struct SelfWorkout: Codable, Identifiable, Sendable, Equatable {
   }
 }
 extension SelfWorkout {
+  mutating func retainLocalData(from local: SelfWorkout?) {
+    guard let local, local.id == id else { return }
+    for index in exercises.indices {
+      let moveID = exercises[index].id
+      guard let previous = local.exercises.first(where: { $0.id == moveID }),
+        previous.sets.contains(where: \.filmed)
+      else { continue }
+      // Match the actual SelfSetDTO timestamp. "Complete all" can give several rows
+      // the same tick, so consume every slot (even unfilmed ones) in order.
+      let ticks = Set(exercises[index].sets.compactMap(\.completed))
+      let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+      var rows: [Double: [SelfSet]] = [:]
+      for row in previous.checked.reversed() {
+        guard let date = row.completed else { continue }
+        // A row filmed after download may already have the exact server timestamp.
+        let sent = ticks.contains(date) ? date : try? format.parse(format.format(date))
+        guard let sent else { continue }
+        rows[(sent.timeIntervalSince1970 * 1000).rounded(), default: []].append(row)
+      }
+      for slot in exercises[index].sets.indices {
+        guard let tick = exercises[index].sets[slot].completed,
+          let row = rows[(tick.timeIntervalSince1970 * 1000).rounded()]?.popLast()
+        else { continue }
+        // Keep the original precision so another round trip cannot truncate the tick again.
+        exercises[index].sets[slot].completed = row.completed
+        exercises[index].sets[slot].videoAssetID = row.videoAssetID
+      }
+    }
+    retainDraft(from: local)
+  }
+
   func shouldClose(at now: Date) -> Bool {
     finished == nil && SelfClock.day(now) > SelfClock.day(start)
       && now.timeIntervalSince(lastTick ?? start) >= 4 * 3600
@@ -152,9 +184,9 @@ extension SelfWorkout {
 
   // The wire format has no row IDs. Replace checked slots in order and
   // preserve the local gaps without exposing them in history or uploads.
-  mutating func retainDraft(from local: SelfWorkout?) {
-    guard day == SelfClock.day(.now), local?.day == day,
-      let draft = local?.resumeExercises
+  private mutating func retainDraft(from local: SelfWorkout) {
+    guard day == SelfClock.day(.now), local.day == day,
+      let draft = local.resumeExercises
     else { return }
     var remaining = exercises
     var merged: [SelfMove] = []

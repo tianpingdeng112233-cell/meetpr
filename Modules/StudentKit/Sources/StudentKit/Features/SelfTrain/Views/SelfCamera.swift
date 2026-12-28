@@ -1,4 +1,7 @@
 import Foundation
+import Photos
+
+import os
 
 #if os(iOS)
   import ChatUI
@@ -12,18 +15,36 @@ import Foundation
   /// The recorder owns the source. Only a successfully rendered badge may reach Photos.
   static func save(
     export: () async throws -> URL,
-    write: (URL) async -> Bool
-  ) async -> Bool {
-    guard let file = try? await export() else { return false }
+    write: (URL) async -> String? = writeVideo
+  ) async -> String? {
+    guard let file = try? await export() else { return nil }
     defer { try? FileManager.default.removeItem(at: file) }
     return await write(file)
+  }
+
+  private nonisolated static func writeVideo(_ file: URL) async -> String? {
+    let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+    guard status == .authorized || status == .limited else { return nil }
+    // Photos supplies the placeholder inside the change block, before commit can fail.
+    let identifier = OSAllocatedUnfairLock<String?>(initialState: nil)
+    do {
+      try await PHPhotoLibrary.shared().performChanges {
+        let request = PHAssetCreationRequest.forAsset()
+        request.addResource(with: .video, fileURL: file, options: nil)
+        let localIdentifier = request.placeholderForCreatedAsset?.localIdentifier
+        identifier.withLock { $0 = localIdentifier }
+      }
+      return identifier.withLock { $0 }
+    } catch {
+      return nil
+    }
   }
 }
 
 #if os(iOS)
   struct SelfCamera: View {
     let capture: SelfCapture
-    let onSaved: () -> Void
+    let onSaved: (String) async -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var controller = RecorderSessionController(maximumDuration: 120)
@@ -141,11 +162,10 @@ import Foundation
       guard let allowed = await PermissionNotice.album.authorize(using: prompt) else { return }
       denied = !allowed
       if allowed,
-        await SelfAlbum.save(
-          export: { try await VideoBadgeExporter().export(sourceURL: url, badge: capture.badge) },
-          write: { await VideoLibrarySaver.save($0) })
+        let identifier = await SelfAlbum.save(
+          export: { try await VideoBadgeExporter().export(sourceURL: url, badge: capture.badge) })
       {
-        onSaved()
+        await onSaved(identifier)
         dismiss()
       } else {
         failure = StudentStrings.localized(.cameraRecorderView013)

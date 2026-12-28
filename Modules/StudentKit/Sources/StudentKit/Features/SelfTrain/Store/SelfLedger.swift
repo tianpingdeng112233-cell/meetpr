@@ -153,7 +153,7 @@ struct SelfLedger: Codable, Sendable {
     dirty[id] = nil
     deletions[id] = change.workout == nil ? change.revision : nil
     var remote = change.workout
-    remote?.retainDraft(from: workouts[id])
+    remote?.retainLocalData(from: workouts[id])
     workouts[id] = remote
   }
 

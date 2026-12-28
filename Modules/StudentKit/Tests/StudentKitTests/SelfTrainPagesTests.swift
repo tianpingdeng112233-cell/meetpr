@@ -40,6 +40,28 @@ import ViewInspector
     #expect(!store.showWorkout)
   }
 
+  @Test func calendarListHidesWarmupsButDayDetailKeepsThem() throws {
+    let now = Date.now
+    var seed = SelfDemo.new.seed()
+    let exercise = try #require(seed.days.first?.exerciseIds.first)
+    let warmup = SelfSet(weight: 40, reps: 8, warmup: true, completed: now)
+    let working = SelfSet(weight: 120, reps: 5, completed: now)
+    var workout = SelfWorkout(
+      start: now, exercises: [SelfMove(id: exercise, sets: [warmup, working])])
+    workout.finish(at: now)
+    seed.save(workout)
+    let store = make(seed)
+    defer { store.stop() }
+    let list = try SelfCalendarList(store: store, day: workout.day).inspect()
+    let texts = list.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+    #expect(texts.contains("120 × 5"))
+    #expect(!texts.contains("40 × 8"))
+    #expect(!texts.contains(selfText("workout.warmupMark")))
+    let detail = try SelfDayDetail(store: store, day: workout.day).inspect()
+    _ = try detail.find(text: "40 kg × 8")
+    _ = try detail.find(text: selfText("workout.warmupMark"))
+  }
+
   @Test func detailUsesLastWorkoutAndPreservesOpenRows() async throws {
     let store = make(SelfDemo.new.seed())
     defer {

@@ -99,8 +99,9 @@ struct SelfTraining: View {
     }
     #if os(iOS)
       .fullScreenCover(item: $filming) { capture in
-        SelfCamera(capture: capture) {
-          store.enqueue { await store.update { $0.edit(capture.id) { $0.filmed = true } } }
+        SelfCamera(capture: capture) { identifier in
+          store.enqueue { await store.recordVideo(identifier, for: capture.id) }
+          await store.finishEdits()
           store.notify(selfText("workout.savedVideo"))
         }
       }
