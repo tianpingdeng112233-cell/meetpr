@@ -1062,7 +1062,7 @@ private func coachShiftedPlan(_ seeded: StudentPlanView, byDays offset: Int) -> 
     return model
   }
 
-  @Test func crossingArrowFollowsActualDateOfHeldDayAfterReordering() throws {
+  @Test func confirmationPagesToChosenDateAndPushesNextDay() throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
     let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
@@ -1070,12 +1070,12 @@ private func coachShiftedPlan(_ seeded: StudentPlanView, byDays offset: Int) -> 
     let next = try Date("2026-12-28T00:00:00Z", strategy: .iso8601)
     let moved = try #require(model.moveTrainingDay(plan.days[1].id, to: next))
     #expect(moved.selectedDayID == plan.days[1].id)
-    #expect(model.displayedPlan?.days[1].date == dates[4])
-    #expect(model.displayedPlan?.days[2].date == next)
-    #expect(moved.monday == dates[0])
+    #expect(model.displayedPlan?.days[1].date == next)
+    #expect(model.displayedPlan?.days[2].date == TrainingSequenceLayout.adding(days: 1, to: next))
+    #expect(moved.monday == next)
   }
 
-  @Test func crossWeekMoveSelectsHeldDayAndUndoRestoresFirstPosition() throws {
+  @Test func crossWeekMoveSelectsChosenWorkoutAndUndoRestoresFirstPosition() throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
     let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
@@ -1199,7 +1199,7 @@ extension TodayWorkoutWeekDateTests {
     session.send = { _, _ in Issue.record("Uncommitted changes reached chat") }
     let model = workout(session)
     model.moveTrainingDay(plan.days[1].id, to: dates[5])
-    #expect(model.displayedPlan?.days[1].date == dates[4])
+    #expect(model.displayedPlan?.days[1].date == dates[5])
     await session.flush()
     #expect(model.displayedPlan == plan)
     #expect(
@@ -1502,5 +1502,33 @@ extension TodayWorkoutWeekDateTests {
     #expect(model.currentDay?.id == day)
     #expect(model.displayedPlan?.dateWindow == nil)
     #expect(session.notice == StudentStrings.localized(.weekDatesConflict))
+  }
+}
+
+extension TodayWorkoutWeekDateTests {
+  @Test func messagesDescribeOnlyUniformShiftsOfTheEntireUnfinishedTail() throws {
+    let locale = Locale(identifier: "zh-Hans")
+    let days = [0, 2, 3, 5].map {
+      StudentPlanDay(id: UUID(), weekNumber: 2, dayOfWeek: $0 + 1, date: dates[$0], exercises: [])
+    }
+    let page = TrainingSequenceLayout.page(days: days, selectedDayID: nil)
+    func message(_ offsets: [Int]) -> String {
+      let changes = zip(days, offsets).map { day, offset in
+        WeekDateChange(
+          dayID: day.id, from: day.date,
+          target: TrainingSequenceLayout.adding(days: offset, to: day.date))
+      }
+      return WeekDateText.message(days: page.days, changes: changes, locale: locale)
+    }
+    #expect(message([12, 12, 12, 12]) == "我调整了训练日期\nW2D1 周一 12/21 → 周六 1/2\n后面的训练一起顺延 12 天")
+    #expect(message([1, 1, 1]).hasSuffix("后面 2 练跟着往后挪了"))
+    #expect(message([3, 3, 4, 4]).hasSuffix("后面 3 练跟着往后挪了"))
+    let mixed = message([-1, 1, 1, 2])
+    #expect(mixed.split(separator: "\n").count == 5)
+    #expect(mixed.contains("D1 周一 12/21 → 周日 12/20"))
+    #expect(mixed.contains("D4 周六 12/26 → 周一 12/28"))
+    let far = try Date("2027-01-04T00:00:00Z", strategy: .iso8601)
+    #expect(WeekDateText.summary(from: dates[0], to: far, locale: locale) == "周一 12/21 → 周一 1/4")
+    #expect(WeekDateText.summary(from: far, to: dates[0], locale: locale) == "周一 1/4 → 周一 12/21")
   }
 }

@@ -76,7 +76,6 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
   @State private var viewport = CGRect.zero
   private var scrollBottom: CGFloat { viewport.maxY }
   @Environment(WorkoutKeypadSession.self) private var keypad: WorkoutKeypadSession?
-  @State private var draggingDate = false
   @State private var feedbackExercises: [UUID] = []
 
   var body: some View {
@@ -93,8 +92,6 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
       trainingScrollContent
     }
     .scrollIndicators(.hidden)
-    .scrollDisabled(draggingDate)
-    .onPreferenceChange(WeekDateDragging.self) { draggingDate = $0 }
     .scrollPosition(id: $scrollTarget, anchor: .top)
     .modifier(
       TrainingScrollInteraction(isScrolling: $isManualScrolling)

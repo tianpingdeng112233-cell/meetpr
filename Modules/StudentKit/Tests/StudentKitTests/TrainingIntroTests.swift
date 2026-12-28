@@ -42,7 +42,7 @@ extension TrainingIntroTests {
     let api = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
       if request.httpMethod == "GET" {
         #expect(request.url?.path.hasSuffix("/me/intros") == true)
-        let json = #"{"seen":["student_week_dates","student_history_picker","other"]}"#
+        let json = #"{"seen":["student_date_calendar","student_history_picker","other"]}"#
         return APIResponse(data: Data(json.utf8), statusCode: 200)
       }
       #expect(request.httpMethod == "PUT")
@@ -126,5 +126,24 @@ extension TrainingIntroTests {
     }
     #expect(first == nil && retry == nil)
     #expect(await TrainingIntroLaunch.history(studentID: UUID()) { true } == true)
+  }
+}
+
+extension TrainingIntroTests {
+  @MainActor @Test func dateCalendarHasItsOwnLocalAcknowledgement() async {
+    let student = UUID()
+    let key = "meetpr.student_date_calendar.\(student)"
+    defer { UserDefaults.standard.removeObject(forKey: key) }
+    UserDefaults.standard.set("pending", forKey: key)
+    let api = APIClient(transport: { request in
+      #expect(request.httpMethod == "PUT")
+      #expect(request.url?.path.hasSuffix("/me/intros/student_date_calendar") == true)
+      return APIResponse(data: Data(), statusCode: 204)
+    })
+    let plans = BackendStudentPlanRepository(
+      api: api, session: AddedCacheSession(student: student))
+    let session = WeekDateSession(studentID: student, plans: plans)
+    await session.retryIntro()
+    #expect(UserDefaults.standard.string(forKey: key) == "seen")
   }
 }

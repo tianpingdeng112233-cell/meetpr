@@ -24,8 +24,8 @@
       }
       var days: [StudentPlanDay] = []
       var logs: [StudentSetLog] = []
-      if ProcessInfo.processInfo.arguments.contains("--spec132-cross-week") {
-        self.plan = Self.crossWeekPlan(today: today, logs: &logs)
+      if ProcessInfo.processInfo.arguments.contains("--spec143-date-calendar") {
+        self.plan = Self.dateCalendarPlan(today: today, logs: &logs)
         self.logs = logs
         return
       }
@@ -243,7 +243,7 @@
       let slot = session % count
       let date = DemoShowcase.day(
         offset ?? ((week - 1) * 7 + [0, 2, 4, 6][slot] - 44), from: today)
-      let completed = offset.map { $0 < 0 } ?? (session < 25)
+      let completed = offset == nil ? session < 25 : week == 1
       let movements = Movement.schedule[slot]
       let warmedUp = completed ? date.addingTimeInterval(17 * 3600) : nil
       var exercises: [StudentPlanExercise] = []
@@ -275,10 +275,13 @@
             prescribedSets: sets,
             notes: session == 25 && index == 0 ? "脚跟踩稳，杠铃在胸口停稳再推。今天前三组留两次余力。" : nil))
       }
+      let moved = offset != nil && session == 2
+      let scheduled = DemoShowcase.planDate(moved ? DemoShowcase.day(-16, from: today) : date)
       return StudentPlanDay(
         id: DemoShowcase.id(100 + session), weekNumber: week,
-        dayOfWeek: offset.map { ($0 + 12) % 7 + 1 } ?? (slot + 1), sortOrder: session,
-        date: DemoShowcase.planDate(date),
+        dayOfWeek: offset == nil ? slot + 1 : [1, 3, 4][slot], sortOrder: session,
+        date: scheduled, coachDate: moved ? scheduled : nil,
+        shiftedToDate: moved ? DemoShowcase.planDate(date) : nil,
         completedAt: completed ? date.addingTimeInterval(19 * 3600) : nil,
         completionSource: completed ? "manual" : nil,
         warmup: offset == nil
@@ -286,24 +289,21 @@
         exercises: exercises)
     }
 
-    fileprivate static func crossWeekPlan(
-      today: Date, logs: inout [StudentSetLog]
-    ) -> StudentPlanView {
-      var days = [StudentPlanDay]()
-      let monday = DemoShowcase.day(
-        -((Calendar.current.component(.weekday, from: today) + 5) % 7), from: today)
-      // The Wednesday start puts Tuesday W2D3 and Wednesday W3D1 in the same strip.
-      for (index, offset) in [-12, -10, -8, -2, -1, 1, 2, 4, 6, 9, 11, 13].enumerated() {
-        days.append(Self.trainingDay(session: index, today: monday, logs: &logs, offset: offset))
+    private static func dateCalendarPlan(today: Date, logs: inout [StudentSetLog])
+      -> StudentPlanView
+    {
+      let offsets = [-19, -17, -1, -12, -10, -9, -5, -3, -2, 2, 4, 5]
+      let days = offsets.enumerated().map { index, offset in
+        trainingDay(session: index, today: today, logs: &logs, offset: offset)
       }
       let cycle = DemoShowcase.id(3)
       return StudentPlanView(
-        cycleID: cycle, dateWindow: .init(from: DemoShowcase.planDate(monday), to: nil),
+        cycleID: cycle, dateWindow: .init(from: days[0].date, to: nil),
         handoff: .init(
           currentPlanID: cycle,
           plans: [
             .init(
-              id: cycle, name: "冬季力量期", weeks: 4, completedTrainingDays: 5,
+              id: cycle, name: "冬季力量期", weeks: 4, completedTrainingDays: 3,
               totalTrainingDays: days.count, status: .current)
           ]),
         weekIndex: 2, startDate: days[0].date, endDate: days.last?.date,

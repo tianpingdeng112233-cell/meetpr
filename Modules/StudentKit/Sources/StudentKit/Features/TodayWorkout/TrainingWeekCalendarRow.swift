@@ -7,38 +7,12 @@ extension EnvironmentValues {
 
 struct TrainingWeekCalendarRow: View {
   let cells: [TrainingSequenceCalendarCell]
-  var drag = WeekDateDrag()
   let today: Date
   var isExample = false
   var editing: WeekDateEditing?
   var vacated: Set<Date> = []
   let onSelect: (UUID) -> Void
   let onSwipe: (Bool) -> Void
-
-  var body: some View {
-    TrainingWeekCalendarContent(
-      cells: cells, today: today, isExample: isExample, editing: editing, vacated: vacated,
-      onSelect: onSelect, onSwipe: onSwipe
-    )
-    .environment(drag)
-    .sensoryFeedback(.impact(weight: .light), trigger: drag.feedback)
-    .onDisappear {
-      editing?.setPressing(false)
-      drag.clear()
-    }
-  }
-
-}
-
-private struct TrainingWeekCalendarContent: View {
-  let cells: [TrainingSequenceCalendarCell]
-  let today: Date
-  let isExample: Bool
-  let editing: WeekDateEditing?
-  let vacated: Set<Date>
-  let onSelect: (UUID) -> Void
-  let onSwipe: (Bool) -> Void
-  @Environment(WeekDateDrag.self) private var drag
 
   var body: some View {
     ViewThatFits(in: .horizontal) {
@@ -48,21 +22,13 @@ private struct TrainingWeekCalendarContent: View {
       )
       .contentShape(.rect)
       .simultaneousGesture(
-        DragGesture(
-          minimumDistance: MeetPRSpacing.point30, coordinateSpace: .named(WeekDateDrag.space)
-        )
-        .onEnded { value in
-          guard abs(value.translation.width) > abs(value.translation.height) else { return }
-          if editing != nil,
-            cells.contains(where: { cell in
-              guard let day = cell.trainingDay, day.state != .completed else { return false }
-              return drag.frames[cell.date]?.contains(value.startLocation) == true
-            })
-          {
-            return
+        DragGesture(minimumDistance: MeetPRSpacing.point30)
+          .onEnded { value in
+            guard editing?.session.calendar == nil,
+              abs(value.translation.width) > abs(value.translation.height)
+            else { return }
+            onSwipe(value.translation.width < 0)
           }
-          onSwipe(value.translation.width < 0)
-        }
       )
       TrainingWeekCalendarScroll(
         cells: cells, today: today, isExample: isExample, editing: editing, vacated: vacated,
@@ -78,7 +44,6 @@ private struct TrainingWeekCalendarScroll: View {
   var editing: WeekDateEditing?
   var vacated: Set<Date> = []
   let onSelect: (UUID) -> Void
-  @Environment(WeekDateDrag.self) private var drag
   @State private var scrollPosition: TrainingSequenceCalendarCell.Identity?
 
   var body: some View {
@@ -88,7 +53,6 @@ private struct TrainingWeekCalendarScroll: View {
         onSelect: onSelect)
     }
     .scrollIndicators(.hidden)
-    .scrollDisabled(drag.source != nil)
     .scrollPosition(id: $scrollPosition, anchor: .center)
     .onChange(of: cells, initial: true) { _, cells in
       scrollPosition = cells.first { $0.trainingDay?.isSelected == true }?.id
@@ -104,35 +68,20 @@ private struct TrainingWeekCalendarCells: View {
   var vacated: Set<Date> = []
   let onSelect: (UUID) -> Void
 
-  @Environment(WeekDateDrag.self) private var drag
-
   var body: some View {
-    // Keep the original seven gesture hosts mounted. Only the contents underneath
-    // their touch overlays change while the finger is on a neighbouring week.
-    let shown = drag.monday.flatMap { editing?.page.cells(on: $0) }
-    let preview = editing?.previewDates(for: drag) ?? []
     TrainingWeekCalendarLayout(weights: cells.map { _ in 1 }) {
-      ForEach(cells) { origin in
-        let weekday = PlanCalendarDayIdentity.utcCalendar.component(.weekday, from: origin.date)
-        let cell = shown?[(weekday + 5) % 7] ?? origin
-        ZStack {
+      ForEach(cells) { cell in
+        Group {
           switch cell {
           case .training(let item):
             TrainingWeekDayCell(item: item, today: today, isExample: isExample) {
-              onSelect(item.id)
+              if editing?.session.calendar == nil { onSelect(item.id) }
             }
           case .rest(let date):
-            TrainingWeekRestCell(
-              date: date, today: today, original: vacated.contains(date),
-              allowed: drag.targets.contains(date), preview: preview.contains(date))
+            TrainingWeekRestCell(date: date, today: today, original: vacated.contains(date))
           }
         }
-        .opacity(
-          drag.monday != nil && cell.date != drag.source && !drag.targets.contains(cell.date)
-            && !preview.contains(cell.date) ? 0.45 : 1
-        )
-        .modifier(
-          WeekDateCellInteraction(cell: origin, drag: drag, editing: editing, select: onSelect))
+        .modifier(WeekDateCellInteraction(date: cell.date, editing: editing))
       }
     }
     .scrollTargetLayout()
@@ -177,13 +126,11 @@ private struct TrainingWeekDayCell: View {
   let today: Date
   let isExample: Bool
   let onSelect: () -> Void
-  @Environment(WeekDateDrag.self) private var drag
   @Environment(\.locale) private var locale
   @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     let display = TrainingWeekCellPresentation(cell: .training(item), today: today, locale: locale)
-    let lifted = drag.source == item.day.date
     Button(action: onSelect) {
       VStack(spacing: MeetPRSpacing.space2) {
         Text(display.weekday)
@@ -194,23 +141,19 @@ private struct TrainingWeekDayCell: View {
         Text(String(PlanCalendarDayIdentity.utcCalendar.component(.day, from: item.day.date)))
           .font(.MeetPR.mono(size: MeetPRFontMetrics.size15, weight: .bold))
           .foregroundStyle(
-            lifted
-              ? Color.MeetPR.textDisabled
-              : isExample
-                ? Color.MeetPR.textPrimary
-                : (colorScheme == .dark ? Color.MeetPR.bgBase : Color.MeetPR.gold900)
+            isExample
+              ? Color.MeetPR.textPrimary
+              : (colorScheme == .dark ? Color.MeetPR.bgBase : Color.MeetPR.gold900)
           )
           .frame(width: 36, height: 36)
           .background(
-            lifted
-              ? Color.clear
-              : isExample
-                ? Color.MeetPR.bgStack
-                : (colorScheme == .dark ? Color.MeetPR.textPrimary : Color.MeetPR.gold200),
+            isExample
+              ? Color.MeetPR.bgStack
+              : (colorScheme == .dark ? Color.MeetPR.textPrimary : Color.MeetPR.gold200),
             in: .circle
           )
           .overlay {
-            if (item.isSelected && !lifted) || drag.over == item.day.date {
+            if item.isSelected {
               Circle().stroke(
                 isExample ? Color.MeetPR.textMuted : Color.MeetPR.gold500, lineWidth: 2
               ).padding(-3)
@@ -265,15 +208,9 @@ private struct TrainingWeekRestCell: View {
   let date: Date
   let today: Date
   let original: Bool
-  let allowed: Bool
-  let preview: Bool
-  @Environment(WeekDateDrag.self) private var drag
   @Environment(\.locale) private var locale
 
   var body: some View {
-    let hovered = drag.over == date
-    let target = drag.source != nil && allowed
-    let filled = hovered || preview
     let display = TrainingWeekCellPresentation(cell: .rest(date), today: today, locale: locale)
     VStack(spacing: MeetPRSpacing.space2) {
       Text(display.weekday)
@@ -281,14 +218,9 @@ private struct TrainingWeekRestCell: View {
       Text(String(PlanCalendarDayIdentity.utcCalendar.component(.day, from: date)))
         .font(.MeetPR.mono(size: MeetPRFontMetrics.size15))
         .frame(width: 36, height: 36)
-        .bold(filled)
-        .foregroundStyle(filled ? Color.MeetPR.gold900 : Color.MeetPR.textMuted)
-        .background(filled ? Color.MeetPR.gold200 : .clear, in: .circle)
         .overlay {
-          if target || original {
-            Circle().stroke(
-              target ? Color.MeetPR.gold500.opacity(hovered ? 1 : 0.6) : Color.MeetPR.textGhost,
-              lineWidth: hovered ? 2 : 1.5)
+          if original {
+            Circle().stroke(Color.MeetPR.textGhost, lineWidth: 1.5)
           }
         }
     }
@@ -297,5 +229,37 @@ private struct TrainingWeekRestCell: View {
     .foregroundStyle(Color.MeetPR.textMuted)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(display.accessibilityLabel)
+  }
+}
+
+struct WeekDateEditing {
+  let session: WeekDateSession
+  let open: (Date) -> Void
+}
+
+struct WeekDateCellInteraction: ViewModifier {
+  let date: Date
+  let editing: WeekDateEditing?
+  @GestureState private var pressing = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  @ViewBuilder func body(content: Content) -> some View {
+    if let editing {
+      content.contentShape(.rect)
+        .scaleEffect(pressing && !reduceMotion ? 1.12 : 1)
+        .animation(pressing && !reduceMotion ? .easeOut(duration: 0.38) : nil, value: pressing)
+        .simultaneousGesture(
+          LongPressGesture(minimumDuration: 0.4, maximumDistance: 10)
+            .updating($pressing) { value, state, _ in state = value }
+            .onEnded { _ in editing.open(date) }
+        )
+        .onChange(of: pressing) { _, value in editing.session.setPressing(value) }
+        .onDisappear { if pressing { editing.session.setPressing(false) } }
+        .accessibilityAction(named: Text(StudentStrings.localized(.dateCalendarEdit))) {
+          editing.open(date)
+        }
+    } else {
+      content
+    }
   }
 }

@@ -214,6 +214,7 @@ public struct TodayWorkoutView: View {
             })
         }
       }
+      .onChange(of: viewModel.displayedPlan) { _, _ in weekDates?.validateCalendar() }
       .onChange(of: weekDates?.selectionRevision) { _, _ in
         selectedDayID = viewModel.currentDay?.id
       }
@@ -650,7 +651,7 @@ public struct TodayWorkoutView: View {
           planNotices?.returnFromBackground(now: .now)
         }
         let today = WorkoutDatePolicy.gymDayToday()
-        if today != gymDayToday, isVisible, safeHandoffBoundary {
+        if today != gymDayToday, isVisible, safeHandoffBoundary, weekDates?.calendar == nil {
 
           Task { await enterTrainingIfSafe() }
         }
@@ -962,18 +963,23 @@ public struct TodayWorkoutView: View {
 
   private var weekEditing: WeekDateEditing? {
     guard let weekDates, !viewModel.isPreviewingPlan, !viewModel.browsingPastPlan,
-      let plan = viewModel.displayedPlan, let window = plan.dateWindow,
+      let plan = viewModel.displayedPlan, plan.dateWindow != nil,
+      plan.days.contains(where: { $0.completedAt == nil }),
       !weekDates.isSaving(planID: plan.cycleID)
     else { return nil }
-    return WeekDateEditing(
-      page: sequencePage, window: window,
-      move: { id, target in
-        if let next = viewModel.moveTrainingDay(
-          id, to: target, position: weekPosition, allowSelection: safeHandoffBoundary && !started)
-        {
-          weekPosition = next
-        }
-      }, setPressing: weekDates.setPressing, blocked: weekDates.blockedByNextPlan)
+    let position = $weekPosition
+    return WeekDateEditing(session: weekDates) { date in
+      viewModel.openDateCalendar(
+        on: date, position: weekPosition, allowSelection: safeHandoffBoundary && !started
+      ) { position.wrappedValue = $0 }
+    }
+  }
+
+  private var hasMovableDay: Bool {
+    guard weekEditing != nil, let window = viewModel.displayedPlan?.dateWindow else { return false }
+    let today = PlanCalendarDayIdentity.planDate(
+      matching: .now, selectedCalendar: WorkoutDatePolicy.deviceCalendar)
+    return sequencePage.hasMovableDay(window: window, today: today ?? window.from)
   }
 
   private struct NoticeOpportunity: Equatable {
@@ -988,7 +994,7 @@ public struct TodayWorkoutView: View {
 
   private var noticeOpportunity: NoticeOpportunity {
     .init(
-      eligible: canShowWeekDateIntro, movable: weekEditing?.hasMovableDay == true,
+      eligible: canShowWeekDateIntro, movable: hasMovableDay,
       revision: planNotices?.revision, bound: planNotices?.request != nil,
       training: viewModel.trainingBeforeIntro, noPlan: viewModel.state == .noPlan,
       inProgress: viewModel.currentDay?.completedAt == nil
@@ -999,7 +1005,8 @@ public struct TodayWorkoutView: View {
 
   // All cards share the safety checks. Only the date intro needs a movable day.
   private var canShowWeekDateIntro: Bool {
-    guard isVisible, scenePhase == .active, viewModel.restRing.model.phase != .running,
+    guard weekDates?.calendar == nil, isVisible, scenePhase == .active,
+      viewModel.restRing.model.phase != .running,
       !viewModel.isCompletionMutationInFlight, !viewModel.accessoryBatchInFlight,
       viewModel.accessorySavingIDs.isEmpty, meetResults?.entry == nil,
       !restRingPresentationBlocked, viewModel.restRing.presentation == nil,
