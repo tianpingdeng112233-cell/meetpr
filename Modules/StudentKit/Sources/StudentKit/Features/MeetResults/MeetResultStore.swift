@@ -71,6 +71,10 @@ final class MeetResultStore {
 
   func save(_ request: MeetResultRequest, id: UUID?) async throws -> MeetResultDetail {
     guard let repository, !isSaving else { throw APIError.invalidResponse }
+    // A foreground refresh can revoke support while the editor is still open.
+    if let event = request.event, event != .threeLift, list?.supportsEvents != true {
+      throw APIError.invalidResponse
+    }
     isSaving = true
     defer { isSaving = false }
     let result = try await repository.saveMeet(request, id: id)

@@ -325,3 +325,48 @@ extension SelfTrainPagesTests {
     #expect(browse.editableTitle == nil)
   }
 }
+
+/// Only choosing or switching the mode may mention a coach.
+extension SelfTrainPagesTests {
+  @Test func copyMentionsACoachOnlyInTheModeSwitch() throws {
+    var root = URL(filePath: #filePath)
+    while !FileManager.default.fileExists(atPath: root.appending(path: "MeetPR.xcodeproj").path) {
+      root.deleteLastPathComponent()
+      try #require(root.path != "/")
+    }
+    let banned = #/教练|教練|[Cc]oach/#
+    let file = "Modules/StudentKit/Sources/StudentKit/Resources/Localizable.xcstrings"
+    let data = try Data(contentsOf: root.appending(path: file))
+    let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let own = try #require(json["strings"] as? [String: Any]).filter {
+      $0.key.hasPrefix("student.selfTrain.") && !$0.key.hasPrefix("student.selfTrain.mode.")
+    }
+    #expect(own.count > 200)
+    for (key, entry) in own {
+      let bytes = try JSONSerialization.data(withJSONObject: entry)
+      let text = try #require(String(bytes: bytes, encoding: .utf8))
+      #expect(text.firstMatch(of: banned) == nil, "\(key)")
+    }
+    // System prompts are shared by both modes.
+    for language in ["zh-Hans", "zh-Hant", "en"] {
+      let path = "MeetPR/Resources/\(language).lproj/InfoPlist.strings"
+      let text = try String(contentsOf: root.appending(path: path), encoding: .utf8)
+      #expect(text.firstMatch(of: banned) == nil, "\(language)")
+    }
+  }
+
+  @Test func helpHidesCoachBindingAndUploadsWhileTrainingAlone() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let seed = SelfDemo.regular.seed()
+    let store = SelfTrainStore(
+      student: UUID(), file: folder, api: SelfDemo.client(seed), seed: seed, token: { "demo" })
+    defer { store.stop() }
+    let everything = ["bind", "video", "phone", "data"]
+    await store.choose(.independent)
+    #expect(ComplianceHelpView.topics(for: store) == ["phone", "data"])
+    await store.choose(.coached)
+    #expect(ComplianceHelpView.topics(for: store) == everything)
+    #expect(ComplianceHelpView.topics(for: nil) == everything)
+  }
+}

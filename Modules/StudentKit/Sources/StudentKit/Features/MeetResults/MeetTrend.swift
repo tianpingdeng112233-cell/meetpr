@@ -21,7 +21,9 @@ struct MeetTrend: Sendable {
   var isScrollable: Bool { points.count > 5 }
 
   init(_ meets: [MeetResultSummary], metric requested: Metric) {
-    let raw = meets.filter { $0.equipment == .raw }.sorted { $0.meetDate < $1.meetDate }
+    let raw = meets.filter { $0.meetEvent == .threeLift && $0.equipment == .raw }.sorted {
+      $0.meetDate < $1.meetDate
+    }
     func series(_ key: KeyPath<MeetResultSummary, String?>) -> [Point] {
       raw.compactMap { meet in
         guard let value = meet[keyPath: key].flatMap(Double.init), value.isFinite else {

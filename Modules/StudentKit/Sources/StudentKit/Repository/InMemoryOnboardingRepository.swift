@@ -175,6 +175,13 @@ public actor InMemoryOnboardingRepository: OnboardingRepository, BodyWeightRepos
 
   // MARK: - Patch application (absent keeps / null clears / value writes)
 
+  private static func competitionEvent(_ patch: OnboardingPatch, _ current: MeetEvent?)
+    -> MeetEvent?
+  {
+    if patch.isCompeting == .value(false) { return current.map { _ in .threeLift } }
+    return patch.competitionEvent.valueOrNil ?? current
+  }
+
   static func applied(
     _ patch: OnboardingPatch,
     to current: OnboardingProfile,
@@ -224,6 +231,7 @@ public actor InMemoryOnboardingRepository: OnboardingRepository, BodyWeightRepos
       injuryConsent: current.injuryConsent,
       isCompeting: merge(patch.isCompeting, current.isCompeting),
       competitionDate: merge(patch.competitionDate, current.competitionDate),
+      competitionEvent: Self.competitionEvent(patch, current.competitionEvent),
       targetWeightClass: merge(patch.targetWeightClass, current.targetWeightClass),
       noteToCoach: merge(patch.noteToCoach, current.noteToCoach),
       completedAt: completedAt ?? current.completedAt,

@@ -2,6 +2,8 @@ import CoreModels
 import Foundation
 
 struct MeetResultDraft {
+  var supportsEvents: Bool
+  var event: MeetEvent
   var name = ""
   var date = Date()
   var federation = MeetFederation.ipf
@@ -22,7 +24,13 @@ struct MeetResultDraft {
     (1...3).map { MeetAttempt(lift: lift, attemptNo: $0, lights: "www", good: true) }
   }
 
-  init(profileGender: String?, target: MeetTarget? = nil, detail: MeetResultDetail? = nil) {
+  init(
+    profileGender: String?, target: MeetTarget? = nil, detail: MeetResultDetail? = nil,
+    supportsEvents: Bool = false
+  ) {
+    self.supportsEvents = supportsEvents
+    self.event =
+      supportsEvents ? (detail?.summary.meetEvent ?? target?.meetEvent ?? .threeLift) : .threeLift
     self.savedDetail = detail
     self.showsSaveHint = detail == nil
     self.profileGender = profileGender
@@ -44,7 +52,7 @@ struct MeetResultDraft {
     equipment = summary.equipment
     mode = summary.entryMode
     lightsRecorded = summary.entryMode == .best || detail.lightsRecorded
-    for lift in LiftFamily.allCases {
+    for lift in event.lifts {
       if let weight = summary.best(lift) {
         bestWeights[lift] = Self.editText(weight)
       } else {
@@ -73,8 +81,14 @@ struct MeetResultDraft {
     }
   }
 
+  func nextIndex(after index: Int) -> Int? {
+    let next = index + 1
+    guard cells.indices.contains(next), event.lifts.contains(cells[next].lift) else { return nil }
+    return next
+  }
+
   var attempts: [MeetAttempt] {
-    cells.map { cell in
+    cells.filter { event.lifts.contains($0.lift) }.map { cell in
       var attempt = cell
       if lightsRecorded { attempt.good = nil } else { attempt.lights = nil }
       return attempt
@@ -83,7 +97,8 @@ struct MeetResultDraft {
 
   var best: [LiftFamily: Double] {
     if mode == .attempts { return MeetScoring.best(attempts) }
-    return bestWeights.filter { !noResult.contains($0.key) }.compactMapValues(Self.weight)
+    return bestWeights.filter { event.lifts.contains($0.key) && !noResult.contains($0.key) }
+      .compactMapValues(Self.weight)
   }
 
   private static func editText(_ weight: String) -> String {
@@ -122,9 +137,16 @@ struct MeetResultDraft {
     return kilograms
   }
 
-  var total: Double? { MeetScoring.total(best) }
+  var result: Double? {
+    switch event {
+    case .threeLift: MeetScoring.total(best)
+    case .bench: best[.bench]
+    case .deadlift: best[.deadlift]
+    }
+  }
   var points: Double? {
-    MeetScoring.gl(total: total, bodyweight: weighIn, gender: gender, equipment: equipment)
+    MeetScoring.gl(
+      total: result, bodyweight: weighIn, gender: gender, equipment: equipment, event: event)
   }
 
   private var requestAttempts: [MeetAttempt] {
@@ -141,24 +163,25 @@ struct MeetResultDraft {
 
   var request: MeetResultRequest? {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, let gender, classes.contains(weightClass), weighIn != nil,
+    guard supportsEvents || event == .threeLift, !trimmed.isEmpty, let gender,
+      classes.contains(weightClass), weighIn != nil,
       DateOnly.string(from: date) <= DateOnly.string(from: Date()),
       place.isEmpty || (Int(place) ?? 0) > 0
     else { return nil }
     let bestValues: [String: String?]?
     if mode == .best {
-      guard LiftFamily.allCases.allSatisfy({ noResult.contains($0) || best[$0] != nil }) else {
+      guard event.lifts.allSatisfy({ noResult.contains($0) || best[$0] != nil }) else {
         return nil
       }
       bestValues = Dictionary(
-        uniqueKeysWithValues: LiftFamily.allCases.map { lift in
+        uniqueKeysWithValues: event.lifts.map { lift in
           let weight = bestWeights[lift].map {
             Self.normalized(requestText($0, original: savedDetail?.summary.best(lift)))
           }
           return (lift.rawValue, noResult.contains(lift) ? nil : weight)
         })
     } else {
-      guard cells.allSatisfy({ $0.weightKg == nil || $0.weightKg.flatMap(Self.weight) != nil })
+      guard attempts.allSatisfy({ $0.weightKg == nil || $0.weightKg.flatMap(Self.weight) != nil })
       else { return nil }
       bestValues = nil
     }
@@ -169,6 +192,6 @@ struct MeetResultDraft {
       equipment: equipment,
       place: Int(place), entryMode: mode, lightsRecorded: mode == .attempts && lightsRecorded,
       best: bestValues, attempts: mode == .attempts ? requestAttempts : [], fromTarget: fromTarget,
-      gender: profileGender == nil ? gender : nil)
+      gender: profileGender == nil ? gender : nil, event: supportsEvents ? event : nil)
   }
 }

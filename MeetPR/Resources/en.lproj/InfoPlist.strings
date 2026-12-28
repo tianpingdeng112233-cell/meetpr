@@ -1,4 +1,4 @@
-"NSCameraUsageDescription" = "Record training videos for your coach, or take photos in chat.";
+"NSCameraUsageDescription" = "Record training videos, or take photos in chat.";
 "NSMicrophoneUsageDescription" = "Record sound while filming training videos.";
 "NSPhotoLibraryAddUsageDescription" = "Save your recorded and badged training videos to Photos.";
-"NSPhotoLibraryUsageDescription" = "Watch training videos you recorded or choose videos or photos from your library to send to your coach.";
+"NSPhotoLibraryUsageDescription" = "Watch training videos you recorded, or choose videos and photos from your library to send.";

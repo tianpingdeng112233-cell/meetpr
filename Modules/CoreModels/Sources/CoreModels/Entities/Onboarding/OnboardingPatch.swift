@@ -56,6 +56,7 @@ public struct OnboardingPatch: Equatable, Sendable {
   public var injuryAreas: Patch<[InjuryArea]> = .absent
   public var isCompeting: Patch<Bool> = .absent
   public var competitionDate: Patch<String> = .absent
+  public var competitionEvent: Patch<MeetEvent> = .absent
   public var targetWeightClass: Patch<String> = .absent
   public var noteToCoach: Patch<String> = .absent
 

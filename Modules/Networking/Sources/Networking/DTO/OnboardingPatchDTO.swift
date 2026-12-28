@@ -56,6 +56,7 @@ public struct OnboardingPatchDTO: Encodable, Equatable, Sendable {
     try encodeNullable(patch.injuryNotes, key: .injuryNotes, into: &container)
     try encodeNullable(patch.injuryAreas, key: .injuryAreas, into: &container)
     try encodeRequired(patch.isCompeting, key: .isCompeting, into: &container)
+    try encodeRequired(patch.competitionEvent, key: .competitionEvent, into: &container)
     try encodeNullable(patch.competitionDate, key: .competitionDate, into: &container)
     try encodeNullable(patch.targetWeightClass, key: .targetWeightClass, into: &container)
     try encodeNullable(patch.noteToCoach, key: .noteToCoach, into: &container)
@@ -89,6 +90,7 @@ public struct OnboardingPatchDTO: Encodable, Equatable, Sendable {
     case injuryAreas = "injury_areas"
     case isCompeting = "is_competing"
     case competitionDate = "competition_date"
+    case competitionEvent = "competition_event"
     case targetWeightClass = "target_weight_class"
     case noteToCoach = "note_to_coach"
   }

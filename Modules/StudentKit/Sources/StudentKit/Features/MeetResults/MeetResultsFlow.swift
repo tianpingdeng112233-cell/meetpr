@@ -44,7 +44,8 @@ struct MeetResultsFlow: View {
       .toolbar {
         if archive == nil {
           ToolbarItem(placement: .cancellationAction) {
-            Button(meetText(.close)) { dismiss() }.disabled(store.isSaving)
+            Button(meetText(.close), systemImage: "xmark") { dismiss() }
+              .labelStyle(.iconOnly).disabled(store.isSaving)
           }
         }
       }
@@ -117,28 +118,43 @@ struct MeetResultsPage: View {
 
   var body: some View {
     let best = list?.best
+    let highlights = list?.highlights ?? []
+    let recordIDs = list?.recordIDs ?? []
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
         VStack(alignment: .leading, spacing: 10) {
-          HStack {
-            Text(meetText(.bestTotal)).font(.caption.bold())
-            Spacer()
-            if let points = MeetStyle.gl(best?.glPoints) {
-              Text(points).font(.subheadline.monospacedDigit())
+          if best == nil && !highlights.isEmpty {
+            MeetSingleBests(meets: highlights)
+          } else {
+            HStack {
+              Text(meetText(.bestTotal)).font(.caption.bold())
+              Spacer()
+              if let points = MeetStyle.gl(best?.glPoints) {
+                Text(points).font(.subheadline.monospacedDigit())
+              }
             }
-          }
-          MeetTotalNumber(value: best?.totalKg)
-          if let best {
-            MeetLiftLine(summary: best)
-            Text(best.meetDate + " · " + best.name).font(.caption)
-          }
-          Button {
-            showsTargetEditor = true
-          } label: {
-            Label(meetText(.nextMeet), systemImage: "flag").font(.subheadline.bold())
+            MeetTotalNumber(value: best?.totalKg)
+            if let best {
+              MeetLiftLine(summary: best)
+              Text(best.meetDate + " · " + best.name).font(.caption)
+            }
           }
         }
         .padding().background(MeetStyle.warm, in: .rect(cornerRadius: 20))
+        Button {
+          showsTargetEditor = true
+        } label: {
+          HStack {
+            Label(meetText(.nextMeet), systemImage: "flag").font(.subheadline.bold())
+            Spacer()
+            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+          }
+          .padding(.horizontal, 18).frame(minHeight: 54)
+          .overlay {
+            RoundedRectangle(cornerRadius: 18).strokeBorder(
+              Color.MeetPR.borderStrong, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
+          }.contentShape(.rect)
+        }.buttonStyle(.plain)
         MeetTrendCard(meets: list?.items ?? [], open: open)
         HStack {
           Text(meetText(.all, String(list?.items.count ?? 0))).font(.headline)
@@ -158,7 +174,8 @@ struct MeetResultsPage: View {
               VStack(alignment: .leading, spacing: 5) {
                 HStack {
                   Text(result.name).font(.headline)
-                  if result.id == best?.id {
+                  MeetEventBadge(event: result.meetEvent)
+                  if recordIDs.contains(result.id) {
                     Text("PR").font(.caption2.bold()).padding(3).foregroundStyle(
                       Color.MeetPR.goldText
                     )
@@ -167,14 +184,18 @@ struct MeetResultsPage: View {
                 }
                 Text(result.meetDate + " · " + result.federation + " " + result.weightClass).font(
                   .caption)
-                Text(
-                  LiftFamily.allCases.map { MeetStyle.kg(result.best($0), missing: "×") }.joined(
-                    separator: " / ")
-                    + (MeetStyle.gl(result.glPoints).map { " · " + $0 } ?? "")
-                ).font(.caption.monospacedDigit())
+                if result.meetEvent == .threeLift {
+                  Text(
+                    LiftFamily.allCases.map { MeetStyle.kg(result.best($0), missing: "×") }.joined(
+                      separator: " / ")
+                      + (MeetStyle.gl(result.glPoints).map { " · " + $0 } ?? "")
+                  ).font(.caption.monospacedDigit())
+                } else if let points = MeetStyle.gl(result.points) {
+                  Text(points).font(.caption.monospacedDigit())
+                }
               }
               Spacer()
-              Text(MeetStyle.kg(result.totalKg)).font(.headline.monospacedDigit())
+              Text(MeetStyle.kg(result.resultWeight)).font(.headline.monospacedDigit()).fixedSize()
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding()
             .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 14))
@@ -182,6 +203,45 @@ struct MeetResultsPage: View {
         }
       }.padding()
     }.background(Color.MeetPR.bgBase).navigationTitle(meetText(.mine))
+  }
+}
+
+private struct MeetSingleBests: View {
+  let meets: [MeetResultSummary]
+  @ScaledMetric(relativeTo: .largeTitle) private var pairSize: CGFloat = 42
+  @ScaledMetric(relativeTo: .largeTitle) private var soloSize: CGFloat = 60
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack(alignment: .top, spacing: 16) {
+        ForEach(meets) { meet in
+          VStack(alignment: .leading, spacing: 12) {
+            Text(meet.meetEvent.bestTitle).font(.caption.bold().monospaced())
+              .foregroundStyle(Color.MeetPR.goldText)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+              Text(MeetStyle.kg(meet.resultWeight))
+                .font(
+                  .system(
+                    size: meets.count == 1 ? soloSize : pairSize, weight: .heavy, design: .rounded)
+                )
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+              Text("kg").font(.subheadline.bold()).fixedSize()
+            }
+          }.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        }
+      }
+      Capsule().fill(Color.MeetPR.gold500.gradient).frame(height: 4)
+      HStack(alignment: .top, spacing: 16) {
+        ForEach(meets) { meet in
+          VStack(alignment: .leading, spacing: 2) {
+            Text(meet.meetDate)
+            Text(meet.name)
+            if let points = MeetStyle.gl(meet.points) { Text(points) }
+          }.font(.caption.monospacedDigit())
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        }
+      }
+    }
   }
 }
 

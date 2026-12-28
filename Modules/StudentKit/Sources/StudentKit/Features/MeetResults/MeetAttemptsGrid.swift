@@ -3,22 +3,23 @@ import DesignSystem
 import SwiftUI
 
 struct MeetAttemptsGrid: View {
+  let event: MeetEvent
   let attempts: [MeetAttempt]
   let lightsRecorded: Bool
-  var onSelect: ((Int) -> Void)?
+  var onSelect: ((MeetAttempt) -> Void)?
   static let headings: [MeetCopy] = [.first, .second, .third]
 
   var body: some View {
     let best = MeetScoring.best(attempts)
     VStack(spacing: 7) {
-      MeetAttemptRow {
+      MeetAttemptRow(showsLift: event == .threeLift) {
         ForEach(Self.headings, id: \.self) {
           Text(meetText($0)).font(.caption).foregroundStyle(.secondary)
             .frame(minWidth: 0, maxWidth: .infinity)
         }
       }
-      ForEach(LiftFamily.allCases, id: \.self) { lift in
-        MeetAttemptRow(lift: lift) {
+      ForEach(event.lifts, id: \.self) { lift in
+        MeetAttemptRow(showsLift: event == .threeLift, lift: lift) {
           ForEach(1...3, id: \.self) { number in
             if let index = attempts.firstIndex(where: { $0.lift == lift && $0.attemptNo == number })
             {
@@ -28,7 +29,7 @@ struct MeetAttemptsGrid: View {
                 isBest: attempt.successful && attempt.weightKg.flatMap(Double.init) == best[lift])
               if let onSelect {
                 Button {
-                  onSelect(index)
+                  onSelect(attempt)
                 } label: {
                   label
                 }
@@ -51,24 +52,27 @@ struct MeetAttemptsGrid: View {
 }
 
 private struct MeetAttemptRow<Cells: View>: View {
+  let showsLift: Bool
   var lift: LiftFamily?
   @ViewBuilder let cells: Cells
 
   var body: some View {
     HStack(spacing: 6) {
-      // Reserve the widest localized lift name, including in the heading row.
-      ZStack {
-        ForEach(LiftFamily.allCases, id: \.self) { family in
-          Text(family.studentDisplayName)
+      if showsLift {
+        // Reserve the widest localized lift name, including in the heading row.
+        ZStack {
+          ForEach(LiftFamily.allCases, id: \.self) { family in
+            Text(family.studentDisplayName)
+          }
         }
+        .hidden()
+        .frame(height: lift == nil ? 0 : nil)
+        .overlay {
+          if let lift { Text(lift.studentDisplayName) }
+        }
+        .font(.subheadline.bold())
+        .fixedSize()
       }
-      .hidden()
-      .frame(height: lift == nil ? 0 : nil)
-      .overlay {
-        if let lift { Text(lift.studentDisplayName) }
-      }
-      .font(.subheadline.bold())
-      .fixedSize()
       cells
     }
   }

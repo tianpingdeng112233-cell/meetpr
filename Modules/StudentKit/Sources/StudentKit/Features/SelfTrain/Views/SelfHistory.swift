@@ -119,13 +119,8 @@ struct SelfDayDetail: View {
           ForEach(list.reversed()) { workout in
             VStack(alignment: .leading, spacing: 12) {
               if multiple { Text(store.ledger.title(workout)).font(.headline) }
-              HStack(spacing: 12) {
-                if workout.coached {
-                  Text(selfText("history.coachTag")).font(.caption.bold()).padding(5)
-                    .background(Color.MeetPR.coachNoteBase, in: .rect(cornerRadius: 6))
-                }
-                Text(summary(workout))
-              }.font(.subheadline).foregroundStyle(Color.MeetPR.textSecondary)
+              Text(summary(workout)).font(.subheadline)
+                .foregroundStyle(Color.MeetPR.textSecondary)
               ForEach(workout.performed) { move in
                 SelfHistoryMove(move: move, label: store.ledger.label(move.id)) { row in
                   watching = SelfVideoPlaylist(workout, selected: row.id)

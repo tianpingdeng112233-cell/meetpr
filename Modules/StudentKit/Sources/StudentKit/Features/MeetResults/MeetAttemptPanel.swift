@@ -7,10 +7,11 @@ struct MeetAttemptPanel: View {
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
+    let next = draft.nextIndex(after: index)
     MeetAttemptEditor(
       cell: $draft.cells[index], lightsRecorded: draft.lightsRecorded,
-      next: draft.cells.indices.contains(index + 1) ? draft.cells[index + 1] : nil,
-      onNext: { index += 1 }, onDone: { dismiss() }
+      next: next.map { draft.cells[$0] },
+      onNext: { if let next { index = next } }, onDone: { dismiss() }
     )
     .id(index)
     .presentationDetents([.height(578), .large])
@@ -79,8 +80,7 @@ private struct MeetAttemptEditor: View {
             }
           }.padding(.vertical, 8).background(Color.MeetPR.surfaceKey, in: .rect(cornerRadius: 16))
         } else {
-          Picker(
-            meetText(.results),
+          MeetSegments(
             selection: Binding(
               get: { cell.good ?? true },
               set: {
@@ -88,11 +88,8 @@ private struct MeetAttemptEditor: View {
                 if (cell.lights?.filter { $0 == "w" }.count ?? 3 >= 2) != $0 {
                   cell.lights = $0 ? "www" : "rrr"
                 }
-              })
-          ) {
-            Text(meetText(.good)).tag(true)
-            Text(meetText(.failed)).tag(false)
-          }.pickerStyle(.segmented)
+              }),
+            first: (meetText(.good), true), second: (meetText(.failed), false))
         }
         HStack(spacing: 8) {
           MeetPRDigitGrid(field: .weight) { digit in
@@ -101,19 +98,17 @@ private struct MeetAttemptEditor: View {
             update { $0.deleteLast() }
           }
           VStack(spacing: 8) {
-            if let next {
-              Button(action: onNext) {
-                VStack {
-                  Text(meetText(.next)).bold()
-                  Text(title(next)).font(.caption)
-                }.frame(maxWidth: .infinity, minHeight: 108)
-                  .background(Color.MeetPR.bgStack, in: .rect(cornerRadius: 12))
-              }.disabled(!valid)
-            }
+            Button(action: onNext) {
+              VStack {
+                Text(meetText(.next)).bold()
+                if let next { Text(title(next)).font(.caption) }
+              }.frame(maxWidth: .infinity, minHeight: 108)
+                .background(Color.MeetPR.bgStack, in: .rect(cornerRadius: 18))
+            }.disabled(!valid || next == nil)
             Button(action: onDone) {
               Text(meetText(.done)).bold().frame(maxWidth: .infinity, minHeight: 108)
-                .background(MeetStyle.ink, in: .rect(cornerRadius: 12)).foregroundStyle(.white)
-            }.disabled(!valid)
+            }
+            .buttonStyle(MeetPrimaryStyle(keypad: true)).disabled(!valid)
           }.containerRelativeFrame(.horizontal, count: 4, spacing: 12)
         }
       }.padding()

@@ -4,23 +4,30 @@ import SwiftUI
 
 struct MeetTotalNumber: View {
   let value: String?
+  var event = MeetEvent.threeLift
   var spellsMissing = false
   var hero = false
   @ScaledMetric(relativeTo: .largeTitle) private var heroSize = 68.0
-  init(value: String?, spellsMissing: Bool = false, hero: Bool = false) {
+  init(
+    value: String?, event: MeetEvent = .threeLift, spellsMissing: Bool = false, hero: Bool = false
+  ) {
     self.value = value
+    self.event = event
     self.spellsMissing = spellsMissing
     self.hero = hero
   }
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 4) {
-      Text(MeetStyle.kg(value, missing: spellsMissing ? meetText(.noTotal) : "—"))
-        .font(
-          hero
-            ? .system(size: heroSize, weight: .heavy, design: .rounded)
-            : .system(.largeTitle, design: .rounded, weight: .heavy)
-        ).monospacedDigit()
+      Text(
+        MeetStyle.kg(
+          value, missing: spellsMissing ? meetText(event == .threeLift ? .noTotal : .noLift) : "—")
+      )
+      .font(
+        hero
+          ? .system(size: heroSize, weight: .heavy, design: .rounded)
+          : .system(.largeTitle, design: .rounded, weight: .heavy)
+      ).monospacedDigit().lineLimit(1).minimumScaleFactor(0.45)
       if value != nil { Text("kg").font(.headline) }
     }.foregroundStyle(Color.MeetPR.goldText)
   }
@@ -49,6 +56,16 @@ extension MeetRecords {
   }
 }
 
+extension MeetResultDetail {
+  var recordMessage: String? {
+    switch summary.meetEvent {
+    case .threeLift: records.message
+    case .bench: isRecord ? meetText(.recordBench) : nil
+    case .deadlift: isRecord ? meetText(.recordDeadlift) : nil
+    }
+  }
+}
+
 struct MeetDetailPage: View {
   let detail: MeetResultDetail
   let edit: () -> Void
@@ -57,7 +74,8 @@ struct MeetDetailPage: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
         HStack {
-          Text(result.name).font(.title.bold())
+          Text(result.name).font(.headline)
+          MeetEventBadge(event: result.meetEvent)
           Spacer()
           if let place = result.place { MeetPlaceBadge(place: place) }
         }
@@ -71,38 +89,43 @@ struct MeetDetailPage: View {
         )
         .font(.caption).foregroundStyle(.secondary)
         VStack(alignment: .leading, spacing: 6) {
-          Text(meetText(.total)).font(.caption.bold())
-          MeetTotalNumber(value: result.totalKg, spellsMissing: true)
+          Text(result.meetEvent.resultTitle).font(.caption.bold())
+          MeetTotalNumber(
+            value: result.resultWeight, event: result.meetEvent, spellsMissing: true, hero: true)
           HStack {
-            if let points = MeetStyle.gl(result.glPoints) { Text(points) }
+            if let points = MeetStyle.gl(result.points) { Text(points) }
             Spacer()
-            if let delta = MeetStyle.delta(detail.previousTotalDeltaKg) {
+            if let delta = MeetStyle.delta(detail.previousDelta) {
               Text(delta).foregroundStyle(
-                (Double(detail.previousTotalDeltaKg ?? "") ?? 0) > 0
+                (Double(detail.previousDelta ?? "") ?? 0) > 0
                   ? Color.MeetPR.success : .secondary)
             }
           }.font(.subheadline.monospacedDigit())
         }.padding().background(MeetStyle.warm, in: .rect(cornerRadius: 18))
-        if let message = detail.records.message { MeetRecordStrip(message: message) }
-        VStack(alignment: .leading, spacing: 10) {
-          if result.entryMode == .attempts {
-            HStack {
-              Text(meetText(.attempts)).bold()
-              Spacer()
-              Text(
-                meetText(
-                  .successCount, String(detail.attempts.filter(\.successful).count),
-                  String(detail.attempts.filter { $0.weightKg != nil }.count))
-              ).font(.caption)
+        if let message = detail.recordMessage { MeetRecordStrip(message: message) }
+        if result.entryMode == .attempts || result.meetEvent == .threeLift {
+          VStack(alignment: .leading, spacing: 10) {
+            if result.entryMode == .attempts {
+              HStack {
+                Text(result.meetEvent.attemptsTitle).bold()
+                Spacer()
+                Text(
+                  meetText(
+                    .successCount, String(detail.attempts.filter(\.successful).count),
+                    String(detail.attempts.filter { $0.weightKg != nil }.count))
+                ).font(.caption)
+              }
+              MeetAttemptsGrid(
+                event: result.meetEvent, attempts: detail.attempts,
+                lightsRecorded: detail.lightsRecorded)
+            } else {
+              ForEach(LiftFamily.allCases, id: \.self) { lift in
+                LabeledContent(
+                  lift.studentDisplayName, value: MeetStyle.kg(result.best(lift), missing: "×"))
+              }
             }
-            MeetAttemptsGrid(attempts: detail.attempts, lightsRecorded: detail.lightsRecorded)
-          } else {
-            ForEach(LiftFamily.allCases, id: \.self) { lift in
-              LabeledContent(
-                lift.studentDisplayName, value: MeetStyle.kg(result.best(lift), missing: "×"))
-            }
-          }
-        }.padding().background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 16))
+          }.padding().background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 16))
+        }
       }.padding()
     }
     .background(Color.MeetPR.bgBase)
@@ -138,16 +161,17 @@ struct MeetArchivePage: View {
           if let place = result.place { MeetPlaceBadge(place: place) }
           Text(result.name + (result.place.map { " · " + meetText(.rank, String($0)) } ?? ""))
         }
-        MeetTotalNumber(value: result.totalKg, spellsMissing: true, hero: true)
-        Text(meetText(.total)).font(.caption)
-        MeetLiftLine(summary: result)
-        if result.totalKg != nil {
-          if let points = MeetStyle.gl(result.glPoints) {
+        MeetTotalNumber(
+          value: result.resultWeight, event: result.meetEvent, spellsMissing: true, hero: true)
+        Text(result.meetEvent.resultTitle).font(.caption)
+        if result.meetEvent == .threeLift { MeetLiftLine(summary: result) }
+        if result.resultWeight != nil {
+          if let points = MeetStyle.gl(result.points) {
             Text(points).font(.caption).foregroundStyle(.secondary)
           }
-          if detail.records.total {
+          if detail.isRecord {
             MeetRecordStrip(
-              message: [meetText(.newTotal), MeetStyle.delta(detail.previousTotalDeltaKg)]
+              message: [result.meetEvent.newRecordTitle, MeetStyle.delta(detail.previousDelta)]
                 .compactMap { $0 }.joined(separator: " · "))
           }
         }
