@@ -216,6 +216,7 @@ public struct TodayWorkoutView: View {
       }
       .onChange(of: viewModel.displayedPlan) { _, _ in weekDates?.validateCalendar() }
       .onChange(of: weekDates?.selectionRevision) { _, _ in
+        guard !viewModel.planDays.contains(where: { $0.id == selectedDayID }) else { return }
         selectedDayID = viewModel.currentDay?.id
       }
       .onChange(of: viewModel.warmupRoute != nil, initial: true) { _, visible in
@@ -967,11 +968,8 @@ public struct TodayWorkoutView: View {
       plan.days.contains(where: { $0.completedAt == nil }),
       !weekDates.isSaving(planID: plan.cycleID)
     else { return nil }
-    let position = $weekPosition
-    return WeekDateEditing(session: weekDates) { date in
-      viewModel.openDateCalendar(
-        on: date, position: weekPosition, allowSelection: safeHandoffBoundary && !started
-      ) { position.wrappedValue = $0 }
+    return WeekDateEditing(session: weekDates, workout: viewModel, position: $weekPosition) {
+      safeHandoffBoundary && !started
     }
   }
 
@@ -1593,6 +1591,26 @@ enum TodayWorkoutTitleResolver {
     return "\(weekday) · \(lift)"
   }
 
+}
+
+extension WeekDateEditing {
+  @MainActor init(
+    session: WeekDateSession, workout: TodayWorkoutViewModel,
+    position: Binding<TrainingWeekPosition>, canSelect: @escaping () -> Bool
+  ) {
+    self.init(session: session) { date in
+      var expected = position.wrappedValue
+      workout.openDateCalendar(on: date, position: expected, allowSelection: canSelect()) { next in
+        // Confirmation and a later rollback may only move the week we left on screen.
+        guard position.wrappedValue == expected else { return }
+        if workout.canBrowsePlan && canSelect() {
+          expected.selectedDayID = next.selectedDayID
+        }
+        expected.monday = next.monday
+        position.wrappedValue = expected
+      }
+    }
+  }
 }
 
 @available(iOS 17.0, macOS 14.0, *)

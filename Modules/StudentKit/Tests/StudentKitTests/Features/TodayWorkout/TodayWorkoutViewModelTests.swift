@@ -1198,10 +1198,17 @@ extension TodayWorkoutWeekDateTests {
     session.coach = ActiveCoachContext(coachID: UUID(), coachDisplayName: "Chen")
     session.send = { _, _ in Issue.record("Uncommitted changes reached chat") }
     let model = workout(session)
-    model.moveTrainingDay(plan.days[1].id, to: dates[5])
-    #expect(model.displayedPlan?.days[1].date == dates[5])
+    let origin = TrainingWeekPosition(selectedDayID: plan.days[2].id, monday: dates[0])
+    var position = origin
+    let next = TrainingSequenceLayout.adding(days: 7, to: dates[0])
+    model.openDateCalendar(on: dates[2], position: position) { position = $0 }
+    session.calendar?.choose(next)
+    session.confirmCalendar()
+    #expect(position == TrainingWeekPosition(selectedDayID: plan.days[1].id, monday: next))
+    #expect(model.displayedPlan?.days[1].date == next)
     await session.flush()
     #expect(model.displayedPlan == plan)
+    #expect(position == origin)
     #expect(
       session.notice
         == StudentStrings.localized(status == 409 ? .weekDatesConflict : .weekDatesFailure))
