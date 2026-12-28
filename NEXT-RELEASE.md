@@ -10,13 +10,12 @@
 
 - 休息圆环点一下就打开设置，删掉手动开始休息（[#627](https://github.com/tianpingdeng112233-cell/meetpr/pull/627)，spec 111 的 2026-12-27 修订，P1）：没在计时时点圆环直接打开休息设置，不用再长按；倒计时只由打勾自动开始；计时中点开圆盘、`±15s`、结束不变。首次提醒改为「点击可再次打开」。**已知影响（David 接受）**：自己加的组和热身组没有休息倒计时，误点「结束」要清空那组再勾一次。模拟器已验从 build 55 覆盖升级后不重弹、设置与圆环位置保留。**待补验**：真机触感、VoiceOver、锁屏与灵动岛。安卓同批 [tianpingdeng112233-cell/meetpr-rn#366](https://github.com/tianpingdeng112233-cell/meetpr-rn/pull/366)。[实装记录](docs/journal/2026-12-27-111-tap-to-open-ios.md)
 - 跟教练的学员端：历史换成月历、加动作可多选、三个「加」改圆角按钮（[#631](https://github.com/tianpingdeng112233-cell/meetpr/pull/631)、[#632](https://github.com/tianpingdeng112233-cell/meetpr/pull/632)，spec 141，P1）：历史按月看，「名字 / 动作 / 详细 / 列表」四档，双指放大缩小；训练日写 W4D3，解绑后和以前教练的也写。加动作一次选好几个，不再限每天 10 个。老学员更新后弹一次小窗，点过就不再出现。公共组件 `ExercisePicker`、`WorkoutCalendar` 供自己练接用。后端 [#679](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/679) 先上。已在模拟器验过从 1.0(56) 覆盖升级（断网打一组后断网装新版，登录与记录都在，联网后补传）。**待补验**：真机双指手感、VoiceOver、线上真实学员号。安卓同批 [meetpr-rn#369](https://github.com/tianpingdeng112233-cell/meetpr-rn/pull/369)、[#370](https://github.com/tianpingdeng112233-cell/meetpr-rn/pull/370)。[实装记录](docs/journal/2026-12-27-141-ios-fix1.md)
+- 自己练（[#633](https://github.com/tianpingdeng112233-cell/meetpr/pull/633)，spec 140，P1）：没有教练也能用。首次登录问有没有教练，之后在「我的 → 训练模式」随时切换；自己选动作、记组、看历史、统计、e1RM 和 PR；每组视频存手机相册，能按组回看。没绑教练的老学员在输入邀请码那屏也能直接进。后端 100 已于 2026-12-28 上国内生产（0117 已应用）。**切包前真机必验**：真拍一条再回看；相册只给「部分照片」；iCloud 里的视频；静音键打开时的声音；灵动岛和锁屏通知；带历史的老用户升级后第一屏。安卓同批（meetpr-rn#371）。待 David 定：系统相机权限弹窗写着「发给教练」，自己练的人也会看到。
+- 硬拉做 6 次也计入 e1RM（[#637](https://github.com/tianpingdeng112233-cell/meetpr/pull/637)），跟教练和自己练都适用。老学员联网后自动补上历史缺点，已有 PR 保留。深蹲、卧推仍以 10 次为上限（spec 050、133、140，P1）。[实装记录](docs/journal/2026-12-28-e1rm-deadlift-six.md)
 
 ## 在途（未落线，落线后挪到上一节）
 
-- 硬拉做 6 次也计入 e1RM，跟教练和自己练都适用。老学员联网后自动补上历史缺点，已有 PR 保留。深蹲、卧推仍以 10 次为上限（spec 050、133、140，P1）。[实装记录](docs/journal/2026-12-28-e1rm-deadlift-six.md)
-- [自己练（spec 140）](specs/140-self-train/SPEC.md) · P1，学员可在「我的」切换训练模式，自选动作、记组、查历史和成绩。待收货与放行，依赖后端 100，iOS 与安卓同批上线。
-- 自己练 · [看每组视频（spec 140 §3.6.1）](specs/140-self-train/SPEC.md) · P1，待收货。当天详情、历史列表和训练页都能回看相册里的训练视频，左右滑动换组，训练中可重拍。首次回看才申请读取权限。同步修复本机记录重建、续练和撤销后的视频关联。
-
+（无）
 
 ## 延期候选（未排期，前置解锁后另行排期）
 
