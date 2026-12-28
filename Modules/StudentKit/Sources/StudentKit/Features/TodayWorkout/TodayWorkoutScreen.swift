@@ -66,6 +66,8 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
   var handoffSummary: StudentPlanHandoff.Entry?
   var browsingUpcoming = false
   var showsReturnToCurrent = false
+  /// The floating rest ring would cover the end of the full-width add button.
+  var restRingVisible = false
   var onCycleOutlook: (() -> Void)?
 
   @State private var scrollTarget: UUID?
@@ -118,12 +120,14 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
     .onPreferenceChange(ExerciseTitleKey.self) { title in
       guard let title, let model = accessoryViewModel, model.exerciseScrollTarget == title.id
       else { return }
+      let added = model.addedScrollTarget == title.id
       model.didCheckExerciseTitle(title.id)
       let panelTop = keypad?.panelTop ?? 0
       keypad?.dismiss()
       guard
-        title.needsScroll(
-          in: viewport, dockTop: completionDockTop, panelTop: panelTop > 0 ? panelTop : nil)
+        added
+          || title.needsScroll(
+            in: viewport, dockTop: completionDockTop, panelTop: panelTop > 0 ? panelTop : nil)
       else { return }
       withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
         scrollTarget = title.id
@@ -171,7 +175,7 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
     }
     .padding(.horizontal, MeetPRSpacing.pageHorizontal)
     .padding(.top, MeetPRSpacing.point6)
-    .padding(.bottom, MeetPRSpacing.point28 + completionBottomInset(scrollBottom: scrollBottom))
+    .padding(.bottom, contentBottom + completionBottomInset(scrollBottom: scrollBottom))
     .background {
       if keypad?.allowsBackgroundInteraction == true {
         Button {
@@ -183,6 +187,12 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
         .accessibilityHidden(true)
       }
     }
+  }
+
+  private var contentBottom: CGFloat {
+    restRingVisible
+      ? RestRingMetrics.diameter + MeetPRSpacing.space3 + MeetPRSpacing.space2
+      : MeetPRSpacing.point28
   }
 
   // Reserve only the dock's actual overlap if NavigationStack does not forward

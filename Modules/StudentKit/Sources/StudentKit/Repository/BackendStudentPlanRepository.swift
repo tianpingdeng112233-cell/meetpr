@@ -255,10 +255,14 @@ extension BackendStudentPlanRepository {
 
   private func loadExerciseCatalog(accessToken: String) async throws -> [Exercise] {
     let cached = await catalogCache.load()
-    let response = try await api.exerciseCatalogResponse(
-      ifNoneMatch: cached?.etag,
-      accessToken: accessToken
-    )
+    let response: APIResponse
+    do {
+      response = try await api.exerciseCatalogResponse(
+        ifNoneMatch: cached?.etag, accessToken: accessToken)
+    } catch let error as URLError {
+      guard !error.isTaskCancellation, let cached else { throw error }
+      return cached.exercises
+    }
     let exercises: [Exercise]
     if response.statusCode == 304, let cached {
       exercises = cached.exercises
@@ -347,12 +351,12 @@ extension BackendStudentPlanRepository: WeekDateRepository {
     return result
   }
 
-  func hasSeenWeekDateIntro(studentID: UUID) async throws -> Bool {
-    try await api.hasSeenWeekDateIntro(accessToken: studentToken(for: studentID))
+  func seenTrainingIntros(studentID: UUID) async throws -> Set<TrainingIntro> {
+    try await api.seenTrainingIntros(accessToken: studentToken(for: studentID))
   }
 
-  func markWeekDateIntroSeen(studentID: UUID) async throws {
-    try await api.markWeekDateIntroSeen(accessToken: studentToken(for: studentID))
+  func markTrainingIntroSeen(_ intro: TrainingIntro, studentID: UUID) async throws {
+    try await api.markTrainingIntroSeen(intro, accessToken: studentToken(for: studentID))
   }
 }
 

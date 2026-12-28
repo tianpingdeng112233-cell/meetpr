@@ -48,17 +48,13 @@ struct AllDayExerciseBlock: View {
         if editable, let first = group.rows.first, !first.isStudentAdded {
           let atLimit = group.rows.filter(\.isWarmup).count >= 5
           HStack {
-            Button {
+            TrainingAddButton(title: atLimit ? .warmupLimit : .warmupAdd, showsPlus: !atLimit) {
               keypad?.dismiss()
               if let viewModel, let id = viewModel.addWarmupSet(exerciseID: group.id),
                 let draft = viewModel.currentDrafts?.first(where: { $0.id == id })
               {
                 keypad?.openAllDay(draft: draft, viewModel: viewModel, field: .weight)
               }
-            } label: {
-              Text(StudentStrings.localized(atLimit ? .warmupLimit : .warmupAdd))
-                .font(Self.addRowFont)
-                .foregroundStyle(atLimit ? Color.MeetPR.textMuted : Color.MeetPR.goldText)
             }
             .disabled(atLimit)
             .accessibilityIdentifier("allDay.addWarmup.\(group.id)")
@@ -88,15 +84,12 @@ struct AllDayExerciseBlock: View {
         .clipShape(.rect(cornerRadius: 12))
         if editable, let first = group.rows.first {
           HStack {
-            Button {
+            TrainingAddButton(title: .addedAddSet) {
               if first.isStudentAdded {
                 viewModel?.addStudentSet(exerciseID: first.exerciseID)
               } else {
                 viewModel?.addExtraSet(exerciseID: group.id, copyLastVisible: true)
               }
-            } label: {
-              // Same look as "＋ 加热身组" (David 2026-11-18).
-              Text("＋ " + StudentStrings.localized(.addedAddSet)).font(Self.addRowFont)
             }
             .disabled(
               first.isStudentAdded
@@ -119,10 +112,6 @@ struct AllDayExerciseBlock: View {
     .foregroundStyle(Color.MeetPR.textPrimary)
     .buttonStyle(.plain)
   }
-
-  /// Shared by "＋ 加热身组" and "＋ 加一组".
-  private static let addRowFont = Font.MeetPR.body(
-    size: MeetPRFontMetrics.size13, weight: .semibold)
 
   private func noteButton(_ first: TodayWorkoutSetRowDraft) -> some View {
     Button {

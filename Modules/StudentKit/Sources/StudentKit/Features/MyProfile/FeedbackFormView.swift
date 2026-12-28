@@ -6,17 +6,21 @@ import SwiftUI
 struct FeedbackFormView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.submitStudentAppFeedback) private var send
-  @State private var model = FeedbackViewModel()
+  @State private var model: FeedbackViewModel
   @State private var selection: [PhotosPickerItem] = []
   @State private var loadingImages = false
   @State private var imageFailed = false
   let selfTrain: Bool
   let onSent: () -> Void
 
-  init(selfTrain: Bool = false, missingExercise: String? = nil, onSent: @escaping () -> Void) {
+  init(
+    selfTrain: Bool = false, missingExercise: String? = nil, prefill: String = "",
+    onSent: @escaping () -> Void
+  ) {
     self.selfTrain = selfTrain
     self.onSent = onSent
     let draft = FeedbackViewModel()
+    draft.message = prefill
     if selfTrain { draft.category = nil }
     if let missingExercise = missingExercise?.trimmingCharacters(in: .whitespacesAndNewlines),
       !missingExercise.isEmpty

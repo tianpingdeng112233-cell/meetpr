@@ -6,8 +6,8 @@ struct StudentCalendarData: Sendable {
   let calendar: Calendar
   let sessions: [Date: [CalendarSession]]
   let moved: [Date: [CalendarSession]]
-  let focus: Date
-  let today: Date
+  private(set) var grid: WorkoutCalendarData<HistoryTarget>
+  var today: Date { grid.today }
   let logs: [StudentSetLog]
   let added: [StudentAddedSetLog]
   let excludedEstimateLogs: Set<UUID>
@@ -34,7 +34,6 @@ struct StudentCalendarData: Sendable {
     self.added = added
     excludedEstimateLogs = Self.excludedEstimates(logs, added: added)
     let today = WorkoutDatePolicy.gymDayToday(now: now, calendar: local)
-    self.today = today
     let (ordered, ordinals) = Self.orderedDays(in: [days] + additionalCycles)
     let exercises = Dictionary(
       (catalog + ordered.flatMap(\.exercises).map(\.exercise)).map { ($0.id, $0) },
@@ -73,9 +72,15 @@ struct StudentCalendarData: Sendable {
     Self.appendPersonalHistory(
       logs: byExercise.values.flatMap { $0 }, added: byDay.values.flatMap { $0 },
       exercises: exercises, calendar: local, index: &index)
-    focus = Self.focusDate(in: index, today: today)
+    grid = .init(sessions: index, moved: links, today: today, calendar: local)
     sessions = index
     moved = links
+  }
+
+  mutating func refreshToday(at now: Date) {
+    let date = WorkoutDatePolicy.gymDayToday(now: now, calendar: calendar)
+    guard date != today else { return }
+    grid = .init(days: grid.days, today: date, calendar: calendar)
   }
 
   private static func excludedEstimates(_ logs: [StudentSetLog], added: [StudentAddedSetLog])
@@ -104,17 +109,6 @@ struct StudentCalendarData: Sendable {
     return (ordered, ordinals)
   }
 
-  private static func focusDate(in index: [Date: [CalendarSession]], today: Date) -> Date {
-    let active = index.values.flatMap { $0 }.filter { $0.state == .active }.max {
-      ($0.sets.compactMap(\.timestamp).max() ?? $0.date)
-        < ($1.sets.compactMap(\.timestamp).max() ?? $1.date)
-    }
-    return
-      active?.date ?? index.keys.sorted().min {
-        abs($0.timeIntervalSince(today)) < abs($1.timeIntervalSince(today))
-      } ?? today
-  }
-
   private static func planMoves(
     _ day: StudentPlanDay, byExercise: inout [UUID: [StudentSetLog]], rows: inout [StudentSetLog]
   ) -> [CalendarMove] {
@@ -136,7 +130,34 @@ struct StudentCalendarData: Sendable {
 
   private struct HistorySlot: Hashable {
     let date: Date
-    let planDayID: UUID?
+    let week: Int?
+    let number: Int?
+    let owner: UUID?
+    let session: UUID?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+      guard lhs.date == rhs.date else { return false }
+      if lhs.session != nil || rhs.session != nil { return lhs.session == rhs.session }
+      return lhs.week == rhs.week && lhs.number == rhs.number && lhs.owner == rhs.owner
+    }
+
+    func hash(into hasher: inout Hasher) {
+      hasher.combine(date)
+      hasher.combine(session)
+      if session == nil {
+        hasher.combine(week)
+        hasher.combine(number)
+        hasher.combine(owner)
+      }
+    }
+
+    init(date: Date, week: Int?, number: Int?, session: UUID? = nil, owner: UUID? = nil) {
+      self.session = session
+      self.date = date
+      self.week = number == nil ? nil : week
+      self.number = week == nil ? nil : number
+      self.owner = self.week == nil ? owner : nil
+    }
   }
 
   private static func appendPersonalHistory(
@@ -144,18 +165,23 @@ struct StudentCalendarData: Sendable {
     calendar: Calendar, index: inout [Date: [CalendarSession]]
   ) {
     // Includes older cycles and unbound students without fetching a former coach's plan.
-    // Without a snapshot, planned sets have no day ID (server constraint 0074).
-    // Keep that date together instead of guessing which workout owned each set.
+    // Legacy added-only days retain their owner split. When planned rows lack
+    // numbers, their extra sets must stay with the same daily bucket.
     let past = Dictionary(grouping: logs.filter { !$0.isWarmup }) {
-      HistorySlot(date: $0.loggedDay(calendar: calendar), planDayID: nil)
+      HistorySlot(
+        date: $0.loggedDay(calendar: calendar), week: $0.planWeekNumber,
+        number: $0.planDayNumber, session: $0.planSessionID)
     }
     let free = Dictionary(grouping: added) { log in
       let date = Self.gymDay(log, calendar: calendar)
-      let daily = HistorySlot(date: date, planDayID: nil)
-      return past[daily] == nil ? HistorySlot(date: date, planDayID: log.planDayID) : daily
+      let daily = HistorySlot(date: date, week: nil, number: nil)
+      return HistorySlot(
+        date: date, week: log.planWeekNumber, number: log.planDayNumber, session: log.planSessionID,
+        owner: past[daily] == nil ? log.planDayID : nil)
     }
     let slots = Set(past.keys).union(free.keys).sorted {
-      ($0.planDayID?.uuidString ?? "") < ($1.planDayID?.uuidString ?? "")
+      ($0.date, $0.week ?? 0, $0.number ?? 0, ($0.session ?? $0.owner)?.uuidString ?? "")
+        < ($1.date, $1.week ?? 0, $1.number ?? 0, ($1.session ?? $1.owner)?.uuidString ?? "")
     }
     for slot in slots {
       let date = slot.date
@@ -175,7 +201,9 @@ struct StudentCalendarData: Sendable {
       }
       guard let id = moves.first?.sets.first?.id else { continue }
       index[date, default: []].append(
-        CalendarSession(id: id, date: date, day: nil, number: nil, state: .done, moves: moves))
+        CalendarSession(
+          id: id, date: date, day: nil, number: slot.number, state: .done,
+          moves: moves, recordedWeek: slot.week))
     }
   }
 
@@ -199,7 +227,8 @@ struct StudentCalendarData: Sendable {
       // Two different workouts may include the same extra exercise and set index.
       let id = group.min { ($0.setIndex, $0.id.uuidString) < ($1.setIndex, $1.id.uuidString) }?.id
       return CalendarMove(
-        id: id ?? key, exercise: exercises[key], sets: group.map(CalendarSet.init(added:)))
+        id: id ?? key, exercise: exercises[key], isAdded: true,
+        sets: group.map(CalendarSet.init(added:)))
     }.sorted {
       ($0.sets.first?.timestamp ?? .distantPast, $0.id.uuidString) < (
         $1.sets.first?.timestamp ?? .distantPast, $1.id.uuidString

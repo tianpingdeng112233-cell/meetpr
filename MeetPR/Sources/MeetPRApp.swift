@@ -186,10 +186,7 @@ struct MeetPRApp: App {
     ) -> RootView {
       let markerRepository = makeDemoVideoMarkers(studentState: studentState)
       let launchHangRepositories = makeLaunchHangRepositories()
-      let studentLogs = InMemoryStudentTrainingLogRepository(
-        seed: studentState.logs + CoachDemoSeed.pendingVideoSetLogs(),
-        added: StudentDemoSeed.makeStudentAddedLogs(plan: studentState.plan)
-      )
+      let history = DemoStudentState.history
       return RootView(
         coachPlans: launchHangRepositories?.plans
           ?? InMemoryPlanRepository.preview(store: planStore),
@@ -203,16 +200,17 @@ struct MeetPRApp: App {
         coachEvaluations: funnel.evaluations,
         coachEvaluationSummaries: funnel.summaries,
         coachStudentProfiles: funnel.profiles,
-        studentPlans: launchHangRepositories?.studentPlans
+        studentPlans: (history as (any StudentPlanRepository)?) ?? launchHangRepositories?
+          .studentPlans
           ?? demoStudentPlans(store: planStore),
-        studentLogs: demoStudentLogs(studentLogs),
+        studentLogs: demoStudentLogs(studentState.trainingLogs),
         studentFeedback: makeDemoStudentFeedback(studentState: studentState),
         videoMarkers: markerRepository,
         studentE1RM: InMemoryE1RMRepository(
           seedPoints: studentState.e1rmPoints,
           seedPRs: studentState.prEvents
         ),
-        studentVideoUploads: .demo(), selfTrainSeed: selfTrainSeed,
+        studentVideoUploads: history?.videoServices ?? .demo(), selfTrainSeed: selfTrainSeed,
         restTimerActivityController: RestTimerLiveActivityController.shared,
         // Demo student: accepted bond + completed profile → the BindGate
         // falls straight through to the 5 tabs; no wizard, no enter-code
@@ -224,7 +222,8 @@ struct MeetPRApp: App {
               "ABCDEFGH23": .init(coachId: StudentDemoSeed.coachID, coachDisplayName: "Demo coach")
             ]
             : [:],
-          seed: ProcessInfo.processInfo.arguments.contains("-spec085-onboarding")
+          seed: history?.unbound == true
+            || ProcessInfo.processInfo.arguments.contains("-spec085-onboarding")
             ? nil : StudentDemoSeed.makeAcceptedBindRequest(studentID: StudentDemoSeed.studentID)
         ),
         studentOnboarding: InMemoryOnboardingRepository(

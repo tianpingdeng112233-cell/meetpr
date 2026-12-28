@@ -51,7 +51,6 @@ struct StudentCalendarTests {
     let data = StudentCalendarData(days: [day], logs: [log(0)], calendar: calendar)
     let session = try #require(data.sessions[monday]?.first)
     #expect(session.state == .active)
-    #expect(data.focus == monday)
     #expect(session.moves.first?.sets.count == 3)
     #expect(session.moves.first?.sets.first?.weight == 105)
     #expect(session.moves.first?.sets.last?.weight == 100)
@@ -100,24 +99,6 @@ extension StudentCalendarTests {
 }
 
 extension StudentCalendarTests {
-  @Test func viewportCentersOnSessionAndScrollsAcrossMonths() {
-    let size = CGSize(width: 390, height: 656)
-    let friday = monday.addingTimeInterval(4 * 86400)
-    var view = CalendarViewport(date: friday, calendar: calendar)
-    #expect(view.centerDate == friday)
-    let tile = view.tile(in: size)
-    #expect(tile.width > size.width * 0.8 && tile.width < size.width)
-    #expect(tile.height > size.height * 0.78 && tile.height < size.height)
-    view.drag(CGSize(width: 0, height: -tile.height * 4), in: size)
-    #expect(calendar.component(.month, from: view.centerDate) == 1)
-    view.zoom(0.05, around: CGPoint(x: 195, y: 328), in: size)
-    #expect(view.tile(in: size).width == size.width / 7)
-    view.jump(to: friday, overview: true)
-    #expect(calendar.component(.month, from: view.centerDate) == 12)
-  }
-}
-
-extension StudentCalendarTests {
   @Test func unboundHistoryPreservesExtraSetsAndUsesTheLocalTrainingDay() throws {
     let extra = StudentAddedSetLog(
       id: UUID(), studentID: student, exerciseID: UUID(),
@@ -136,20 +117,10 @@ extension StudentCalendarTests {
     var local = calendar
     local.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
     let data = StudentCalendarData(days: [day], logs: [], calendar: local)
-    #expect(local.component(.day, from: data.focus) == 7)
-    #expect(local.component(.hour, from: data.focus) == 0)
+    #expect(local.component(.day, from: try #require(data.sessions.keys.first)) == 7)
+    #expect(local.component(.hour, from: try #require(data.sessions.keys.first)) == 0)
   }
 
-  @Test func overviewWithSixWeeksAndPinchAnchor() {
-    let size = CGSize(width: 390, height: 646)
-    let august = Date(timeIntervalSince1970: 1_785_542_400)
-    var view = CalendarViewport(date: august, calendar: calendar)
-    view.jump(to: august, overview: true)
-    #expect(view.tile(in: size).height * 6 <= size.height + 0.001)
-    let before = view.centerDate
-    view.zoom(3, around: CGPoint(x: size.width / 2, y: size.height / 2), in: size)
-    #expect(view.centerDate == before)
-  }
 }
 
 extension StudentCalendarTests {
@@ -199,15 +170,11 @@ extension StudentCalendarTests {
 }
 
 extension StudentCalendarTests {
-  @Test func displaysZeroRepsInReserveAndAbbreviatesLongNames() {
+  @Test func displaysZeroRepsInReserve() {
     let set = StudentAddedSetLog(
       id: UUID(), studentID: student, exerciseID: lift, setIndex: 0,
       loggedAt: monday, weightKg: 60, reps: 3, actualRIR: 0, completed: true)
     #expect(CalendarSet(added: set).effortText == "RIR 0")
-    let exercise = Exercise(
-      id: lift, name: "Romanian Deadlift", exerciseType: .mainLift,
-      isCompetitionLift: false, muscleGroups: [], equipment: [], createdAt: monday)
-    #expect(CalendarMove(id: lift, exercise: exercise, sets: []).shortName == "RD")
   }
 }
 

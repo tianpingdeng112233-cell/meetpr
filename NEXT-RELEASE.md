@@ -9,6 +9,7 @@
 ## 本版将包含
 
 - 休息圆环点一下就打开设置，删掉手动开始休息（[#627](https://github.com/tianpingdeng112233-cell/meetpr/pull/627)，spec 111 的 2026-12-27 修订，P1）：没在计时时点圆环直接打开休息设置，不用再长按；倒计时只由打勾自动开始；计时中点开圆盘、`±15s`、结束不变。首次提醒改为「点击可再次打开」。**已知影响（David 接受）**：自己加的组和热身组没有休息倒计时，误点「结束」要清空那组再勾一次。模拟器已验从 build 55 覆盖升级后不重弹、设置与圆环位置保留。**待补验**：真机触感、VoiceOver、锁屏与灵动岛。安卓同批 [tianpingdeng112233-cell/meetpr-rn#366](https://github.com/tianpingdeng112233-cell/meetpr-rn/pull/366)。[实装记录](docs/journal/2026-12-27-111-tap-to-open-ios.md)
+- 跟教练的学员端：历史换成月历、加动作可多选、三个「加」改圆角按钮（[#631](https://github.com/tianpingdeng112233-cell/meetpr/pull/631)、[#632](https://github.com/tianpingdeng112233-cell/meetpr/pull/632)，spec 141，P1）：历史按月看，「名字 / 动作 / 详细 / 列表」四档，双指放大缩小；训练日写 W4D3，解绑后和以前教练的也写。加动作一次选好几个，不再限每天 10 个。老学员更新后弹一次小窗，点过就不再出现。公共组件 `ExercisePicker`、`WorkoutCalendar` 供自己练接用。后端 [#679](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/679) 先上。已在模拟器验过从 1.0(56) 覆盖升级（断网打一组后断网装新版，登录与记录都在，联网后补传）。**待补验**：真机双指手感、VoiceOver、线上真实学员号。安卓同批 [meetpr-rn#369](https://github.com/tianpingdeng112233-cell/meetpr-rn/pull/369)、[#370](https://github.com/tianpingdeng112233-cell/meetpr-rn/pull/370)。[实装记录](docs/journal/2026-12-27-141-ios-fix1.md)
 
 ## 在途（未落线，落线后挪到上一节）
 

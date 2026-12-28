@@ -51,6 +51,12 @@ struct CalendarSet: Identifiable, Sendable {
     warmup = false
   }
 
+  /// The recorded effort with its scale, for a set that has no weight to show.
+  private var effortLabel: String? {
+    if actualRIR != nil { return effortText }
+    return rpe == nil ? nil : "RPE \(effortText)"
+  }
+
   var effortText: String {
     if let actualRIR { return "RIR \(actualRIR)" }
     return StudentFormatting.decimal(rpe)
@@ -60,12 +66,61 @@ struct CalendarSet: Identifiable, Sendable {
   var missed: Bool { failed || (completed && (reps ?? 0) < (plan?.reps ?? 0)) }
   var volume: Decimal { (weight ?? 0) * Decimal(reps ?? 0) }
   var loadText: String {
-    if let weight { return StudentFormatting.decimal(weight) }
+    if let weight {
+      return weight.formatted(.number.grouping(.never).precision(.fractionLength(0...1)))
+    }
     if logID == nil, let intensity = plan?.intensity {
       return StudentFormatting.intensityText(intensity)
     }
     return "—"
   }
+  var historyLoad: String {
+    let bodyweight =
+      plan?.isBodyweight == true ? StudentStrings.localized(.bodyweightShort) : nil
+    if let weight {
+      let load = UnitDisplay.weightText(kg: weight, unit: .kg)
+      guard let bodyweight else { return load }
+      return weight > 0 ? bodyweight + "+" + load : bodyweight
+    }
+    guard logID == nil, let plan else { return bodyweight ?? effortLabel ?? "—" }
+    let intensity =
+      StudentFormatting.percentageAnchorText(plan)
+      ?? StudentFormatting.loadTypeIntensity(plan)
+    func withEffort(_ load: String) -> String {
+      [load, intensity].compactMap { $0 }.joined(separator: " · ")
+    }
+    if let range = plan.weightRange {
+      let load = StudentFormatting.intensityText(.weightRange(range.lowerBound, range.upperBound))
+      if case .weightRange = plan.intensity { return load }
+      return withEffort(load)
+    }
+    if plan.usesAnchorWeight, let anchor = plan.pendingAnchorText(unit: .kg) {
+      if let number = plan.refSetNumber, plan.refRowKey != nil {
+        let ordinal = StudentStrings.replacing(.referenceSetNumber, values: [String(number)])
+        let label =
+          plan.refActualKg.map { value in
+            StudentStrings.replacing(
+              .referenceFrom,
+              values: [ordinal, UnitDisplay.weightText(kg: value, unit: .kg) + " kg"])
+          } ?? ordinal
+        let text = label + " " + anchor
+        return plan.topSetDropKg == nil ? text : withEffort(text)
+      }
+      return plan.topSetDropKg == nil ? intensity ?? anchor : withEffort(anchor)
+    }
+    if plan.hasUnspecifiedLoad {
+      let key: StudentStrings.Key = plan.isBodyweight ? .bodyweightShort : .loadTypeFreeWeight
+      return withEffort(StudentStrings.localized(key))
+    }
+    return intensity ?? "—"
+  }
+
+  var repetitionText: String {
+    guard logID != nil, let reps else { return targetText }
+    if let target = plan?.reps, target != reps { return "\(reps)/\(targetText)" }
+    return String(reps)
+  }
+
   var targetText: String {
     if let plan { return StudentFormatting.loadTypeReps(plan) }
     return reps.map(String.init) ?? "—"
@@ -81,10 +136,12 @@ struct CalendarMove: Identifiable, Sendable {
   }
 
   let id: UUID
+  let isAdded: Bool
   let name: String
   let note: String?
   let sets: [CalendarSet]
-  let blocks: [Block]
+  var blocks: [Block] { grouped(by: \.loadText) }
+  var historyBlocks: [Block] { grouped(by: \.historyLoad) }
   var completedCount: Int { sets.filter { $0.completed && !$0.failed && !$0.assumed }.count }
   var done: Bool { !sets.isEmpty && completedCount == sets.count }
 
@@ -92,37 +149,34 @@ struct CalendarMove: Identifiable, Sendable {
     self.init(id: entry.id, exercise: entry.exercise, note: entry.historyNote(), sets: sets)
   }
 
-  init(id: UUID, exercise: Exercise?, note: String? = nil, sets: [CalendarSet]) {
+  init(
+    id: UUID, exercise: Exercise?, note: String? = nil, isAdded: Bool = false, sets: [CalendarSet]
+  ) {
     self.id = id
+    self.isAdded = isAdded
     name =
       exercise.map { StudentExerciseName.display($0) } ?? StudentStrings.localized(.calendarAction)
     self.note = CoachNoteDisplay.text(note)
     self.sets = sets.filter { !$0.warmup }.sorted { $0.index < $1.index }
+  }
+
+  private func grouped(by load: KeyPath<CalendarSet, String>) -> [Block] {
     var result = [Block]()
+    var previousReference: UUID?
     for row in self.sets {
-      let weight = row.loadText
+      let reference = load == \.historyLoad && row.logID == nil ? row.plan?.refRowKey : nil
+      defer { previousReference = reference }
+      let weight = row[keyPath: load]
       let reps = row.targetText
-      if let last = result.last, last.weight == weight, last.reps == reps {
+      if let last = result.last, last.weight == weight, last.reps == reps,
+        previousReference == reference
+      {
         result[result.count - 1].count += 1
       } else {
         result.append(Block(reps: reps, weight: weight))
       }
     }
-    blocks = result
-  }
-
-  var shortName: String {
-    guard name.count > 4 else { return name }
-    if name.allSatisfy(\.isASCII) {
-      let words = name.split(whereSeparator: \.isWhitespace)
-      return words.count > 1
-        ? String(words.prefix(5).compactMap(\.first)).uppercased() : String(name.prefix(5))
-    }
-    let short = name.replacing("坐姿", with: "").replacing("哑铃", with: "")
-      .replacing("宽握罗马尼亚", with: "罗马").replacing("保加利亚", with: "保加")
-      .replacing("长暂停", with: "暂停").replacing("弹力带", with: "弹带")
-      .replacing("过顶臂屈伸", with: "过顶屈伸")
-    return short.count <= 4 ? short : String(short.prefix(2)) + String(short.suffix(2))
+    return result
   }
 }
 
@@ -137,7 +191,12 @@ struct CalendarSession: Identifiable, Sendable {
   var sets: [CalendarSet] { moves.flatMap(\.sets) }
   var volume: Decimal { sets.filter(\.recorded).reduce(0) { $0 + $1.volume } }
   var minutes: Double? { Self.duration(sets, on: date, calendar: WorkoutDatePolicy.deviceCalendar) }
-  var currentMove: UUID? { state == .active ? moves.first { !$0.done }?.id : nil }
+  var recordedWeek: Int?
+  var week: Int? { day?.weekNumber ?? recordedWeek }
+  var code: String {
+    guard let week, let number else { return StudentStrings.localized(.calendarTrained) }
+    return "W\(week)D\(number)"
+  }
 
   static func duration(_ sets: [CalendarSet], on date: Date, calendar: Calendar) -> Double? {
     let times = sets.filter { !$0.assumed && !$0.warmup && ($0.completed || $0.failed) }

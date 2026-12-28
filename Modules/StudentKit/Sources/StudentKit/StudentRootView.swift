@@ -243,13 +243,15 @@ extension StudentRootView {
         }
       }
       .allowsHitTesting(planNotices.presented == nil)
-      .accessibilityHidden(weekDates.showIntro || planNotices.presented != nil)
+      .accessibilityHidden(weekDates.intro != nil || planNotices.presented != nil)
       .overlay {
         if let notice = planNotices.presented {
           PlanNoticeView(
             copy: PlanNoticeText(notice, coach: planNotices.request?.coachDisplayName),
             close: { planNotices.dismiss() }, accept: planNotices.accept)
-        } else if weekDates.showIntro {
+        } else if weekDates.intro == .history {
+          HistoryPickerIntro(onDismiss: weekDates.acknowledgeIntro)
+        } else if weekDates.intro == .dates {
           WeekDateIntro(onDismiss: weekDates.acknowledgeIntro)
         }
       }
@@ -336,6 +338,7 @@ extension StudentRootView {
         .environment(selfTrain)
         .environment(warmupSync)
         .environment(weekDates)
+        .environment(\.submitStudentAppFeedback, submitAppFeedback)
         .environment(planNotices)
         .environment(finishConfirmation)
         .environment(workoutKeypad)

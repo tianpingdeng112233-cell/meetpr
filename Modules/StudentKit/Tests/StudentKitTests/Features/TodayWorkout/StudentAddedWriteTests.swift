@@ -177,20 +177,30 @@ import Testing
 }
 
 @MainActor
-@Test func addedExercisesAndRowsStopAtTenWithoutChangingPrescription() async throws {
+@Test func batchPreservesOrderBeyondTenAndRetainsSetLimit() async throws {
   let plan = StudentAddedTestPlan.unsettledDemo()
   let model = TodayWorkoutViewModel(
     plans: InMemoryStudentPlanRepository(
       store: TestStudentPlanStore(seed: [StudentDemoSeed.studentID: plan])),
     logs: InMemoryStudentTrainingLogRepository())
   await model.load(dayID: plan.days[0].id, studentID: StudentDemoSeed.studentID)
-  for _ in 0..<11 {
-    model.addStudentExercise(
-      Exercise(
-        id: UUID(), name: "Added", exerciseType: .accessory, isCompetitionLift: false,
-        muscleGroups: [], equipment: [], createdAt: Date()))
+  let batch = (0..<12).map { index in
+    Exercise(
+      id: UUID(), name: "Added \(index)", exerciseType: .accessory, isCompetitionLift: false,
+      muscleGroups: [], equipment: [], createdAt: Date())
   }
-  #expect(Set((model.currentDrafts ?? []).filter(\.isStudentAdded).map(\.exerciseID)).count == 10)
+  let dayID = plan.days[0].id
+  #expect(
+    model.addStudentExercises(batch + [plan.days[0].exercises[0].exercise], dayID: dayID) == nil)
+  #expect(model.addStudentExercises(batch, dayID: UUID()) == nil)
+  #expect(model.currentDrafts?.contains(where: \.isStudentAdded) == false)
+  let first = try #require(model.addStudentExercises(batch + [batch[0]], dayID: dayID))
+  #expect(first == batch[0].id)
+  model.revealAddedExercise(first)
+  #expect(model.expandedAllDayExerciseID == first)
+  #expect(model.exerciseScrollTarget == first)
+  #expect(model.addStudentExercises([batch[1]], dayID: dayID) == nil)
+  #expect(model.currentDrafts?.filter(\.isStudentAdded).map(\.exerciseID) == batch.map(\.id))
   let exercise = try #require(model.currentDrafts?.first { $0.isStudentAdded }?.exerciseID)
   for _ in 0..<11 { model.addStudentSet(exerciseID: exercise) }
   #expect(model.currentDrafts?.count { $0.isStudentAdded && $0.exerciseID == exercise } == 10)
@@ -321,4 +331,60 @@ import Testing
     catalog: [exercise],
     repository: repository)
   #expect(try await repository.fetchHistory(studentId: student, exerciseId: exercise.id).count == 1)
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func deletingOnlyAddedLogClearsPickerFrequency(queued: Bool) async throws {
+  let student = StudentDemoSeed.studentID
+  let plan = StudentAddedTestPlan.unsettledDemo()
+  let day = plan.days[0]
+  let exercise = try #require(plan.days.last?.exercises.last?.exercise)
+  let log = StudentAddedSetLog(
+    id: UUID(), studentID: student, planDayID: day.id, exerciseID: exercise.id,
+    setIndex: 0, loggedAt: Date(), weightKg: 55, reps: 5, completed: true)
+  let storage = MemorySetSyncStorage()
+  func makeModel() throws -> TodayWorkoutViewModel {
+    let queue = try SetSyncQueue(studentID: student, storage: storage) { _ in .deleted }
+    return TodayWorkoutViewModel(
+      plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+      logs: InMemoryStudentTrainingLogRepository(added: [log]), setSyncQueue: queued ? queue : nil)
+  }
+  let model = try makeModel()
+  await model.load(dayID: day.id, studentID: student)
+  let row = try #require(model.currentDrafts?.first { $0.loggedSetID == log.id })
+  let before = try #require(await model.pickerCatalog(day: day, added: [exercise.id]))
+  #expect(before.frequency[exercise.id] == 1)
+  #expect(await model.removeStudentRow(id: row.id))
+  let after = try #require(await model.pickerCatalog(day: day, added: []))
+  #expect(after.frequency[exercise.id, default: 0] == 0)
+  if queued {
+    let reopened = try makeModel()
+    await reopened.load(dayID: day.id, studentID: student)
+    let fresh = try #require(await reopened.pickerCatalog(day: day, added: []))
+    #expect(fresh.frequency[exercise.id, default: 0] == 0)
+  }
+}
+
+@MainActor
+@Test func cachedPickerPreparationYieldsMainActor() async throws {
+  guard #available(iOS 26, macOS 26, *) else { return }
+  let student = StudentDemoSeed.studentID
+  let plan = StudentAddedTestPlan.unsettledDemo()
+  let day = plan.days[0]
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+    logs: InMemoryStudentTrainingLogRepository())
+  await model.load(dayID: day.id, studentID: student)
+  let cached = try #require(await model.pickerCatalog(day: day, added: []))
+  var finished = false
+  let preparation = Task.immediate { @MainActor in
+    let result = await model.pickerCatalog(day: day, added: [])
+    finished = true
+    return result
+  }
+  #expect(!finished)
+  let result = try #require(await preparation.value)
+  #expect(result.exercises == cached.exercises)
+  #expect(result.frequency == cached.frequency)
 }

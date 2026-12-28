@@ -141,3 +141,47 @@ import Testing
     #expect(again.overlay(dayID: day.id, drafts: []).count == 3)
   }
 }
+
+@MainActor @Test func batchIsAtomicAndRestoresInSelectionOrder() async throws {
+  let student = StudentDemoSeed.studentID
+  let plan = StudentAddedTestPlan.unsettledDemo()
+  let day = plan.days[0]
+  let storage = BatchStorage()
+  let queue = try SetSyncQueue(studentID: student, storage: storage) { .planned($0.plannedLog) }
+  let model = TodayWorkoutViewModel(
+    plans: InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan])),
+    logs: InMemoryStudentTrainingLogRepository(), setSyncQueue: queue)
+  await model.load(dayID: day.id, studentID: student)
+  let batch = ["C", "A", "B"].map {
+    Exercise(
+      id: UUID(), name: $0, exerciseType: .accessory, isCompetitionLift: false,
+      muscleGroups: [], equipment: [], createdAt: Date())
+  }
+  storage.fail = true
+  #expect(model.addStudentExercises(batch, dayID: day.id) == nil)
+  #expect(model.currentDrafts?.contains(where: \.isStudentAdded) == false)
+  #expect(queue.records.isEmpty)
+  storage.fail = false
+  storage.writes = 0
+  #expect(model.addStudentExercises(batch, dayID: day.id) == batch[0].id)
+  #expect(storage.writes == 1)
+  let index = try #require(model.currentDrafts?.firstIndex { $0.exerciseID == batch[1].id })
+  model.updateWeight(rowIndex: index, weight: 62.5)
+  let restored = try SetSyncQueue(studentID: student, storage: storage) { .planned($0.plannedLog) }
+  let rows = restored.overlay(dayID: day.id, drafts: [])
+  #expect(rows.map(\.exerciseID) == batch.map(\.id))
+  #expect(rows.first { $0.exerciseID == batch[1].id }?.actualWeight == 62.5)
+  #expect(restored.pendingCount == 0)
+}
+
+@MainActor private final class BatchStorage: SetSyncStorage {
+  let memory = MemorySetSyncStorage()
+  var fail = false
+  var writes = 0
+  func read(account: UUID, name: String) -> Data? { memory.read(account: account, name: name) }
+  func write(_ data: Data, account: UUID, name: String) throws {
+    if fail { throw CocoaError(.fileWriteOutOfSpace) }
+    if name == "sets" { writes += 1 }
+    memory.write(data, account: account, name: name)
+  }
+}

@@ -5,8 +5,8 @@ import RepositoryContracts
 
 protocol WeekDateRepository: StudentPlanRepository {
   func saveTrainingDates(_ batch: WeekDateBatch, studentID: UUID) async throws -> WeekDateResponse
-  func hasSeenWeekDateIntro(studentID: UUID) async throws -> Bool
-  func markWeekDateIntroSeen(studentID: UUID) async throws
+  func seenTrainingIntros(studentID: UUID) async throws -> Set<TrainingIntro>
+  func markTrainingIntroSeen(_ intro: TrainingIntro, studentID: UUID) async throws
 }
 
 extension WeekDateResponse {

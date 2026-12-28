@@ -134,6 +134,8 @@ extension SetLogDTO {
       exerciseID: exerciseID,
       setIndex: setIndex,
       loggedAt: timestamp,
+      planDayNumber: planDayNumber, planWeekNumber: planWeekNumber,
+      planSessionID: planSessionID,
       loggedDate: loggedDate,
       weightKg: weightKg,
       reps: reps,
