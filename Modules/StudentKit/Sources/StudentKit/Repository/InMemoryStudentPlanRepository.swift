@@ -5,14 +5,17 @@ import RepositoryContracts
 
 public actor InMemoryStudentPlanRepository: StudentPlanRepository {
   private static let completionUndoWindow: TimeInterval = 7 * 24 * 3600
+  nonisolated let showsUpdateNotes: Bool
   private let store: any StudentPlanStore
   private let now: @Sendable () -> Date
 
   public init(
     store: any StudentPlanStore,
     calendar _: Calendar? = nil,
+    showsUpdateNotes: Bool = false,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
+    self.showsUpdateNotes = showsUpdateNotes
     self.store = store
     self.now = now
   }
@@ -168,6 +171,4 @@ extension InMemoryStudentPlanRepository: WeekDateRepository {
       }, dateWindow: window)
   }
 
-  func seenTrainingIntros(studentID: UUID) async throws -> Set<TrainingIntro> { [] }
-  func markTrainingIntroSeen(_ intro: TrainingIntro, studentID: UUID) async throws {}
 }

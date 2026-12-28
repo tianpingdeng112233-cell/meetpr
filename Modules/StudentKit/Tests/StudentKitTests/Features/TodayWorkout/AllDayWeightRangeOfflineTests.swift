@@ -95,10 +95,18 @@ struct AllDayWeightRangeOfflineTests {
     #expect(Set(stored.map(\.sourceWeightKg)) == (hasLocalPoint ? [115, 125] : [115]))
   }
 
-  @Test func sixRepDeadliftInvalidatesTheOldTriple() async throws {
+  @Test func sixRepDeadliftRecalculatesTheRangeFromTheOldTriple() async throws {
     try await history.recordPoint(point(server, family: .deadlift))
     let model = try await offline(family: .deadlift, logs: [synced(server)])
     model.updateReps(rowIndex: 0, reps: 6)
+    try #require(await model.saveAllDayRow(rowIndex: 0))
+    #expect(try await hint(model, on: dayB) == "122.5–130 kg")
+  }
+
+  @Test func sevenRepDeadliftInvalidatesTheOldTriple() async throws {
+    try await history.recordPoint(point(server, family: .deadlift))
+    let model = try await offline(family: .deadlift, logs: [synced(server)])
+    model.updateReps(rowIndex: 0, reps: 7)
     try #require(await model.saveAllDayRow(rowIndex: 0))
     #expect(try await hint(model, on: dayB) == nil)
   }
@@ -146,9 +154,9 @@ extension AllDayWeightRangeOfflineTests {
     #expect(try await hint(model, on: dayB) == "97.5–102.5 kg")
   }
 
-  @Test func latestSyncedRepsAndEffortOverrideTheStoredEstimate() async throws {
+  @Test func syncedSevenRepsOrIneligibleRPEInvalidateTheStoredDeadliftEstimate() async throws {
     try await history.recordPoint(point(server, family: .deadlift))
-    for log in [synced(server, reps: 6), synced(server, effort: 6), synced(server, effort: nil)] {
+    for log in [synced(server, reps: 7), synced(server, effort: 6), synced(server, effort: nil)] {
       let model = try await offline(family: .deadlift, logs: [log])
       #expect(try await hint(model, on: dayB) == nil)
     }

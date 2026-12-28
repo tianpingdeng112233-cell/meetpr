@@ -20,3 +20,10 @@ struct TrainingPresentationBlockedKey: PreferenceKey {
     value = value || nextValue()
   }
 }
+
+extension View {
+  /// A container's own dialogs must not clear a presentation reported by its children.
+  func trainingPresentationBlocked(_ blocked: Bool) -> some View {
+    transformPreference(TrainingPresentationBlockedKey.self) { $0 = $0 || blocked }
+  }
+}

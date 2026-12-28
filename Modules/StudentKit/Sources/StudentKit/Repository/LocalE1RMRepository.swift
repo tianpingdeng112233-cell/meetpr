@@ -59,6 +59,25 @@ public actor LocalE1RMRepository: E1RMRepository {
 
   // MARK: - E1RMRepository
 
+  /// Include retired exercises and legacy points with no family or catalog match.
+  func historySnapshot(studentId: UUID) throws -> (points: [E1RMHistoryPoint], revision: UInt64) {
+    let points = try loadState().points.filter { $0.studentId == studentId }
+    return (points, revisionByStudentID[studentId, default: 0])
+  }
+
+  /// Same revision guard as replacement, but leave every existing array entry intact.
+  func appendPoints(
+    _ points: [E1RMHistoryPoint], studentId: UUID, ifUnchangedSince revision: UInt64
+  ) throws -> Bool {
+    guard revisionByStudentID[studentId, default: 0] == revision else { return false }
+    guard !points.isEmpty else { return true }
+    var state = try loadState()
+    state.points.append(contentsOf: points.filter { $0.studentId == studentId })
+    try save(state)
+    incrementRevision(for: studentId)
+    return true
+  }
+
   /// No suspension between reading and atomically saving: concurrent records
   /// land either before this transform or after it, never inside a stale snapshot.
   func recalculateExtendedRPEHistory(studentID: UUID) throws {
@@ -122,21 +141,11 @@ public actor LocalE1RMRepository: E1RMRepository {
   }
 
   public func replaceHistory(
-    studentId: UUID,
-    with replacement: [E1RMHistoryPoint],
-    weightBaselines replacementBaselines: [E1RMWeightBaseline],
-    prEvents replacementPREvents: [PRBreakthroughEvent]
+    studentId: UUID, with points: [E1RMHistoryPoint],
+    weightBaselines: [E1RMWeightBaseline], prEvents: [PRBreakthroughEvent]
   ) async throws {
-    var state = try loadState()
-    Self.replaceHistoryState(
-      &state,
-      studentId: studentId,
-      with: replacement,
-      weightBaselines: replacementBaselines,
-      prEvents: replacementPREvents
-    )
-    try save(state)
-    incrementRevision(for: studentId)
+    try replaceHistoryState(
+      studentId: studentId, with: points, weightBaselines: weightBaselines, prEvents: prEvents)
   }
 
   public func historySnapshot(
@@ -154,23 +163,13 @@ public actor LocalE1RMRepository: E1RMRepository {
   }
 
   public func replaceHistory(
-    studentId: UUID,
-    with replacement: [E1RMHistoryPoint],
-    weightBaselines replacementBaselines: [E1RMWeightBaseline],
-    prEvents replacementPREvents: [PRBreakthroughEvent],
+    studentId: UUID, with points: [E1RMHistoryPoint],
+    weightBaselines: [E1RMWeightBaseline], prEvents: [PRBreakthroughEvent],
     ifUnchangedSince revision: UInt64
   ) async throws -> Bool {
     guard revisionByStudentID[studentId, default: 0] == revision else { return false }
-    var state = try loadState()
-    Self.replaceHistoryState(
-      &state,
-      studentId: studentId,
-      with: replacement,
-      weightBaselines: replacementBaselines,
-      prEvents: replacementPREvents
-    )
-    try save(state)
-    incrementRevision(for: studentId)
+    try replaceHistoryState(
+      studentId: studentId, with: points, weightBaselines: weightBaselines, prEvents: prEvents)
     return true
   }
 
@@ -368,24 +367,25 @@ public actor LocalE1RMRepository: E1RMRepository {
     ).values.sorted { $0.family.rawValue < $1.family.rawValue }
   }
 
-  private static func replaceHistoryState(
-    _ state: inout StorageState,
-    studentId: UUID,
-    with replacement: [E1RMHistoryPoint],
+  private func replaceHistoryState(
+    studentId: UUID, with replacement: [E1RMHistoryPoint],
     weightBaselines replacementBaselines: [E1RMWeightBaseline],
     prEvents replacementPREvents: [PRBreakthroughEvent]
-  ) {
+  ) throws {
+    var state = try loadState()
     state.points =
       state.points.filter { $0.studentId != studentId }
       + replacement.filter { $0.studentId == studentId }
     state.weightBaselines =
       state.weightBaselines.filter { $0.studentId != studentId }
-      + maximumBaselines(
+      + Self.maximumBaselines(
         replacementBaselines.filter { $0.studentId == studentId }
       )
     state.prEvents =
       state.prEvents.filter { $0.studentId != studentId }
       + replacementPREvents.filter { $0.studentId == studentId }
+    try save(state)
+    incrementRevision(for: studentId)
   }
 
   private func incrementRevision(for studentID: UUID) {

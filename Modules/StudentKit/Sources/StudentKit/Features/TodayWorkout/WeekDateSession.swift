@@ -56,8 +56,6 @@ final class WeekDateSession {
   @ObservationIgnored private(set) var writes = WeekDateWrites()
   var selectionRevision = 0
   var calendar: WeekDateCalendar?
-  var intro: TrainingIntro?
-  var introReadFailed = false
   var coach: ActiveCoachContext?
   var send: ((String, String) async throws -> Void)?
   @ObservationIgnored weak var workout: TodayWorkoutViewModel?

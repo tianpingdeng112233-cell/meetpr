@@ -138,7 +138,7 @@ private func recorderInput(
   let (recorder, repository) = makeRecorder()
 
   let highRepDeadlift = await recorder.record(
-    recorderInput(weightKg: 220, reps: 6, rpe: 9, family: .deadlift)
+    recorderInput(weightKg: 220, reps: 7, rpe: 9, family: .deadlift)
   )
   let invalidRPE = await recorder.record(
     recorderInput(weightKg: 225, reps: 5, rpe: 10.5, family: .deadlift)
