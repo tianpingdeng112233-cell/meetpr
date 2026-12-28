@@ -22,6 +22,7 @@ public struct StudentRootView: View {
   @State private var meetResults: MeetResultStore
   @State private var weightEntry: BodyWeightEntryModel
   @State private var finishConfirmation = FinishConfirmationPresentation()
+  @Environment(UpdateNotesSession.self) private var updates: UpdateNotesSession?
   @State private var planNotices: PlanNoticeSession
   @State private var weekDates: WeekDateSession
   @State private var workoutKeypad = WorkoutKeypadSession()
@@ -233,6 +234,11 @@ public struct StudentRootView: View {
 }
 
 extension StudentRootView {
+  private var showsUpdates: Bool {
+    selectedTab == .training && invitation == nil && selfTrain?.coachVisible != false
+      && updates?.isPresented == true
+  }
+
   public var body: some View {
     studentTabs
       .overlay(alignment: .bottom) {
@@ -242,9 +248,11 @@ extension StudentRootView {
             .allowsHitTesting(false)
         }
       }
-      .allowsHitTesting(planNotices.presented == nil && weekDates.calendar == nil)
+      .allowsHitTesting(
+        planNotices.presented == nil && weekDates.calendar == nil && !showsUpdates
+      )
       .accessibilityHidden(
-        weekDates.intro != nil || planNotices.presented != nil || weekDates.calendar != nil
+        showsUpdates || planNotices.presented != nil || weekDates.calendar != nil
       )
       .sensoryFeedback(.impact(weight: .light), trigger: weekDates.calendar != nil) { _, open in
         open
@@ -256,21 +264,23 @@ extension StudentRootView {
           PlanNoticeView(
             copy: PlanNoticeText(notice, coach: planNotices.request?.coachDisplayName),
             close: { planNotices.dismiss() }, accept: planNotices.accept)
-        } else if weekDates.intro == .history {
-          HistoryPickerIntro(onDismiss: weekDates.acknowledgeIntro)
-        } else if weekDates.intro == .dates {
-          WeekDateIntro(onDismiss: weekDates.acknowledgeIntro)
+        } else if let updates, showsUpdates {
+          UpdateNotesCard(pages: updates.pages) {
+            Task { await updates.acknowledge() }
+          }
         }
       }
       .modifier(FinishConfirmationHost(presentation: finishConfirmation))
       .task {
         if invitation == nil { warmupSync.start(network: UploadNetworkMonitor()) }
       }
+      .onChange(of: invitation != nil, initial: true) { _, unbound in
+        if unbound { updates?.dismiss() }
+      }
       .onDisappear { warmupSync.stop() }
       .task(id: profileCoach?.coachID) {
         weekDates.connect(notifications)
         await weekDates.flush()
-        await weekDates.retryIntro()
       }
       .modifier(
         InjuryPromptHost(
@@ -345,6 +355,7 @@ extension StudentRootView {
         .environment(selfTrain)
         .environment(warmupSync)
         .environment(weekDates)
+        .environment(updates)
         .environment(\.submitStudentAppFeedback, submitAppFeedback)
         .environment(planNotices)
         .environment(finishConfirmation)
@@ -475,7 +486,10 @@ extension StudentRootView {
     }
     .onChange(of: selectedTab) { _, tab in
       workoutKeypad.cancel()
-      if tab != .training { weekDates.commit() }
+      if tab != .training {
+        updates?.dismiss()
+        weekDates.commit()
+      }
     }
     .task {
       await weightEntry.load()

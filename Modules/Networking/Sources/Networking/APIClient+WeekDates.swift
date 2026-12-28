@@ -48,29 +48,3 @@ extension APIClient {
       path: "/plans/\(planID)/training-dates", body: ["days": days], accessToken: accessToken)
   }
 }
-
-public enum TrainingIntro: String, CaseIterable, Sendable {
-  case dates = "student_date_calendar"
-  case history = "student_history_picker"
-}
-
-extension APIClient {
-  public func seenTrainingIntros(accessToken: String) async throws -> Set<TrainingIntro> {
-    struct Intros: Decodable { let seen: [String] }
-    let result: Intros = try await get(path: "/me/intros", accessToken: accessToken)
-    return Set(result.seen.compactMap(TrainingIntro.init(rawValue:)))
-  }
-
-  public func markTrainingIntroSeen(_ intro: TrainingIntro, accessToken: String) async throws {
-    try await putNoContent(
-      path: "/me/intros/\(intro.rawValue)", body: [String: String](), accessToken: accessToken)
-  }
-
-  public func hasSeenWeekDateIntro(accessToken: String) async throws -> Bool {
-    try await seenTrainingIntros(accessToken: accessToken).contains(.dates)
-  }
-
-  public func markWeekDateIntroSeen(accessToken: String) async throws {
-    try await markTrainingIntroSeen(.dates, accessToken: accessToken)
-  }
-}

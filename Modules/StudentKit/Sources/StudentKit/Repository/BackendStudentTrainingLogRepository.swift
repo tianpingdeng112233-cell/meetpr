@@ -129,18 +129,6 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
       result = StudentWorkoutLogs(
         planned: planned, added: added, isAuthoritative: saved != nil,
         isCompleteLedger: saved != nil && range.lowerBound <= Date(timeIntervalSince1970: 0))
-      if range.lowerBound <= Date(timeIntervalSince1970: 0) {
-        let today = TodayWorkoutViewModel.gymDate(
-          range.upperBound, calendar: WorkoutDatePolicy.deviceCalendar)
-        func earlier(_ owner: UUID?, _ date: String?) -> Bool {
-          guard owner == studentID, let date, !date.isEmpty else { return false }
-          return date < today
-        }
-        result.trainingBeforeIntro =
-          response.planned.contains { earlier($0.studentID, $0.loggedDate) }
-          || response.added.contains { earlier($0.studentID, $0.loggedDate) }
-          || response.unassigned.contains { earlier($0.studentID, $0.loggedDate) }
-      }
     } catch {
       // Without the planned rows every recorded set would look undone.
       guard useExactCache,

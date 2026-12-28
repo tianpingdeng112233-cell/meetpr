@@ -251,7 +251,7 @@ extension PlanNoticeSessionTests {
     #expect(await cold.presentIfNeeded(eligible: true) == false)
   }
 
-  @Test func preloadedWorkoutDoesNotGiveTheDateIntroPriority() async {
+  @Test func preloadedWorkoutReservesPresentationUntilPlanIsReady() async {
     let session = PlanNoticeSession(store: PlanNoticeStore(defaults: nil))
     session.connect(studentID: student, request: binding())
     #expect(await session.presentIfNeeded(eligible: true))

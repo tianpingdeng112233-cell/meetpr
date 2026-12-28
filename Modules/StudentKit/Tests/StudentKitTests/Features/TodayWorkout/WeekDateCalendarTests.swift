@@ -1,8 +1,92 @@
 import CoreModels
 import Foundation
+import Observation
 import Testing
 
 @testable import StudentKit
+
+/// Follows the notice itself. A busy test host can delay its four-second timer past any fixed wait.
+@MainActor
+func waitForNoticeToClear(in session: WeekDateSession) async {
+  while session.notice != nil {
+    await withCheckedContinuation { continuation in
+      withObservationTracking {
+        _ = session.notice
+      } onChange: {
+        continuation.resume()
+      }
+    }
+  }
+}
+
+extension TodayWorkoutWeekDateTests {
+  @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+  func dateChangeDefersOnlyUpdateNotesThroughSaveAndVisibleFailure(conflict: Bool) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = TestStudentPlanStore(seed: conflict ? [:] : [student: plan])
+    let plans = InMemoryStudentPlanRepository(store: store)
+    let datesSession = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let updates = UpdateNotesSession(
+      studentID: student, repository: nil, defaults: .standard, launch: UpdateLaunch(), demo: true)
+    await updates.prepare()
+    func opportunity() -> TodayWorkoutView.NoticeOpportunity {
+      .init(
+        eligible: true, coached: true, updatesReady: updates.ready, revision: nil,
+        bound: true, noPlan: false, inProgress: false,
+        dateBlocksUpdates: TodayWorkoutView.NoticeOpportunity.dateBlocksUpdates(
+          datesSession, plan: plan))
+    }
+
+    func expectOnlyPlanAllowed(_ current: TodayWorkoutView.NoticeOpportunity) async {
+      await current.present(plans: nil, updates: updates)
+      #expect(!updates.isPresented)
+      let notices = PlanNoticeSession(demo: .first)
+      notices.connect(studentID: student, request: nil)
+      await current.present(plans: notices, updates: nil)
+      #expect(notices.presented != nil)
+    }
+
+    try #require(datesSession.move(plan.days[1].id, to: dates[3], in: plan))
+    await expectOnlyPlanAllowed(opportunity())
+    datesSession.commit()
+    try #require(!datesSession.canUndo && datesSession.isSaving(planID: plan.cycleID))
+    let saving = opportunity()
+    await expectOnlyPlanAllowed(saving)
+    await datesSession.flush()
+    try #require(datesSession.failure == conflict && datesSession.notice != nil)
+    if conflict {
+      let warning = opportunity()
+      await expectOnlyPlanAllowed(warning)
+      await waitForNoticeToClear(in: datesSession)
+      #expect(opportunity() != warning)
+    }
+    let idle = opportunity()
+    #expect(idle != saving)
+    await idle.present(plans: nil, updates: updates)
+    #expect(updates.isPresented)
+  }
+
+  @Test func previewingNextPlanStillDefersUpdateNotesWhileCurrentDatesSave() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let fixture = HandoffWorkoutFixture()
+    let current = StudentPlanView(
+      cycleID: fixture.current.cycleID, dateWindow: plan.dateWindow,
+      handoff: fixture.current.handoff, weekIndex: 1, startDate: dates[0], days: plan.days)
+    let store = TestStudentPlanStore(seed: [student: current])
+    let session = WeekDateSession(
+      studentID: student, plans: InMemoryStudentPlanRepository(store: store), directory: directory)
+    func blockedOnPreview() -> Bool {
+      TodayWorkoutView.NoticeOpportunity.dateBlocksUpdates(session, plan: fixture.upcoming)
+    }
+
+    try #require(session.move(current.days[1].id, to: dates[3], in: current))
+    session.commit()
+    try #require(session.isSaving(planID: current.cycleID))
+    #expect(blockedOnPreview())
+    await session.flush()
+    #expect(!blockedOnPreview())
+  }
+}
 
 extension TodayWorkoutWeekDateTests {
   @Test func calendarPreviewsWithoutSavingAndMergesFromVisibleDates() async throws {
@@ -209,22 +293,6 @@ extension TrainingWeekCalendarTests {
     #expect(page.calendarSource(on: dates[3])?.id == one.id)
     let other = TrainingSequenceLayout.page(days: [one, two, done], selectedDayID: done.id)
     #expect(other.calendarSource(on: dates[2])?.id == one.id)
-  }
-}
-
-extension TrainingWeekCalendarTests {
-  @Test func introFindsOnlyFreeDatesInExtensionFromToday() throws {
-    let first = try Date("2026-12-21T00:00:00Z", strategy: .iso8601)
-    let days = (0...34).map { offset in
-      let date = TrainingSequenceLayout.adding(days: offset, to: first)
-      return StudentPlanDay(
-        id: UUID(), weekNumber: offset / 7 + 1, dayOfWeek: offset % 7 + 1,
-        date: date, completedAt: offset == 0 ? nil : date, exercises: [])
-    }
-    let page = TrainingSequenceLayout.page(days: days, selectedDayID: days[0].id)
-    let window = TrainingDateWindow(from: first, to: nil)
-    #expect(!page.hasMovableDay(window: window, today: first))
-    #expect(page.hasMovableDay(window: window, today: days[28].date))
   }
 }
 

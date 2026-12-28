@@ -142,7 +142,6 @@ public final class TodayWorkoutViewModel {
   var addedDatePins: [UUID: [UUID: String]] = [:]
   var addedLogs: [StudentAddedSetLog] = []
   private var addedHistorySnapshot: StudentWorkoutLogs?
-  private(set) var trainingBeforeIntro: Bool?
 
   private var pendingDerivedRepairs: [UUID: Set<UUID>] = [:]
   var exerciseCatalog: [Exercise] = []
@@ -276,6 +275,7 @@ public final class TodayWorkoutViewModel {
         let currentDay, plan.days.contains(where: { $0.id == currentDay.id })
       {
         applyPlanProjection(plan)
+        await receivePlanNotices(source, studentID: studentID)
         return
       }
       guard
@@ -438,7 +438,6 @@ public final class TodayWorkoutViewModel {
       exerciseCatalog = []
       hasLoadedExerciseCatalog = false
       addedHistorySnapshot = nil
-      trainingBeforeIntro = nil
       planLogsSnapshot = nil
     } else if let day = currentDay, let drafts = currentDrafts {
       studentDraftCache[day.id] = drafts.filter { $0.isExtra || $0.isStudentAdded }
@@ -1154,30 +1153,11 @@ public final class TodayWorkoutViewModel {
       ).revision
       let history = try await repository.fetchAllLogs(
         studentID: studentID, in: Date(timeIntervalSince1970: 0)...now())
-      let result = history.trainingBeforeIntro
-      await recordIntroHistory(result, studentID: studentID)
       return .init(records: history, revision: revision)
     } catch {
       if error.isTaskCancellation { throw error }
-      await recordIntroHistory(nil, studentID: studentID)
       return nil
     }
-  }
-
-  func introHistory(studentID: UUID, noPlan: Bool, bound: Bool, needsCheck: Bool) async -> Bool? {
-    guard noPlan, bound, needsCheck, let repository = logs as? any StudentAddedLogRepository
-    else { return trainingBeforeIntro }
-    let end = now()
-    return await TrainingIntroLaunch.history(studentID: studentID) {
-      let ledger = try? await repository.fetchAllLogs(
-        studentID: studentID, in: Date(timeIntervalSince1970: 0)...end)
-      return ledger?.trainingBeforeIntro
-    }
-  }
-
-  private func recordIntroHistory(_ result: Bool?, studentID: UUID) async {
-    let first = await TrainingIntroLaunch.history(studentID: studentID) { result }
-    if currentStudentID == studentID { trainingBeforeIntro = first }
   }
 
   private func reconcileHistory(

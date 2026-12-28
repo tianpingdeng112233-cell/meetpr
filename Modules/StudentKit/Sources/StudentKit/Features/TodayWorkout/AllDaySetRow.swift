@@ -165,8 +165,7 @@ struct AllDaySetRow: View {
       }
     }
     .disabled(viewModel?.setSyncQueue?.isRemovingVideo(setID: draft.loggedSetID) == true)
-    .preference(
-      key: TrainingPresentationBlockedKey.self, value: showsRemoval || videoRemoval != nil)
+    .trainingPresentationBlocked(showsRemoval || videoRemoval != nil)
   }
 
   private func requestRemoval() {
