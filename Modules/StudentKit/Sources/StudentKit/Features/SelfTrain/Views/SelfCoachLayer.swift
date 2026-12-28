@@ -53,6 +53,8 @@ struct SelfCoachLayer<Content: View>: View {
           },
         store: hosts, accessibilityElementsHidden: !visible, isolatesPresentations: true
       )
+      // The hosted tree applies the safe area itself. Keep its background and overlays edge to edge.
+      .ignoresSafeArea()
       .preference(key: LaunchBlockingPreferenceKey.self, value: visible && launching)
     }
   }
