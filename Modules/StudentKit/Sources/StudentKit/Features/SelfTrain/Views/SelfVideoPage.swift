@@ -120,6 +120,8 @@ private struct SelfVideoStage: View {
         playback.pause()
       }
     }
+    // Covers autoplay and a manual start after the download finished in the background.
+    .onChange(of: playback.state.isPlaying) { _, playing in if playing { began() } }
     .onChange(of: playback.hasError) { _, failed in if failed { failure = .retry } }
     .onReceive(
       NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification)
@@ -143,7 +145,6 @@ private struct SelfVideoStage: View {
   private func startIfActive() {
     guard autoplay, phase == .active, playback.player != nil else { return }
     autoplay = false
-    began()
     playback.togglePlayback()
   }
 

@@ -33,7 +33,11 @@ extension SelfAlbum {
     let manager = PHImageManager.default()
     let stream = AsyncStream<AVAsset> { continuation in
       let request = manager.requestAVAsset(forVideo: asset, options: options) { movie, _, info in
-        if let movie, info?[PHImageErrorKey] == nil { continuation.yield(movie) }
+        if let movie, info?[PHImageErrorKey] == nil {
+          // Photos hands over a finished asset and keeps no reference that mutates it.
+          nonisolated(unsafe) let ready = movie
+          continuation.yield(ready)
+        }
         continuation.finish()
       }
       continuation.onTermination = { reason in
