@@ -106,3 +106,10 @@ extension WorkoutCalendarRange {
     return dates.last { $0 <= today } ?? today
   }
 }
+
+extension String {
+  /// Label width in Chinese characters. Latin letters and digits take about 0.6 of one.
+  var workoutLabelUnits: Double {
+    reduce(0) { $0 + ($1.isASCII ? 0.61 : 1) }
+  }
+}
