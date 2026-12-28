@@ -275,6 +275,7 @@ public final class TodayWorkoutViewModel {
         let currentDay, plan.days.contains(where: { $0.id == currentDay.id })
       {
         applyPlanProjection(plan)
+        await receivePlanNotices(source, studentID: studentID)
         return
       }
       guard
