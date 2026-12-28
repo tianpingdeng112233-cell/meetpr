@@ -43,8 +43,12 @@ struct WeekDateCalendarView: View {
       }
       .padding(.horizontal, MeetPRSpacing.space2)
       .padding(.vertical, MeetPRSpacing.point14)
-      .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: MeetPRSpacing.point26))
-      .shadow(color: Color.MeetPR.surfaceFocus.opacity(0.2), radius: 24, y: 16)
+      .background {
+        // Keep the shadow on the card. On the whole stack, every circle casts one too.
+        RoundedRectangle(cornerRadius: MeetPRSpacing.point26)
+          .fill(Color.MeetPR.surfaceCard)
+          .shadow(color: Color.MeetPR.surfaceFocus.opacity(0.2), radius: 24, y: 16)
+      }
       .padding(.horizontal, MeetPRSpacing.space2)
       .padding(.vertical, MeetPRSpacing.space1)
       .opacity(visible ? 1 : 0)
@@ -171,7 +175,7 @@ private struct WeekDateActions: View {
       }
       .lineLimit(1)
       .minimumScaleFactor(0.5)
-      .buttonStyle(PressScaleButtonStyle())
+      .buttonStyle(PressScaleButtonStyle(dimsWhenDisabled: false))
     }
     .font(.MeetPR.body(size: MeetPRFontMetrics.size17, weight: .semibold))
     .foregroundStyle(Color.MeetPR.textPrimary)

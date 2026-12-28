@@ -172,7 +172,8 @@ struct WeekDateButton: View {
       .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.point56)
       .contentShape(.rect)
     }
-    .buttonStyle(.plain)
+    // Completed workouts are disabled here but must stay as legible as the week strip.
+    .buttonStyle(PressScaleButtonStyle(dimsWhenDisabled: false))
     .disabled(result == .unavailable)
     .accessibilityLabel(accessibility(available: available, selected: source))
     .accessibilityAddTraits(source ? .isSelected : [])
@@ -252,6 +253,7 @@ struct WeekDateCircle: View {
           .background(Color.MeetPR.success, in: .circle)
           .overlay { Circle().stroke(Color.MeetPR.surfaceCard, lineWidth: 2) }
           .offset(x: 2, y: 2)
+          .accessibilityHidden(true)
       }
     }
     .opacity(muted && training ? 0.5 : 1)
