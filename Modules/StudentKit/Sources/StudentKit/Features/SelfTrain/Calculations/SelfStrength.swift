@@ -82,9 +82,11 @@ extension SelfWorkout {
 
   func records(for exerciseID: UUID) -> [SelfRecord] {
     guard let move = exercises.first(where: { $0.id == exerciseID }) else { return [] }
-    return move.working.compactMap { row in
-      guard !row.failed, let weight = row.weight, weight > 0 else { return nil }
-      return SelfRecord(timestamp: recordTime(row), weight: weight, recordedDay: day)
-    }
+    return move.working.compactMap(record)
+  }
+
+  func record(_ row: SelfSet) -> SelfRecord? {
+    guard !row.failed, let weight = row.weight, weight > 0 else { return nil }
+    return SelfRecord(timestamp: recordTime(row), weight: weight, recordedDay: day)
   }
 }

@@ -206,7 +206,7 @@ private struct SystemPermissionsView: View {
     ProfilePage(title: ComplianceStrings.text("permissions")) {
       #if os(iOS)
         MyProfileGroupCard {
-          ForEach(AppPermission.allCases, id: \.self) { permission in
+          ForEach(AppPermission.settingsCases, id: \.self) { permission in
             if permission != .camera { MyProfileDivider() }
             Button {
               if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -223,7 +223,7 @@ private struct SystemPermissionsView: View {
         .task(id: phase) {
           guard phase == .active else { return }
           var refreshed: Set<AppPermission> = []
-          for permission in AppPermission.allCases where await permission.state == .allowed {
+          for permission in AppPermission.settingsCases where await permission.state == .allowed {
             refreshed.insert(permission)
           }
           if !Task.isCancelled { allowed = refreshed }

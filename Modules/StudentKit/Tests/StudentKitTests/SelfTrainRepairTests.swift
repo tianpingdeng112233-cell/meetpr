@@ -118,39 +118,68 @@ extension SelfTrainRepairTests {
   }
 }
 
+private struct StanceFixture {
+  let conventional = Self.pull(.conventional)
+  let sumo = Self.pull(.sumo)
+
+  static func pull(_ stance: CompetitionStance) -> Exercise {
+    Exercise(
+      id: UUID(), name: stance.rawValue, exerciseType: .mainLift, mainLiftFamily: .deadlift,
+      isCompetitionLift: true, competitionStance: stance, muscleGroups: [], equipment: [],
+      createdAt: .now)
+  }
+
+  /// Awards for conventional then sumo, `gap` seconds apart, after an optional earlier best.
+  func awards(
+    _ first: Double, _ second: Double, prior: Double? = 200, gap: Double = 60,
+    lowered: Double? = nil
+  ) -> [Double?] {
+    var ledger = SelfDemo.new.seed()
+    ledger.catalog = [conventional.id: conventional, sumo.id: sumo]
+    let start = SelfClock.date("2026-12-25") + 36000
+    if let prior {
+      let past = start - 5 * 86_400
+      ledger.save(workout(start: past, [move(conventional, prior, at: past)]))
+    }
+    ledger.entries = []
+    if let lowered {
+      ledger.entries.append(
+        SelfPRDTO(
+          id: UUID(), lift: .deadlift, entryDate: "2026-12-25", weightKg: lowered,
+          recordedAt: start + 30))
+    }
+    let now = workout(
+      start: start,
+      [move(conventional, first, at: start), move(sumo, second, at: start + gap)])
+    return now.exercises.map { ledger.personalBest($0, in: now) }
+  }
+
+  private func move(_ exercise: Exercise, _ weight: Double, at time: Date) -> SelfMove {
+    SelfMove(id: exercise.id, sets: [SelfSet(weight: weight, reps: 1, completed: time)])
+  }
+
+  private func workout(start: Date, _ moves: [SelfMove]) -> SelfWorkout {
+    var workout = SelfWorkout(start: start, exercises: moves)
+    workout.finish(at: start + 600)
+    return workout
+  }
+}
+
 extension SelfTrainRepairTests {
   @Test func sumoPullIsAPROnlyWhenItBeatsTheRecordAcrossStances() {
-    func pull(_ stance: CompetitionStance) -> Exercise {
-      Exercise(
-        id: UUID(), name: stance.rawValue, exerciseType: .mainLift, mainLiftFamily: .deadlift,
-        isCompetitionLift: true, competitionStance: stance, muscleGroups: [], equipment: [],
-        createdAt: .now)
-    }
-    let conventional = pull(.conventional)
-    let sumo = pull(.sumo)
-    func workout(_ day: String, _ lifts: [(Exercise, Double)]) -> SelfWorkout {
-      let start = SelfClock.date(day) + 36000
-      let moves = lifts.enumerated().map { index, lift in
-        SelfMove(
-          id: lift.0.id,
-          sets: [SelfSet(weight: lift.1, reps: 1, completed: start + Double(index * 60))])
-      }
-      var workout = SelfWorkout(start: start, exercises: moves)
-      workout.finish(at: start + 600)
-      return workout
-    }
-    func award(_ weight: Double, prior: Double?, first: Double = 150) -> Double? {
-      var ledger = SelfDemo.new.seed()
-      ledger.catalog = [conventional.id: conventional, sumo.id: sumo]
-      ledger.entries = []
-      if let prior { ledger.save(workout("2026-12-20", [(conventional, prior)])) }
-      let now = workout("2026-12-25", [(conventional, first), (sumo, weight)])
-      return ledger.personalBest(now.exercises[1], in: now)
-    }
-    #expect(award(185, prior: 200) == nil)
-    #expect(award(205, prior: 200) == 205)
-    #expect(award(205, prior: 200, first: 210) == nil)
-    #expect(award(205, prior: nil) == nil)
+    let lifts = StanceFixture()
+    #expect(lifts.awards(150, 185) == [nil, nil])
+    #expect(lifts.awards(150, 205) == [nil, 205])
+    #expect(lifts.awards(210, 205) == [210, nil])
+    #expect(lifts.awards(150, 205, prior: nil) == [nil, nil])
+  }
+
+  @Test func stancesTickedTogetherOrAfterALoweredPRStillEarnTheBadge() {
+    let lifts = StanceFixture()
+    // "Finish all" ticks both stances at the same instant.
+    #expect(lifts.awards(205, 205, gap: 0) == [205, nil])
+    #expect(lifts.awards(205, 210, gap: 0) == [205, 210])
+    #expect(lifts.awards(190, 185, lowered: 180) == [nil, 185])
   }
 }
 

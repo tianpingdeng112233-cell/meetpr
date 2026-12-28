@@ -8,7 +8,9 @@
     case camera, microphone, photos, photoLibrary, notifications
 
     /// Settings lists one Photos row. Reading back a student's own clips is asked for in place.
-    public static let allCases: [AppPermission] = [.camera, .microphone, .photos, .notifications]
+    public static let settingsCases: [AppPermission] = [
+      .camera, .microphone, .photos, .notifications,
+    ]
 
     public var state: PermissionState {
       get async {

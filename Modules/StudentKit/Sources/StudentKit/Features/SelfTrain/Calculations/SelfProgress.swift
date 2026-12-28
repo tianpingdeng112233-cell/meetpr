@@ -20,34 +20,47 @@ extension SelfLedger {
     guard let exercise = catalog[move.id], exercise.mainLiftFamily != nil else { return nil }
     let lift = SelfRecord.lift(exercise)
     // Stances share one record, so a sumo pull is measured against the conventional best.
-    let ids =
+    let ids = Set(
       lift.map { lift in catalog.values.filter { SelfRecord.lift($0) == lift }.map(\.id) }
-      ?? [move.id]
-    let previous = history.filter { $0.id != workout.id }.flatMap { past in
-      ids.flatMap { past.records(for: $0) }
+        ?? [move.id])
+    let past =
+      history.filter { $0.id != workout.id }.flatMap { past in
+        ids.flatMap { past.records(for: $0) }
+      }
+      + entries.filter { $0.lift == lift }.map {
+        SelfRecord(timestamp: $0.recordedAt, weight: $0.weightKg, manual: true)
+      }
+    // One timeline for every stance. Ties follow the tick, then the order on the page.
+    struct Event {
+      let record: SelfRecord
+      var tick = Date.distantPast
+      var own: Bool?
     }
-    // Another stance in this workout can already hold the record, but never starts one.
-    let others = ids.filter { $0 != move.id }.flatMap { workout.records(for: $0) }
-    let edits = entries.filter { $0.lift == lift }.map {
-      SelfRecord(timestamp: $0.recordedAt, weight: $0.weightKg, manual: true)
+    let now = workout.exercises.filter { ids.contains($0.id) }.flatMap { current in
+      current.working.compactMap { row in
+        workout.record(row).map {
+          Event(record: $0, tick: row.completed ?? .distantPast, own: current.id == move.id)
+        }
+      }
     }
-    let baseline = (previous + edits).sorted { $0.timestamp < $1.timestamp }
-    var index = 0
-    var current: Double?
+    let events = (past.map { Event(record: $0) } + now).enumerated().sorted {
+      ($0.element.record.timestamp, $0.element.tick, $0.offset)
+        < ($1.element.record.timestamp, $1.element.tick, $1.offset)
+    }
+    var current = 0.0
+    var established = false
     var award: Double?
-    for row in workout.records(for: move.id).sorted(by: { $0.timestamp < $1.timestamp }) {
-      while index < baseline.count, baseline[index].timestamp <= row.timestamp {
-        let event = baseline[index]
-        current = event.manual ? event.value : max(current ?? 0, event.weight)
-        index += 1
+    for (_, event) in events {
+      let weight = event.record.weight
+      if event.record.manual {
+        current = weight
+        established = weight > 0
+        continue
       }
-      // The first workout alone does not establish a prior personal best to beat.
-      if let threshold = current, row.weight > threshold,
-        !others.contains(where: { $0.timestamp <= row.timestamp && $0.weight >= row.weight })
-      {
-        award = max(award ?? 0, row.weight)
-        current = row.weight
-      }
+      // This workout alone does not establish a record to beat.
+      if event.own == true, established, weight > current { award = max(award ?? 0, weight) }
+      current = max(current, weight)
+      if event.own == nil { established = true }
     }
     return award
   }
