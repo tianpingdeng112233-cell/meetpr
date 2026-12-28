@@ -1,11 +1,26 @@
 import CoreModels
 import Foundation
+import Observation
 import Testing
 
 @testable import StudentKit
 
+/// Follows the notice itself. A busy test host can delay its four-second timer past any fixed wait.
+@MainActor
+func waitForNoticeToClear(in session: WeekDateSession) async {
+  while session.notice != nil {
+    await withCheckedContinuation { continuation in
+      withObservationTracking {
+        _ = session.notice
+      } onChange: {
+        continuation.resume()
+      }
+    }
+  }
+}
+
 extension TodayWorkoutWeekDateTests {
-  @Test(arguments: [true, false])
+  @Test(.timeLimit(.minutes(1)), arguments: [true, false])
   func dateChangeDefersOnlyUpdateNotesThroughSaveAndVisibleFailure(conflict: Bool) async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = TestStudentPlanStore(seed: conflict ? [:] : [student: plan])
@@ -42,7 +57,7 @@ extension TodayWorkoutWeekDateTests {
     if conflict {
       let warning = opportunity()
       await expectOnlyPlanAllowed(warning)
-      try await waitUntilOnMain(timeoutMilliseconds: 6_000) { datesSession.notice == nil }
+      await waitForNoticeToClear(in: datesSession)
       #expect(opportunity() != warning)
     }
     let idle = opportunity()

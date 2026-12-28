@@ -230,7 +230,7 @@ extension TodayWorkoutWeekDateTests {
     return notices
   }
 
-  @Test(arguments: [false, true])
+  @Test(.timeLimit(.minutes(1)), arguments: [false, true])
   func dateConflictRestoresPlanNoticePriorityBeforeUpdateNotes(coachAppended: Bool) async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let account = UUID()
@@ -281,7 +281,7 @@ extension TodayWorkoutWeekDateTests {
       #expect(notices.presented?.days == [extra])
       notices.accept()
     }
-    try await waitUntilOnMain(timeoutMilliseconds: 6_000) { session.notice == nil }
+    await waitForNoticeToClear(in: session)
     await present()
     #expect(updates.isPresented == !coachAppended)
   }
