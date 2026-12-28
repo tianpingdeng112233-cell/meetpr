@@ -242,10 +242,17 @@ extension StudentRootView {
             .allowsHitTesting(false)
         }
       }
-      .allowsHitTesting(planNotices.presented == nil)
-      .accessibilityHidden(weekDates.intro != nil || planNotices.presented != nil)
+      .allowsHitTesting(planNotices.presented == nil && weekDates.calendar == nil)
+      .accessibilityHidden(
+        weekDates.intro != nil || planNotices.presented != nil || weekDates.calendar != nil
+      )
+      .sensoryFeedback(.impact(weight: .light), trigger: weekDates.calendar != nil) { _, open in
+        open
+      }
       .overlay {
-        if let notice = planNotices.presented {
+        if let calendar = weekDates.calendar {
+          WeekDateCalendarView(calendar: calendar, session: weekDates)
+        } else if let notice = planNotices.presented {
           PlanNoticeView(
             copy: PlanNoticeText(notice, coach: planNotices.request?.coachDisplayName),
             close: { planNotices.dismiss() }, accept: planNotices.accept)

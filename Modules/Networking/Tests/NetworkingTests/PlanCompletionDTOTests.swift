@@ -139,10 +139,10 @@ import Testing
   let api = APIClient(environment: ["MEETPR_API_BASE_URL": "https://api.test"]) { request in
     if request.httpMethod == "GET" {
       #expect(request.url?.path.hasSuffix("/me/intros") == true)
-      return APIResponse(data: Data(#"{"seen":["student_week_dates"]}"#.utf8), statusCode: 200)
+      return APIResponse(data: Data(#"{"seen":["student_date_calendar"]}"#.utf8), statusCode: 200)
     }
     #expect(request.httpMethod == "PUT")
-    #expect(request.url?.path.hasSuffix("/me/intros/student_week_dates") == true)
+    #expect(request.url?.path.hasSuffix("/me/intros/student_date_calendar") == true)
     return APIResponse(data: Data(), statusCode: 204)
   }
   #expect(try await api.hasSeenWeekDateIntro(accessToken: "fixture"))

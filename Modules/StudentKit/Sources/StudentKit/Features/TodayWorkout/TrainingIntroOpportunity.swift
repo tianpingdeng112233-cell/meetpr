@@ -34,7 +34,7 @@ struct TrainingIntroOpportunity {
 extension WeekDateSession {
   private func introKey(_ intro: TrainingIntro) -> String {
     switch intro {
-    case .dates: "meetpr.weekDates.intro.\(studentID)"
+    case .dates: "meetpr.student_date_calendar.\(studentID)"
     case .history: "meetpr.student_history_picker.\(studentID)"
     }
   }

@@ -6,14 +6,14 @@ struct WeekDateIntro: View {
 
   var body: some View {
     ZStack {
-      Color.black.opacity(0.42).ignoresSafeArea()
+      Color.MeetPR.surfaceFocus.opacity(0.42).ignoresSafeArea()
       VStack(spacing: MeetPRSpacing.space5) {
         WeekDateDemonstration().accessibilityHidden(true)
         VStack(spacing: MeetPRSpacing.point6) {
-          Text(StudentStrings.localized(.weekDatesTitle))
+          Text(StudentStrings.localized(.dateCalendarTitle))
             .font(.headline)
             .foregroundStyle(Color.MeetPR.textPrimary)
-          Text(StudentStrings.localized(.weekDatesDetail))
+          Text(StudentStrings.localized(.dateCalendarDetail))
             .font(.subheadline)
             .lineSpacing(3)
             .foregroundStyle(Color.MeetPR.textSecondary)
@@ -40,62 +40,50 @@ struct WeekDateIntro: View {
 
 private struct WeekDateDemonstration: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.locale) private var locale
   @State private var start = Date.now
 
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { tick in
-      let phase = tick.date.timeIntervalSince(start).truncatingRemainder(dividingBy: 3) / 3
-      let fraction = phase < 0.92 ? (phase - 0.22) / 0.36 : (1 - phase) / 0.08
-      let travel = reduceMotion ? 0.5 : (1 - cos(.pi * min(1, max(0, fraction)))) / 2
-      HStack(spacing: 0) {
-        ForEach(22...26, id: \.self) { number in
-          VStack(spacing: MeetPRSpacing.space3) {
-            let date = PlanCalendarDayIdentity.utcCalendar.date(
-              from: DateComponents(year: 2026, month: 12, day: number))
-            Text(date.map { WeekDateText.weekday($0, locale: locale) } ?? "")
-              .font(.caption2)
-            Text(number == 23 || number == 24 ? "" : String(number))
-              .font(.MeetPR.mono(size: MeetPRFontMetrics.size15))
-              .frame(width: 33, height: 33)
-              .foregroundStyle(number == 25 ? Color.MeetPR.gold900 : Color.MeetPR.textMuted)
-              .background(number == 25 ? Color.MeetPR.gold200 : .clear, in: .circle)
-          }
-          .frame(maxWidth: .infinity)
-        }
-      }
-      .foregroundStyle(Color.MeetPR.textMuted)
-      .overlay {
-        GeometryReader { proxy in
-          WeekDateDisc(number: travel > 0.8 ? 24 : 23)
-            .frame(width: 41, height: 41)
-            .overlay {
-              Image(systemName: "hand.point.up.left.fill")
-                .font(.title)
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(Color.MeetPR.textPrimary, Color.MeetPR.surfaceCard)
-                .offset(x: 14, y: 22)
+    TimelineView(.animation(minimumInterval: 1 / 24, paused: reduceMotion)) { tick in
+      let phase =
+        reduceMotion ? 2.5 : tick.date.timeIntervalSince(start).truncatingRemainder(dividingBy: 3.4)
+      let expanded = phase >= 1
+      let picked = phase >= 2
+      let pressing = phase >= 0.55 && !expanded
+      VStack(spacing: MeetPRSpacing.space2) {
+        ForEach(0..<(expanded ? 2 : 1), id: \.self) { row in
+          HStack(spacing: 0) {
+            ForEach(0..<7, id: \.self) { index in
+              let number = 14 + row * 7 + index
+              let highlighted = number == (picked ? 24 : 16)
+              Text(String(number))
+                .font(.MeetPR.mono(size: MeetPRFontMetrics.size13, weight: .semibold))
+                .foregroundStyle(highlighted ? Color.MeetPR.gold900 : Color.MeetPR.textSecondary)
+                .frame(width: 28, height: 28)
+                .background(highlighted ? Color.MeetPR.gold200 : .clear, in: .circle)
+                .overlay {
+                  if highlighted { Circle().stroke(Color.MeetPR.gold500, lineWidth: 1.5) }
+                }
+                .scaleEffect(highlighted && pressing ? 1.15 : 1)
+                .overlay {
+                  if (pressing && number == 16) || (phase >= 1.7 && number == 24 && !reduceMotion) {
+                    Image(systemName: "hand.point.up.left.fill")
+                      .font(.title2)
+                      .symbolRenderingMode(.palette)
+                      .foregroundStyle(Color.MeetPR.textPrimary, Color.MeetPR.surfaceCard)
+                      .offset(x: 10, y: 17)
+                  }
+                }
+                .frame(maxWidth: .infinity)
             }
-            .position(x: proxy.size.width * (1.5 + travel) / 5, y: proxy.size.height - 16.5)
+          }
         }
       }
+      .padding(MeetPRSpacing.space2)
+      .background(expanded ? Color.MeetPR.surfaceCard : Color.clear, in: .rect(cornerRadius: 12))
+      .frame(height: 112)
+      .padding(.horizontal, MeetPRSpacing.space2)
+      .background(Color.MeetPR.bgBase, in: .rect(cornerRadius: 16))
+      .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
-    .padding(.horizontal, 10)
-    .padding(.top, 16)
-    .padding(.bottom, 24)
-    .background(Color.MeetPR.bgBase, in: .rect(cornerRadius: 16))
-  }
-}
-
-struct WeekDateDisc: View {
-  let number: Int
-
-  var body: some View {
-    Text(String(number))
-      .font(.MeetPR.mono(size: MeetPRFontMetrics.size15, weight: .bold))
-      .foregroundStyle(Color.MeetPR.gold900)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background(Color.MeetPR.gold200, in: .circle)
-      .overlay { Circle().stroke(Color.MeetPR.gold500, lineWidth: 2) }
   }
 }

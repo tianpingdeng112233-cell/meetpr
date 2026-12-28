@@ -5,84 +5,61 @@ import Testing
 @testable import StudentKit
 
 @Suite struct TrainingWeekCalendarTests {
-  @MainActor @Test func dragSurvivesSundayDisappearingAfterArrowDwell() async throws {
-    let dates = try calendarDays(["2026-12-21", "2026-12-27", "2026-12-28"]).map(\.date)
-    let previousMonday = try Date("2026-12-14T00:00:00Z", strategy: .iso8601)
-    let drag = WeekDateDrag()
-    let strip = CGSize(width: 375, height: 64)
-    let leftEdge = CGPoint(x: 15, y: 364)
-    drag.lift(source: dates[1], targets: [previousMonday, dates[2]])
-    drag.track(CGPoint(x: 365, y: -300), strip: strip)
-    #expect(drag.monday == dates[0])
-    // The whole suite shares one main actor, so a turn can wait many seconds for its slot.
-    try await waitUntilOnMain(timeoutMilliseconds: 30_000) { drag.monday == dates[2] }
-    #expect(drag.monday == dates[2])
-    #expect(drag.source == dates[1])
-    #expect(drag.canTurn(-1))
-    #expect(!drag.canTurn(1))
-    #expect(drag.over == nil)
-    drag.track(CGPoint(x: 59, y: 364), strip: strip)
-    #expect(drag.over == dates[2])
-    drag.track(leftEdge, strip: strip)
-    try await waitUntilOnMain(timeoutMilliseconds: 30_000) { drag.monday == dates[0] }
-    #expect(drag.monday == dates[0])
-    #expect(drag.source == dates[1])
-    #expect(drag.over == nil)
-
-    // Another week is available. Staying on the same arrow must not arm a second turn.
-    #expect(drag.canTurn(-1))
-    let feedback = drag.feedback
-    drag.track(CGPoint(x: 15, y: 42), strip: strip)
-    #expect(drag.charging == nil)
-    try await Task.sleep(for: .milliseconds(600))
-    #expect(drag.monday == dates[0])
-    #expect(drag.feedback == feedback)
-    #expect(drag.charging == nil)
-    drag.clear()
-    #expect(drag.monday == nil)
+  @Test func selectedWorkoutLandsOnTodayDespiteLateCompletion() throws {
+    let days = try calendarDays([
+      "2026-12-16", "2026-12-18", "2026-12-19", "2026-12-23", "2026-12-25",
+      "2026-12-26", "2026-12-30", "2027-01-01", "2027-01-02",
+    ])
+    let yesterday = try calendarDays(["2026-12-27"])[0]
+    let done = yesterday.replacingCompletion(completedAt: yesterday.date, source: "manual")
+    let page = TrainingSequenceLayout.page(days: [done] + days, selectedDayID: nil)
+    let window = TrainingDateWindow(from: days[0].date, to: nil)
+    let expected = try calendarDays([
+      "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01",
+      "2027-01-02", "2027-01-03", "2027-01-04", "2027-01-05",
+    ])
+    let result = page.placement(of: days[0].id, to: expected[0].date, window: window)
+    #expect(
+      result == .move(Dictionary(uniqueKeysWithValues: zip(days.map(\.id), expected.map(\.date)))))
+    let shifted = try calendarDays([
+      "2026-12-28", "2026-12-30", "2026-12-31", "2027-01-04", "2027-01-06",
+      "2027-01-07", "2027-01-11", "2027-01-13", "2027-01-14",
+    ])
+    let all = page.placement(of: days[0].id, to: expected[0].date, window: window, shiftRest: true)
+    #expect(
+      all == .move(Dictionary(uniqueKeysWithValues: zip(days.map(\.id), shifted.map(\.date)))))
   }
 
-  @MainActor @Test func releaseCancelsOnlyQuickVerticalSwipesAndReturnsToSource() throws {
-    let days = try calendarDays(["2026-12-21", "2026-12-22"])
-    let page = TrainingSequenceLayout.page(days: [days[0]], selectedDayID: nil)
-    let item = page.days[0]
-    let window = TrainingDateWindow(from: days[0].date, to: days[1].date)
-    var moves: [Date] = []
-    let editing = WeekDateEditing(
-      page: page, window: window, move: { _, date in moves.append(date) }, setPressing: { _ in },
-      blocked: { Issue.record("Unexpected next-plan warning") })
-    let drag = WeekDateDrag()
-    let strip = CGSize(width: 375, height: 64)
-    let start = days[0].date
-    func release(x: CGFloat, vertical: CGFloat, after seconds: TimeInterval) {
-      drag.lift(source: start, targets: page.dropDates(for: item.id, window: window), at: start)
-      drag.track(CGPoint(x: 103, y: 364), strip: strip)
-      #expect(drag.over == days[1].date)
-      drag.track(CGPoint(x: x, y: 32 + vertical), strip: strip)
-      drag.finish(
-        at: start.addingTimeInterval(seconds), translation: CGSize(width: x - 61, height: vertical),
-        item: item, editing: editing, select: { Issue.record("Unexpected tap") })
-    }
-    release(x: 103, vertical: -332, after: 0.299)
-    release(x: 366, vertical: 400, after: 0.2)
-    release(x: 61, vertical: 332, after: 0.5)
-    #expect(moves.isEmpty)
-    release(x: 103, vertical: 332, after: 0.3)
-    release(x: 103, vertical: -332, after: 0.6)
-    release(x: 103, vertical: 42, after: 0.1)
-    #expect(moves == [days[1].date, days[1].date, days[1].date])
+  @Test func shiftPreservesIntervalsUnlessItWouldHitACompletedDayOrReverseOrder() throws {
+    let days = try calendarDays(["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-26"])
+    let done = days[3].replacingCompletion(completedAt: days[3].date, source: "manual")
+    let page = TrainingSequenceLayout.page(days: days.prefix(3) + [done], selectedDayID: nil)
+    let targets = try calendarDays(["2026-12-25", "2026-12-27", "2026-12-28"])
+    let window = TrainingDateWindow(from: days[0].date, to: nil)
+    let result = page.placement(
+      of: days[0].id, to: targets[0].date, window: window, shiftRest: true)
+    #expect(
+      result == .move(Dictionary(uniqueKeysWithValues: zip(days.map(\.id), targets.map(\.date)))))
   }
 
-  @Test func dragPageShowsNextMondayWithoutChangingSelection() throws {
-    let days = try calendarDays(["2026-12-27", "2026-12-30"])
+  @Test func calendarSpansScreenAndSourceButDoesNotExpandToLongPlanEnd() throws {
+    let days = try calendarDays(["2026-12-16", "2027-03-24"])
     let page = TrainingSequenceLayout.page(days: days, selectedDayID: days[0].id)
-    let monday = try Date("2026-12-28T00:00:00Z", strategy: .iso8601)
-    let cells = page.cells(on: monday)
-    #expect(cells.count == 7)
-    #expect(cells.first?.date == monday)
-    #expect(cells[2].trainingDay?.id == days[1].id)
-    #expect(!cells.contains { $0.trainingDay?.isSelected == true })
-    #expect(page.visibleWeek?.days.first?.isSelected == true)
+    let bounds = try calendarDays(["2026-12-09", "2026-12-28", "2026-12-07", "2027-01-18"])
+    let weeks = page.calendarWeeks(for: days[0].date, start: bounds[0].date, today: bounds[1].date)
+    #expect(weeks.first == bounds[2].date)
+    #expect(weeks.last == bounds[3].date)
+    #expect(weeks.count == 7)
+    let far = page.calendarWeeks(for: days[1].date, start: bounds[0].date, today: bounds[1].date)
+    let endpoints = try calendarDays(["2027-03-22", "2027-03-01", "2027-04-19"])
+    #expect(far.last == endpoints[0].date)
+    let future = TrainingSequenceLayout.page(days: days, selectedDayID: days[1].id)
+    let later = future.calendarWeeks(
+      for: days[1].date, start: bounds[0].date, today: bounds[1].date)
+    #expect(later.first == endpoints[1].date)
+    #expect(later.last == endpoints[2].date)
+    let past = future.calendarWeeks(for: days[0].date, start: bounds[0].date, today: bounds[1].date)
+    #expect(past.first == page.monday)
   }
 
   @Test func fourTrainingDaysIncludeRestDaysAtTheirCalendarPositions() throws {
@@ -184,34 +161,7 @@ import Testing
       page.calendarCells.map { $0.trainingDay?.dayNumber } == [nil, nil, 2, nil, 1, nil, nil])
   }
 
-  @Test func occupiedOrEmptyDropKeepsOrderAcrossPlanWeeks() throws {
-    let days = try calendarDays(["2026-12-22", "2026-12-23", "2026-12-25"])
-    let next = StudentPlanDay(id: days[1].id, weekNumber: 2, date: days[1].date, exercises: [])
-    let page = TrainingSequenceLayout.page(days: [next, days[0]], selectedDayID: nil)
-    let thursday = try Date("2026-12-24T00:00:00Z", strategy: .iso8601)
-    let window = TrainingDateWindow(from: days[0].date, to: thursday)
-    let moved = [days[0].id: next.date, next.id: thursday]
-    for target in [next.date, thursday] {
-      #expect(page.placement(of: days[0].id, to: target, window: window) == .move(moved))
-    }
-    #expect(page.dropDates(for: days[0].id, window: window) == [next.date, thursday])
-    #expect(page.dropDates(for: days[0].id, window: nil).isEmpty)
-    #expect(page.placement(of: next.id, to: days[0].date, window: window) == .unavailable)
-  }
-
-  @Test func windowOnlyBoundsTheDatesThatChange() throws {
-    let days = try calendarDays(["2026-12-22", "2026-12-23", "2026-12-29"])
-    let page = TrainingSequenceLayout.page(days: days, selectedDayID: nil)
-    let limit = try Date("2026-12-24T00:00:00Z", strategy: .iso8601)
-    let window = TrainingDateWindow(from: days[0].date, to: limit)
-    #expect(page.dropDates(for: days[0].id, window: window) == [days[1].date, limit])
-    #expect(
-      page.placement(of: days[0].id, to: days[1].date, window: window)
-        == .move([days[0].id: days[1].date, days[1].id: limit]))
-    #expect(page.placement(of: days[0].id, to: days[2].date, window: window) == .beyondPlan)
-  }
-
-  @MainActor @Test func dragPreviewPushesThroughCompletedAndStopsAtNextPlan() throws {
+  @Test func occupiedDayPushesOnlyThroughCollisionsAndSkipsCompletedDays() throws {
     let days = try calendarDays(["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"])
     let done = days[2].replacingCompletion(completedAt: days[2].date, source: "manual")
     let page = TrainingSequenceLayout.page(
@@ -222,33 +172,27 @@ import Testing
     #expect(
       moves == .move([days[0].id: days[1].date, days[1].id: days[3].date, days[3].id: saturday]))
     #expect(page.placement(of: days[0].id, to: done.date, window: window) == .unavailable)
-    #expect(page.dropDates(for: done.id, window: window).isEmpty)
+    #expect(page.placement(of: done.id, to: saturday, window: window) == .unavailable)
     let limit = TrainingDateWindow(from: days[0].date, to: days[3].date)
     #expect(page.placement(of: days[0].id, to: days[1].date, window: limit) == .beyondPlan)
-    let drag = WeekDateDrag()
-    let editing = WeekDateEditing(
-      page: page, window: window, move: { _, _ in }, setPressing: { _ in }, blocked: {})
-    drag.lift(source: days[0].date, targets: page.dropDates(for: days[0].id, window: window))
-    drag.track(CGPoint(x: 145, y: -300), strip: CGSize(width: 375, height: 64))
-    #expect(editing.previewDates(for: drag).contains(saturday))
-    #expect(!drag.canTurn(-1))
-    #expect(!drag.canTurn(1))
-    drag.track(CGPoint(x: 366, y: 364), strip: CGSize(width: 375, height: 64))
-    #expect(drag.blockedByNextPlan(item: page.days[0], editing: editing))
   }
 
-  @Test func datesIncludePreviousAndNextButNotTwoWeeksAway() throws {
-    let days = try calendarDays(["2026-12-27"])
+  @Test func windowOnlyBoundsChangedDatesAndPreviousUnfinishedDayLimitsEarlierMoves() throws {
+    let days = try calendarDays(["2026-12-22", "2026-12-23", "2026-12-29"])
     let page = TrainingSequenceLayout.page(days: days, selectedDayID: nil)
-    let start = try Date("2026-12-01T00:00:00Z", strategy: .iso8601)
-    let targets = page.dropDates(for: days[0].id, window: .init(from: start, to: nil))
-    let first = try Date("2026-12-14T00:00:00Z", strategy: .iso8601)
-    let last = try Date("2027-01-03T00:00:00Z", strategy: .iso8601)
-    #expect(targets.first == first)
-    #expect(targets.last == last)
-    #expect(targets.count == 20)
+    let limit = try Date("2026-12-24T00:00:00Z", strategy: .iso8601)
+    let window = TrainingDateWindow(from: days[0].date, to: limit)
+    #expect(
+      page.placement(of: days[0].id, to: days[1].date, window: window)
+        == .move([days[0].id: days[1].date, days[1].id: limit]))
+    #expect(page.placement(of: days[0].id, to: limit, window: window) == .beyondPlan)
+    #expect(page.placement(of: days[0].id, to: days[2].date, window: window) == .beyondPlan)
+    #expect(page.placement(of: days[1].id, to: days[0].date, window: window) == .unavailable)
+    #expect(page.placement(of: days[0].id, to: limit, window: nil) == .unavailable)
+    let early = try Date("2026-12-21T00:00:00Z", strategy: .iso8601)
+    #expect(page.placement(of: days[0].id, to: early, window: window) == .unavailable)
+    #expect(page.placement(of: days[2].id, to: limit, window: window) == .move([days[2].id: limit]))
   }
-
   private func calendarDays(_ dates: [String]) throws -> [StudentPlanDay] {
     try dates.enumerated().map { index, date in
       StudentPlanDay(
