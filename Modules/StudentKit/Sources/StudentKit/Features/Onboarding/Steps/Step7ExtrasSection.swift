@@ -31,9 +31,7 @@ struct CompetitionFieldsSection: View {
         Spacer()
         if draft.isCompeting == true {
           Button(StudentStrings.localized(.meetRemoveAction)) {
-            draft.isCompeting = false
-            draft.competitionDate = nil
-            draft.targetWeightClass = ""
+            draft.removeCompetition()
           }
         }
       }

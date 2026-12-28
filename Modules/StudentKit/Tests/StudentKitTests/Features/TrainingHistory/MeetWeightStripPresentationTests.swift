@@ -51,3 +51,24 @@ import Testing
     #expect(model.competitionText(locale: studentTestLocale) == expected)
   }
 }
+
+@Test func meetCountdownFollowsCompetitionEventUntilMeetDay() throws {
+  let now = try Date("2026-11-10T12:00:00Z", strategy: .iso8601)
+  var calendar = Calendar(identifier: .gregorian)
+  calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+  func strip(_ event: MeetEvent?, days: Int = 3) -> MeetWeightStripPresentation {
+    let profile = OnboardingProfile(
+      userId: UUID(), isCompeting: true, competitionDate: days == 0 ? "2026-11-10" : "2026-11-13",
+      competitionEvent: event, createdAt: now, updatedAt: now)
+    return MeetWeightStripPresentation(
+      profile: profile, records: [], settingOn: false, now: now, calendar: calendar)
+  }
+  #expect(strip(nil).competitionText() == strip(.threeLift).competitionText())
+  #expect(strip(.bench, days: 0).competitionText() == strip(nil, days: 0).competitionText())
+  #expect(
+    strip(.bench).competitionText(locale: studentTestLocale)
+      == studentCopy("距卧推赛 3 天", traditional: "距臥推賽 3 天", english: "Bench meet in 3 days"))
+  #expect(
+    strip(.deadlift).competitionText(locale: studentTestLocale)
+      == studentCopy("距硬拉赛 3 天", traditional: "距硬舉賽 3 天", english: "Deadlift meet in 3 days"))
+}

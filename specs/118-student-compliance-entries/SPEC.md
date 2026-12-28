@@ -76,10 +76,12 @@
 
 | 键 | 简体 | English |
 |---|---|---|
-| NSCameraUsageDescription | 录制训练视频发给教练，或在聊天里拍照。 | Record training videos for your coach, or take photos in chat. |
+| NSCameraUsageDescription | 录制训练视频，或在聊天里拍照。 | Record training videos, or take photos in chat. |
 | NSMicrophoneUsageDescription | 录训练视频时一起录下声音。 | Record sound while filming training videos. |
 | NSPhotoLibraryAddUsageDescription | 把录好的训练视频和带角标的视频存进相册。 | Save your recorded and badged training videos to Photos. |
-| NSPhotoLibraryUsageDescription | 从相册选择已拍好的训练视频或照片发给教练。 | Choose training videos or photos from your library to send to your coach. |
+| NSPhotoLibraryUsageDescription | 回看你拍的训练视频，或从相册选择要发送的训练视频和照片。 | Watch training videos you recorded, or choose videos and photos from your library to send. |
+
+（2026-12-28 改：自己练的人也会看到这些弹窗，不再写「教练」，见 spec 140。）
 
 **9. 去掉「内测」。** 两端教练端「App 版本」行的「· 内测」后缀删掉，只显示版本号。教练端虽然在 App 内已经关掉入口（spec 120），这里也一并去掉。两端用户可见文案里再 grep 一遍「内测 / TestFlight / Beta」，结果应为零。
 

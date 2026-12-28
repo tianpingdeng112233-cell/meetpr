@@ -251,8 +251,7 @@ private struct SelfSetFlow: Layout {
 
 extension SelfWorkout {
   var historySummary: String {
-    var parts = coached ? [selfText("history.coachTag")] : []
-    parts.append(selfText("workout.sets", ["n": String(doneCount)]))
+    var parts = [selfText("workout.sets", ["n": String(doneCount)])]
     if let minutes { parts.append(selfText("review.minutes", ["n": String(minutes)])) }
     return parts.joined(separator: " · ")
   }
