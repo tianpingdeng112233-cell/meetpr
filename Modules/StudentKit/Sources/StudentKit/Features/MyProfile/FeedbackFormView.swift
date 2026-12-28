@@ -14,14 +14,18 @@ struct FeedbackFormView: View {
   let onSent: () -> Void
 
   init(
-    selfTrain: Bool = false, missingExercise: String? = nil, prefill: String = "",
+    selfTrain: Bool = false, missingExercise: String? = nil, prefill: String? = nil,
     onSent: @escaping () -> Void
   ) {
     self.selfTrain = selfTrain
     self.onSent = onSent
     let draft = FeedbackViewModel()
-    draft.message = prefill
     if selfTrain { draft.category = nil }
+    // Only the coached exercise picker prefills, so the topic is already known.
+    if let prefill {
+      draft.category = .catalog
+      draft.message = prefill
+    }
     if let missingExercise = missingExercise?.trimmingCharacters(in: .whitespacesAndNewlines),
       !missingExercise.isEmpty
     {

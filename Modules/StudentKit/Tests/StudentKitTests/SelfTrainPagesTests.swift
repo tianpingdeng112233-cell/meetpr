@@ -288,6 +288,14 @@ extension SelfTrainPagesTests {
     #expect(try blank.find(ViewType.TextEditor.self).input().isEmpty)
     #expect(try blank.find(SelfFeedbackCategories.self).actualView().category == nil)
   }
+
+  @Test func coachedPickerFeedbackStartsOnTheExerciseLibrary() throws {
+    let hint = selfText("feedback.catalogHint")
+    #expect(throws: Never.self) {
+      try FeedbackFormView(prefill: "") {}.inspect().find(text: hint)
+    }
+    #expect(throws: (any Error).self) { try FeedbackFormView {}.inspect().find(text: hint) }
+  }
 }
 
 extension SelfTrainPagesTests {

@@ -132,7 +132,7 @@ private struct StanceFixture {
   /// Awards for conventional then sumo, `gap` seconds apart, after an optional earlier best.
   func awards(
     _ first: Double, _ second: Double, prior: Double? = 200, gap: Double = 60,
-    lowered: Double? = nil
+    lowered: Double? = nil, backfilled: Bool = false
   ) -> [Double?] {
     var ledger = SelfDemo.new.seed()
     ledger.catalog = [conventional.id: conventional, sumo.id: sumo]
@@ -148,9 +148,10 @@ private struct StanceFixture {
           id: UUID(), lift: .deadlift, entryDate: "2026-12-25", weightKg: lowered,
           recordedAt: start + 30))
     }
+    let tick = backfilled ? start + 3 * 86_400 : start
     let now = workout(
       start: start,
-      [move(conventional, first, at: start), move(sumo, second, at: start + gap)])
+      [move(conventional, first, at: tick), move(sumo, second, at: tick + gap)])
     return now.exercises.map { ledger.personalBest($0, in: now) }
   }
 
@@ -180,6 +181,8 @@ extension SelfTrainRepairTests {
     #expect(lifts.awards(205, 205, gap: 0) == [205, nil])
     #expect(lifts.awards(205, 210, gap: 0) == [205, 210])
     #expect(lifts.awards(190, 185, lowered: 180) == [nil, 185])
+    // Backfilled sets share the end of their day, so the real tick decides, not the page.
+    #expect(lifts.awards(205, 205, gap: -60, backfilled: true) == [nil, 205])
   }
 }
 

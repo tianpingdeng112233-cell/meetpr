@@ -132,7 +132,8 @@ private struct SelfVideoStage: View {
       if next == .active {
         if failure == .needAccess { attempt += 1 } else { startIfActive() }
       } else {
-        if next == .background { autoplay = false }
+        // A system prompt only interrupts playback. Leaving the app ends it.
+        autoplay = next == .inactive && (autoplay || playback.state.isPlaying)
         playback.pause()
       }
     }
