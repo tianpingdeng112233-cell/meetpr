@@ -7,7 +7,6 @@ struct UpdateNotesCard: View {
   @State private var selection: Int? = 0
   @Environment(\.accessibilityReduceMotion) private var calm
   @AccessibilityFocusState private var focused: Int?
-  @ScaledMetric(relativeTo: .body) private var titleSize = MeetPRFontMetrics.size17
   private var index: Int { selection ?? 0 }
 
   var body: some View {
@@ -16,10 +15,14 @@ struct UpdateNotesCard: View {
       VStack(spacing: 0) {
         ViewThatFits(in: .vertical) {
           content().fixedSize(horizontal: false, vertical: true)
-          ScrollView {
-            content()
+          ScrollViewReader { reader in
+            ScrollView {
+              content().id("page")
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+            // Large type scrolls. The next page starts at its title.
+            .onChange(of: index) { reader.scrollTo("page", anchor: .top) }
           }
-          .scrollBounceBehavior(.basedOnSize, axes: .vertical)
         }
         .clipped()
         if pages.count > 1 {
@@ -72,7 +75,7 @@ struct UpdateNotesCard: View {
           ForEach(pages.indices, id: \.self) { position in
             let page = pages[position]
             VStack(spacing: 12) {
-              Text(page.title).font(.MeetPR.body(size: titleSize, weight: .bold))
+              Text(page.title).font(.MeetPR.body(size: MeetPRFontMetrics.size17, weight: .bold))
                 .fixedSize(horizontal: false, vertical: true)
               UpdatePreview(demo: page.demo, playing: index == position && !calm)
               Text(page.caption).font(.subheadline)
@@ -109,12 +112,11 @@ struct UpdateNotesCard: View {
 struct UpdateNotesButton: View {
   let last: Bool
   let action: () -> Void
-  @ScaledMetric(relativeTo: .body) private var size = MeetPRFontMetrics.size17
 
   var body: some View {
     Button(action: action) {
       Text(last ? StudentStrings.acknowledge : StudentStrings.localized(.updateNext))
-        .font(.MeetPR.body(size: size, weight: .bold))
+        .font(.MeetPR.body(size: MeetPRFontMetrics.size17, weight: .bold))
         .foregroundStyle(Color.MeetPR.ctaText)
         .padding(8)
         .frame(maxWidth: .infinity, minHeight: 50)
