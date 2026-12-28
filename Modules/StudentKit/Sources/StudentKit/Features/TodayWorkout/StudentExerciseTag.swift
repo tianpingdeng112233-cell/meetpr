@@ -45,3 +45,31 @@ enum StudentExerciseTag: String, CaseIterable, Sendable {
         || exercise.nameEn?.localizedStandardContains(query) == true)
   }
 }
+
+extension StudentExerciseTag {
+  var title: String {
+    let key: StudentStrings.Key =
+      switch self {
+      case .all: .addedTagAll
+      case .squat: .addedTagSquat
+      case .bench: .addedTagBench
+      case .deadlift: .addedTagDeadlift
+      case .core: .addedTagCore
+      case .other: .addedTagOther
+      case .chest: .addedTagChest
+      case .back: .addedTagBack
+      case .shoulders: .addedTagShoulders
+      case .biceps: .addedTagBiceps
+      case .triceps: .addedTagTriceps
+      case .traps: .addedTagTraps
+      case .forearms: .addedTagForearms
+      case .quads: .addedTagQuads
+      case .glutes: .addedTagGlutes
+      case .hamstrings: .addedTagHamstrings
+      case .calves: .addedTagCalves
+      case .adductors: .addedTagAdductors
+      case .hips: .addedTagHips
+      }
+    return StudentStrings.localized(key)
+  }
+}

@@ -76,6 +76,7 @@ public final class TodayWorkoutViewModel {
   @ObservationIgnored private var exerciseAdvanceTask: Task<Void, Never>?
   private(set) var finishingExerciseID: UUID?
   private(set) var exerciseScrollTarget: UUID?
+  private(set) var addedScrollTarget: UUID?
   @ObservationIgnored private var exerciseInteraction = 0
   var allDayWriting = false
   var allDayEffortChoices: [UUID: ActualEffortMode] = [:]
@@ -141,6 +142,8 @@ public final class TodayWorkoutViewModel {
   var addedDatePins: [UUID: [UUID: String]] = [:]
   var addedLogs: [StudentAddedSetLog] = []
   private var addedHistorySnapshot: StudentWorkoutLogs?
+  private(set) var trainingBeforeIntro: Bool?
+
   private var pendingDerivedRepairs: [UUID: Set<UUID>] = [:]
   var exerciseCatalog: [Exercise] = []
   private var hasLoadedExerciseCatalog = false
@@ -435,6 +438,7 @@ public final class TodayWorkoutViewModel {
       exerciseCatalog = []
       hasLoadedExerciseCatalog = false
       addedHistorySnapshot = nil
+      trainingBeforeIntro = nil
       planLogsSnapshot = nil
     } else if let day = currentDay, let drafts = currentDrafts {
       studentDraftCache[day.id] = drafts.filter { $0.isExtra || $0.isStudentAdded }
@@ -1156,11 +1160,30 @@ public final class TodayWorkoutViewModel {
       ).revision
       let history = try await repository.fetchAllLogs(
         studentID: studentID, in: Date(timeIntervalSince1970: 0)...now())
+      let result = history.trainingBeforeIntro
+      await recordIntroHistory(result, studentID: studentID)
       return .init(records: history, revision: revision)
     } catch {
       if error.isTaskCancellation { throw error }
+      await recordIntroHistory(nil, studentID: studentID)
       return nil
     }
+  }
+
+  func introHistory(studentID: UUID, noPlan: Bool, bound: Bool, needsCheck: Bool) async -> Bool? {
+    guard noPlan, bound, needsCheck, let repository = logs as? any StudentAddedLogRepository
+    else { return trainingBeforeIntro }
+    let end = now()
+    return await TrainingIntroLaunch.history(studentID: studentID) {
+      let ledger = try? await repository.fetchAllLogs(
+        studentID: studentID, in: Date(timeIntervalSince1970: 0)...end)
+      return ledger?.trainingBeforeIntro
+    }
+  }
+
+  private func recordIntroHistory(_ result: Bool?, studentID: UUID) async {
+    let first = await TrainingIntroLaunch.history(studentID: studentID) { result }
+    if currentStudentID == studentID { trainingBeforeIntro = first }
   }
 
   private func reconcileHistory(
@@ -2961,20 +2984,46 @@ extension TodayWorkoutViewModel {
   }
 
   func addStudentExercise(_ exercise: Exercise) {
-    guard !pastDayIsReadOnly else { return }
-    guard case .loaded(let day, var drafts) = state,
-      canWrite(day),
-      !day.exercises.contains(where: { $0.exercise.id == exercise.id }),
-      !drafts.contains(where: { $0.isStudentAdded && $0.exerciseID == exercise.id }),
-      Set(drafts.filter(\.isStudentAdded).map(\.exerciseID)).count < StudentAddedRows.limit
-    else { return }
-    if !exerciseCatalog.contains(where: { $0.id == exercise.id }) {
-      exerciseCatalog.append(exercise)
+    guard let dayID = currentDay?.id else { return }
+    _ = addStudentExercises([exercise], dayID: dayID)
+  }
+
+  func addStudentExercises(_ exercises: [Exercise], dayID: UUID) -> UUID? {
+    guard !pastDayIsReadOnly, case .loaded(let day, let drafts) = state,
+      day.id == dayID, canWrite(day), let first = exercises.first
+    else { return nil }
+    var ids = Set<UUID>()
+    let unique = exercises.filter { ids.insert($0.id).inserted }
+    guard ids.isDisjoint(with: day.exercises.map(\.exercise.id)),
+      ids.isDisjoint(with: drafts.filter(\.isStudentAdded).map(\.exerciseID))
+    else { return nil }
+    let rows = unique.map { Self.addedDraft(exercise: $0, dayID: dayID, index: 0) }
+    if let setSyncQueue {
+      guard setSyncQueue.studentID == currentStudentID else { return nil }
+      do {
+        try setSyncQueue.storeDrafts(dayID: dayID, trainingDate: day.scheduledDate, drafts: rows)
+      } catch {
+        actionErrorMessage = Self.recordingErrorMessage(for: error)
+        return nil
+      }
     }
-    let row = Self.addedDraft(exercise: exercise, dayID: day.id, index: 0)
-    guard storeUnfilledDraft(row, day: day) else { return }
-    drafts.append(row)
-    state = .loaded(plan: day, drafts: drafts)
+    cancelExerciseAdvance()
+    let known = Set(exerciseCatalog.map(\.id))
+    exerciseCatalog += unique.filter { !known.contains($0.id) }
+    state = .loaded(plan: day, drafts: drafts + rows)
+    return first.id
+  }
+
+  func revealAddedExercise(_ id: UUID) {
+    guard let day = currentDay,
+      currentDrafts?.contains(where: {
+        $0.isStudentAdded && $0.exerciseID == id
+      }) == true
+    else { return }
+    cancelExerciseAdvance()
+    allDayExpansion[day.id] = id
+    addedScrollTarget = id
+    exerciseScrollTarget = id
   }
 
   func addStudentSet(exerciseID: UUID) {
@@ -3114,8 +3163,7 @@ extension TodayWorkoutViewModel {
         try await SetSyncSender(logs: logs, videos: manager).deleteAddedSet(
           id: loggedID, studentID: studentID, videoID: removal?.videoID)
         if removal != nil { recordingGeneration += 1 }
-        planLogsSnapshot?.logs.removeAll { $0.id == loggedID }
-        addedLogs.removeAll { $0.id == loggedID }
+        removeRecordedLog(loggedID)
       }
       studentDraftCache[day.id]?.removeAll { $0.id == id }
       if row.isStudentAdded {
@@ -3159,12 +3207,33 @@ extension TodayWorkoutViewModel {
     }
   }
 
-  func loadExerciseCatalog(fallbackDays: [StudentPlanDay]? = nil) async {
+  func pickerCatalog(day: StudentPlanDay, added: Set<UUID>) async -> ExercisePickerCatalog? {
+    if !hasLoadedExerciseCatalog { await loadExerciseCatalog(fallbackDays: planDays) }
+    guard hasLoadedExerciseCatalog, !Task.isCancelled else { return nil }
+    let already = StudentStrings.localized(.addedAlreadyAdded)
+    var restrictions = Dictionary(
+      uniqueKeysWithValues: added.map {
+        ($0, ExercisePickerRestriction(subtitle: already, message: already))
+      })
+    for entry in day.exercises {
+      restrictions[entry.exercise.id] = .init(
+        subtitle: StudentStrings.localized(.pickerInPlan),
+        message: StudentStrings.localized(.addedInPlan))
+    }
+    let snapshot = CoachedPickerSnapshot(
+      history: addedHistorySnapshot, planned: planLogsSnapshot?.logs ?? [], added: addedLogs,
+      queue: setSyncQueue?.records ?? [], days: planDays, calendar: calendar,
+      currentDay: currentDay?.id, drafts: currentDrafts ?? [])
+    let catalog = await snapshot.catalog(exercises: exerciseCatalog, blocked: restrictions)
+    return Task.isCancelled ? nil : catalog
+  }
+
+  private func loadExerciseCatalog(fallbackDays: [StudentPlanDay]) async {
     do {
       if let reader = plans as? any ExerciseCatalogReading {
         exerciseCatalog = try await reader.fetchExerciseCatalog()
       } else {
-        let exercises = (fallbackDays ?? planDays).flatMap(\.exercises).map(\.exercise)
+        let exercises = fallbackDays.flatMap(\.exercises).map(\.exercise)
         exerciseCatalog = exercises.reduce(into: []) { result, item in
           if !result.contains(where: { $0.id == item.id }) { result.append(item) }
         }
@@ -3173,7 +3242,7 @@ extension TodayWorkoutViewModel {
     } catch {
       // Initial training already has its plan's exercises. A background catalog
       // failure must not masquerade as a failed save; explicit picker loads can retry.
-      if fallbackDays == nil { actionErrorMessage = Self.loadErrorMessage(for: error) }
+      hasLoadedExerciseCatalog = false
     }
   }
 
@@ -3392,9 +3461,15 @@ extension TodayWorkoutViewModel {
         state = .loaded(plan: day, drafts: drafts.filter { $0.loggedSetID != id })
       }
     }
+    removeRecordedLog(id)
+    await repairStudentDerived(setID: id, studentID: record.studentID)
+  }
+
+  private func removeRecordedLog(_ id: UUID) {
     addedLogs.removeAll { $0.id == id }
     planLogsSnapshot?.logs.removeAll { $0.id == id }
-    await repairStudentDerived(setID: id, studentID: record.studentID)
+    addedHistorySnapshot?.planned.removeAll { $0.id == id }
+    addedHistorySnapshot?.added.removeAll { $0.id == id }
   }
 
   private func applySyncedSet(_ record: PendingSetRecord, receipt: SetSyncReceipt) async {
@@ -3600,6 +3675,7 @@ extension TodayWorkoutViewModel {
 
   func cancelExerciseAdvance() {
     exerciseScrollTarget = nil
+    addedScrollTarget = nil
     exerciseInteraction += 1
     exerciseAdvanceTask?.cancel()
     exerciseAdvanceTask = nil
@@ -3649,7 +3725,10 @@ extension TodayWorkoutViewModel {
   }
 
   func didCheckExerciseTitle(_ id: UUID) {
-    if exerciseScrollTarget == id { exerciseScrollTarget = nil }
+    if exerciseScrollTarget == id {
+      exerciseScrollTarget = nil
+      addedScrollTarget = nil
+    }
   }
 
   // A final prescription can complete the day. Save extras first and settle only once.

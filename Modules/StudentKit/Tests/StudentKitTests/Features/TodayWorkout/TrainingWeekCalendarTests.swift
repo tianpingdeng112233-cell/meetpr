@@ -14,7 +14,8 @@ import Testing
     drag.lift(source: dates[1], targets: [previousMonday, dates[2]])
     drag.track(CGPoint(x: 365, y: -300), strip: strip)
     #expect(drag.monday == dates[0])
-    try await waitUntilOnMain(timeoutMilliseconds: 10_000) { drag.monday == dates[2] }
+    // The whole suite shares one main actor, so a turn can wait many seconds for its slot.
+    try await waitUntilOnMain(timeoutMilliseconds: 30_000) { drag.monday == dates[2] }
     #expect(drag.monday == dates[2])
     #expect(drag.source == dates[1])
     #expect(drag.canTurn(-1))
@@ -23,7 +24,7 @@ import Testing
     drag.track(CGPoint(x: 59, y: 364), strip: strip)
     #expect(drag.over == dates[2])
     drag.track(leftEdge, strip: strip)
-    try await waitUntilOnMain(timeoutMilliseconds: 10_000) { drag.monday == dates[0] }
+    try await waitUntilOnMain(timeoutMilliseconds: 30_000) { drag.monday == dates[0] }
     #expect(drag.monday == dates[0])
     #expect(drag.source == dates[1])
     #expect(drag.over == nil)

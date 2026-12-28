@@ -178,13 +178,19 @@ struct AddedLogFixture {
   let setID = UUID()
   let range = Date(timeIntervalSince1970: 0)...Date(timeIntervalSince1970: 1_800_000_000)
 
-  func response(also otherID: UUID? = nil, plannedID: UUID? = nil, reps: Int = 5) -> APIResponse {
+  func response(
+    also otherID: UUID? = nil, plannedID: UUID? = nil, reps: Int = 5, numbered: Bool = false
+  ) -> APIResponse {
     func row(_ id: UUID, index: Int) -> String {
-      """
-      {"id":"\(id)","student_id":"\(student)","plan_day_id":"\(day)",
-      "exercise_id":"\(exercise)","adhoc":true,"set_index":\(index),"weight_kg":"52.5",
-      "reps":\(reps),"completed":true,"logged_at":"2026-10-14T10:00:00Z","logged_date":"2026-10-14"}
-      """
+      let fields =
+        numbered
+        ? #""plan_session_id":"\#(day)","plan_day_number":1,"plan_week_number":2,"# : ""
+      return """
+        {"id":"\(id)","student_id":"\(student)","plan_day_id":"\(day)",
+        \(fields)"exercise_id":"\(exercise)","adhoc":true,"set_index":\(index),"weight_kg":"52.5",
+        "reps":\(reps),"completed":true,"logged_at":"2026-10-14T10:00:00Z",
+        "logged_date":"2026-10-14"}
+        """
     }
     var rows = [row(setID, index: 0)]
     if let otherID { rows.append(row(otherID, index: 1)) }
@@ -339,7 +345,7 @@ func deletedAddedLogStaysGoneAcrossRangesAndLateFetch(withVideo: Bool) async thr
   let fixture = AddedLogFixture(day: UUID(), exercise: UUID())
   defer { try? FileManager.default.removeItem(at: fixture.directory) }
   let keptID = UUID()
-  let seed = fixture.repository { _ in fixture.response(also: keptID) }
+  let seed = fixture.repository { _ in fixture.response(also: keptID, numbered: true) }
   let snapshot = try await seed.fetchAllLogs(studentID: fixture.student, in: fixture.range)
   let original = try #require(snapshot.added.first)
   let cache = TrainingLogCache(directory: fixture.directory)
@@ -357,6 +363,8 @@ func deletedAddedLogStaysGoneAcrossRangesAndLateFetch(withVideo: Bool) async thr
       loggedDate: original.loggedDate, weightKg: 60, reps: 6, completed: true))
   let offline = try await fixture.repository(online: false).fetchAllLogs(
     studentID: fixture.student, in: fixture.range)
+  #expect(saved.planSessionID == fixture.day)
+  #expect(saved.planWeekNumber == 2 && saved.planDayNumber == 1)
   #expect(offline.added.filter { $0.id == original.id } == [saved])
   #expect(offline.added.contains { $0.id == keptID })
   #expect(!offline.isAuthoritative)

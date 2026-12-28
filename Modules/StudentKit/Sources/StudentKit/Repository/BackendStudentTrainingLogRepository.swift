@@ -46,7 +46,8 @@ public actor BackendStudentTrainingLogRepository: StudentTrainingLogRepository {
       // Only quick-log (spec 081) sends `loggedDate`; that path owns the
       // timestamp (local noon of the chosen day). Live sets take the server's.
       loggedAt: log.loggedDate == nil ? response.loggedAt : log.loggedAt,
-      loggedDate: log.loggedDate,
+      planDayNumber: log.planDayNumber, planWeekNumber: log.planWeekNumber,
+      planSessionID: log.planSessionID, loggedDate: log.loggedDate,
       weightKg: log.weightKg,
       reps: log.reps,
       rpe: log.rpe, actualRIR: log.actualRIR,
@@ -104,12 +105,18 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
   public func fetchAllLogs(
     studentID: UUID, in range: ClosedRange<Date>
   ) async throws -> StudentWorkoutLogs {
+    try await fetchLedger(studentID: studentID, in: range, useExactCache: true)
+  }
+
+  private func fetchLedger(
+    studentID: UUID, in range: ClosedRange<Date>, useExactCache: Bool
+  ) async throws -> StudentWorkoutLogs {
     let token = try await session.accessToken()
     try await requireCurrentStudent(studentID)
     let from = WireFormatting.dateOnlyString(from: range.lowerBound)
     let endDate = WireFormatting.exclusiveEndDateOnlyString(closedUpperBound: range.upperBound)
     let started = await cache.beginAddedSnapshot()
-    let result: StudentWorkoutLogs
+    var result: StudentWorkoutLogs
     do {
       let response = try await api.allStudentSetLogs(
         studentID: studentID, from: from, endDate: endDate, accessToken: token)
@@ -122,9 +129,22 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
       result = StudentWorkoutLogs(
         planned: planned, added: added, isAuthoritative: saved != nil,
         isCompleteLedger: saved != nil && range.lowerBound <= Date(timeIntervalSince1970: 0))
+      if range.lowerBound <= Date(timeIntervalSince1970: 0) {
+        let today = TodayWorkoutViewModel.gymDate(
+          range.upperBound, calendar: WorkoutDatePolicy.deviceCalendar)
+        func earlier(_ owner: UUID?, _ date: String?) -> Bool {
+          guard owner == studentID, let date, !date.isEmpty else { return false }
+          return date < today
+        }
+        result.trainingBeforeIntro =
+          response.planned.contains { earlier($0.studentID, $0.loggedDate) }
+          || response.added.contains { earlier($0.studentID, $0.loggedDate) }
+          || response.unassigned.contains { earlier($0.studentID, $0.loggedDate) }
+      }
     } catch {
       // Without the planned rows every recorded set would look undone.
-      guard let planned = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate)
+      guard useExactCache,
+        let planned = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate)
       else { throw error }
       let added = try await cache.loadAddedLogs(studentID: studentID, days: from..<endDate)
       result = StudentWorkoutLogs(planned: planned, added: added, isAuthoritative: false)
@@ -133,18 +153,38 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
     return result
   }
 
+  public func fetchHistoryLogs(
+    studentID: UUID, in range: ClosedRange<Date>
+  ) async throws -> StudentWorkoutLogs {
+    do {
+      return try await fetchLedger(studentID: studentID, in: range, useExactCache: false)
+    } catch {
+      guard !error.isTaskCancellation else { throw error }
+      try await requireCurrentStudent(studentID)
+      let from = WireFormatting.dateOnlyString(from: range.lowerBound)
+      let end = WireFormatting.exclusiveEndDateOnlyString(closedUpperBound: range.upperBound)
+      guard
+        let planned = await cache.loadLatestHistory(studentID: studentID, from: from, endDate: end)
+      else { throw error }
+      let added = try await cache.loadAddedLogs(studentID: studentID, days: from..<end)
+      try await requireCurrentStudent(studentID)
+      return StudentWorkoutLogs(planned: planned, added: added, isAuthoritative: false)
+    }
+  }
+
   public func recordAddedSet(_ log: StudentAddedSetLog) async throws -> StudentAddedSetLog {
     let response = try await api.logStudentAddedSet(
       CreateStudentAddedSetRequestDTO(log: log), accessToken: try await session.accessToken())
     let saved = StudentAddedSetLog(
       id: response.id, studentID: log.studentID, planDayID: log.planDayID,
       exerciseID: log.exerciseID, setIndex: log.setIndex, loggedAt: response.loggedAt,
-      loggedDate: log.loggedDate, weightKg: log.weightKg, reps: log.reps, rpe: log.rpe,
+      planDayNumber: log.planDayNumber, planWeekNumber: log.planWeekNumber,
+      planSessionID: log.planSessionID, loggedDate: log.loggedDate,
+      weightKg: log.weightKg, reps: log.reps, rpe: log.rpe,
       actualRIR: log.actualRIR,
       coachRPE: log.coachRPE, completed: log.completed, failed: log.failed)
     // The server acknowledged this POST. A cache failure must not trigger another send.
-    await cache.upsertAddedLog(saved)
-    return saved
+    return await cache.upsertAddedLog(saved, replacing: log.id)
   }
 
   public func deleteAddedSet(id: UUID, studentID: UUID, videoID: UUID? = nil) async throws {

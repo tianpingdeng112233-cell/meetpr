@@ -85,8 +85,8 @@ private struct CalendarSessionSummary: View {
         CalendarMark(state: session.state, label: true).font(.subheadline.weight(.medium))
       }
       HStack(spacing: CalendarSpace.point6) {
-        if let day = session.day, let number = session.number {
-          Text(StudentStrings.replacing(.calendarWeekFormat, values: [String(day.weekNumber)]))
+        if let week = session.week, let number = session.number {
+          Text(StudentStrings.replacing(.calendarWeekFormat, values: [String(week)]))
           Text(verbatim: "·")
           Text(StudentStrings.replacing(.calendarDayFormat, values: [String(number)]))
           Text(verbatim: "·")
@@ -103,7 +103,8 @@ private struct CalendarSessionSummary: View {
         Spacer(minLength: 0)
         CalendarMetric(
           label: planned ? .calendarPlannedVolume : .calendarVolume,
-          value: volume.formatted(.number.precision(.fractionLength(0...2))), unit: "kg")
+          value: volume.formatted(.number.grouping(.never).precision(.fractionLength(0...2))),
+          unit: "kg")
         Spacer(minLength: 0)
         if planned {
           CalendarMetric(

@@ -37,7 +37,13 @@ struct AllDaySheetView: View {
     return day.warmup
   }
 
-  private func pickerDidDismiss() { pickerIsPresented = false }
+  @State private var addedTarget: UUID?
+
+  private func pickerDidDismiss() {
+    pickerIsPresented = false
+    if let addedTarget { viewModel?.revealAddedExercise(addedTarget) }
+    addedTarget = nil
+  }
 
   private var groups: [AllDayExercise] {
     viewModel?.allDaySheet
@@ -47,6 +53,7 @@ struct AllDaySheetView: View {
   }
 
   var body: some View {
+    let groups = self.groups
     VStack(alignment: .leading, spacing: MeetPRSpacing.space4) {
       let day = presentation.day
       if day.exercises.contains(where: { !$0.prescribedSets.isEmpty }),
@@ -115,21 +122,19 @@ struct AllDaySheetView: View {
         .padding(.bottom, group.id == groups.last?.id ? 0 : MeetPRSpacing.point6)
       }
       if editable, let viewModel {
-        Button(StudentStrings.localized(.addedAddExercise), systemImage: "plus") {
+        TrainingAddButton(title: .addedAddExercise, wide: true) {
           showsPicker = true
           pickerIsPresented = true
         }
-        .font(.MeetPR.body(size: MeetPRFontMetrics.size14))
-        .foregroundStyle(Color.MeetPR.goldText)
-        .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.minimumHitTarget)
-        .disabled(
-          groups.filter { $0.rows.first?.isStudentAdded == true }.count >= StudentAddedRows.limit
-        )
         .accessibilityIdentifier("studentAdded.addExercise")
         .sheet(isPresented: $showsPicker, onDismiss: pickerDidDismiss) {
-          StudentExercisePicker(
+          CoachedExercisePicker(
             viewModel: viewModel, day: presentation.day,
-            addedIDs: Set(groups.flatMap(\.rows).filter(\.isStudentAdded).map(\.exerciseID)))
+            addedIDs: Set(groups.flatMap(\.rows).filter(\.isStudentAdded).map(\.exerciseID))
+          ) { target in
+            addedTarget = target
+            showsPicker = false
+          }
         }
       }
     }

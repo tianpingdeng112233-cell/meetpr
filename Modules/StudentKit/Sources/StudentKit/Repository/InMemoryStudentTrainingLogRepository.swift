@@ -94,10 +94,18 @@ extension InMemoryStudentTrainingLogRepository: StudentAddedLogRepository {
   public func fetchAllLogs(
     studentID: UUID, in range: ClosedRange<Date>
   ) async throws -> StudentWorkoutLogs {
-    StudentWorkoutLogs(
+    var records = StudentWorkoutLogs(
       planned: try await fetchLogs(studentID: studentID, in: range),
       added: addedLogs.filter { $0.studentID == studentID && range.contains($0.loggedAt) },
       isCompleteLedger: completeHistory && range.lowerBound <= Date(timeIntervalSince1970: 0))
+    if records.isCompleteLedger {
+      let today = TodayWorkoutViewModel.gymDate(
+        range.upperBound, calendar: WorkoutDatePolicy.deviceCalendar)
+      records.trainingBeforeIntro =
+        records.planned.contains { ($0.loggedDate ?? today) < today }
+        || records.added.contains { ($0.loggedDate ?? today) < today }
+    }
+    return records
   }
 
   public func recordAddedSet(_ log: StudentAddedSetLog) async throws -> StudentAddedSetLog {

@@ -13,6 +13,9 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
   public let isSyntheticLoggedAt: Bool
   public let setIndex: Int
   public let loggedAt: Date
+  public let planDayNumber: Int?
+  public let planWeekNumber: Int?
+  public let planSessionID: UUID?
   public let loggedDate: String?
   public let weightKg: Decimal?
   public let reps: Int
@@ -32,6 +35,9 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     exerciseID: UUID? = nil,
     setIndex: Int,
     loggedAt: Date,
+    planDayNumber: Int? = nil,
+    planWeekNumber: Int? = nil,
+    planSessionID: UUID? = nil,
     loggedDate: String? = nil,
     weightKg: Decimal?,
     reps: Int,
@@ -51,6 +57,9 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     self.exerciseID = exerciseID
     self.setIndex = setIndex
     self.loggedAt = loggedAt
+    self.planDayNumber = planDayNumber
+    self.planWeekNumber = planWeekNumber
+    self.planSessionID = planSessionID
     self.loggedDate = loggedDate
     self.weightKg = weightKg
     self.reps = reps
@@ -73,6 +82,9 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     exerciseID = try container.decodeIfPresent(UUID.self, forKey: .exerciseID)
     setIndex = try container.decode(Int.self, forKey: .setIndex)
     loggedAt = try container.decode(Date.self, forKey: .loggedAt)
+    planDayNumber = try container.decodeIfPresent(Int.self, forKey: .planDayNumber)
+    planWeekNumber = try container.decodeIfPresent(Int.self, forKey: .planWeekNumber)
+    planSessionID = try container.decodeIfPresent(UUID.self, forKey: .planSessionID)
     loggedDate = try container.decodeIfPresent(String.self, forKey: .loggedDate)
     weightKg = try container.decodeDecimalIfPresent(forKey: .weightKg)
     reps = try container.decode(Int.self, forKey: .reps)
@@ -96,6 +108,9 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     try container.encodeIfPresent(exerciseID, forKey: .exerciseID)
     try container.encode(setIndex, forKey: .setIndex)
     try container.encode(loggedAt, forKey: .loggedAt)
+    try container.encodeIfPresent(planDayNumber, forKey: .planDayNumber)
+    try container.encodeIfPresent(planWeekNumber, forKey: .planWeekNumber)
+    try container.encodeIfPresent(planSessionID, forKey: .planSessionID)
     try container.encodeIfPresent(loggedDate, forKey: .loggedDate)
     if let weightKg {
       try container.encodeDecimalString(weightKg, forKey: .weightKg)
@@ -182,6 +197,9 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     case isSyntheticLoggedAt
     case setIndex
     case loggedAt
+    case planDayNumber
+    case planWeekNumber
+    case planSessionID = "planSessionId"
     case loggedDate
     case weightKg
     case reps

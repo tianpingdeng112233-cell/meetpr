@@ -113,6 +113,9 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
   public let assumed: Bool
   public let loggedAt: Date
   /// Server-assigned training day (`YYYY-MM-DD`, the student's gym-day).
+  public let planDayNumber: Int?
+  public let planWeekNumber: Int?
+  public let planSessionID: UUID?
   public let loggedDate: String?
 
   public init(
@@ -133,6 +136,9 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     filledBy: String? = nil,
     assumed: Bool = false,
     loggedAt: Date,
+    planDayNumber: Int? = nil,
+    planWeekNumber: Int? = nil,
+    planSessionID: UUID? = nil,
     loggedDate: String? = nil
   ) {
     self.readyVideoID = nil
@@ -154,6 +160,9 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     self.filledBy = filledBy
     self.assumed = assumed
     self.loggedAt = loggedAt
+    self.planDayNumber = planDayNumber
+    self.planWeekNumber = planWeekNumber
+    self.planSessionID = planSessionID
     self.loggedDate = loggedDate
   }
 
@@ -178,6 +187,9 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     filledBy = try container.decodeIfPresent(String.self, forKey: .filledBy)
     assumed = try container.decodeIfPresent(Bool.self, forKey: .assumed) ?? false
     loggedAt = try container.decode(Date.self, forKey: .loggedAt)
+    planDayNumber = try container.decodeIfPresent(Int.self, forKey: .planDayNumber)
+    planWeekNumber = try container.decodeIfPresent(Int.self, forKey: .planWeekNumber)
+    planSessionID = try container.decodeIfPresent(UUID.self, forKey: .planSessionID)
     loggedDate = try container.decodeIfPresent(String.self, forKey: .loggedDate)
   }
 
@@ -205,6 +217,9 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     try container.encodeIfPresent(filledBy, forKey: .filledBy)
     try container.encode(assumed, forKey: .assumed)
     try container.encode(loggedAt, forKey: .loggedAt)
+    try container.encodeIfPresent(planDayNumber, forKey: .planDayNumber)
+    try container.encodeIfPresent(planWeekNumber, forKey: .planWeekNumber)
+    try container.encodeIfPresent(planSessionID, forKey: .planSessionID)
     try container.encodeIfPresent(loggedDate, forKey: .loggedDate)
   }
 
@@ -226,6 +241,9 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     case isWarmup
     case filledBy, assumed
     case loggedAt
+    case planDayNumber
+    case planWeekNumber
+    case planSessionID = "planSessionId"
     case loggedDate
   }
 }

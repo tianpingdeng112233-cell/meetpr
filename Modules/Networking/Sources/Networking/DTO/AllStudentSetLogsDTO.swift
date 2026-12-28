@@ -7,6 +7,7 @@ public struct AllStudentSetLogsDTO: Decodable, Sendable {
   /// candidates. Preserve only their day and outcome for the comparison.
   public struct Unassigned: Decodable, Sendable {
     public let id: UUID
+    public let studentID: UUID?
     public let completed: Bool
     public let failed: Bool?
     public let assumed: Bool?
@@ -43,5 +44,12 @@ public struct AllStudentSetLogsDTO: Decodable, Sendable {
   private enum Keys: String, CodingKey {
     case logs, adhoc
     case planExerciseID = "planExerciseId"
+  }
+}
+
+extension AllStudentSetLogsDTO.Unassigned {
+  private enum CodingKeys: String, CodingKey {
+    case id, completed, failed, assumed, loggedAt, loggedDate
+    case studentID = "studentId"
   }
 }
