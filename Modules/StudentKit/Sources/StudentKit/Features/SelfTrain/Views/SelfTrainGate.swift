@@ -153,7 +153,8 @@ import SwiftUI
           store.stop()
         }
         .overlay {
-          if store.storageError {
+          if store.storageError || (store.coachVisible && store.toast == selfText("storage.failed"))
+          {
             Text(selfText("storage.failed")).padding().background(.regularMaterial)
               .allowsHitTesting(false)
           }
@@ -203,6 +204,10 @@ extension SelfTrainStore {
 
   var unsentSets: Int {
     max(1, ledger.dirty.keys.reduce(0) { $0 + (ledger.workout($1)?.checked.count ?? 0) })
+  }
+
+  func configureRing() {
+    ring.configure(student: student, preferences: UserDefaultsRestTimerSettingsStore())
   }
 
   func registerCoachRing(_ session: RestRingSession) {

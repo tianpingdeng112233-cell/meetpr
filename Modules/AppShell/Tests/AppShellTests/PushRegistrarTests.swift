@@ -12,12 +12,16 @@ import Testing
   )
   registrar.receiveNotificationPayload(PushPayloadValues(kind: "bind_accepted"))
   #expect(registrar.bindingRefreshRevision == 1)
-  #expect(registrar.pendingTap == .bindAccepted)
+  #expect(registrar.pendingTap == .bindAccepted(studentID: nil))
   #expect(registrar.pendingRoute == nil)
-  registrar.consumePendingRoute(.bindAccepted)
+  registrar.consumePendingRoute(.bindAccepted(studentID: nil))
   #expect(registrar.pendingTap == nil)
-  registrar.receiveNotificationPayload(PushPayloadValues(kind: "bind_accepted"))
+  let student = UUID()
+  registrar.receiveNotificationPayload(
+    PushPayloadValues(kind: "bind_accepted", studentID: student.uuidString))
   #expect(registrar.bindingRefreshRevision == 2)
+  #expect(registrar.pendingRoute == nil)
+  #expect(registrar.pendingTap == .bindAccepted(studentID: student))
 }
 
 @MainActor

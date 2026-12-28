@@ -21,19 +21,38 @@ struct SelfStorage: Sendable {
       }
       return nil
     }
+    return try readSnapshot(repairing: false)
+  }
+
+  private func readSnapshot(repairing: Bool) throws -> SelfLedger {
+    let data = try Data(contentsOf: draft)
     let decoder = JSONDecoder()
-    var state = try decoder.decode(SelfLedger.self, from: Data(contentsOf: draft))
-    func read<T: Decodable>(_ part: String, _ slot: Bool) throws -> T {
-      try decoder.decode(T.self, from: Data(contentsOf: path(part, slot)))
+    var state: SelfLedger
+    do {
+      state = try decoder.decode(SelfLedger.self, from: data)
+    } catch is DecodingError where repairing {
+      try isolate(draft)
+      state = try recoverManifest(data)
     }
-    state.catalog = try read("catalog", state.slots.catalog)
-    state.workouts = try read("history", state.slots.history)
+    func read<Value: Codable>(_ part: String, _ slot: Bool, empty: Value) throws -> Value {
+      let url = path(part, slot)
+      let bytes = try Data(contentsOf: url)
+      do {
+        return try decoder.decode(Value.self, from: bytes)
+      } catch is DecodingError where repairing {
+        try isolate(url)
+        try JSONEncoder().encode(empty).write(to: url, options: .atomic)
+        return empty
+      }
+    }
+    state.catalog = try read("catalog", state.slots.catalog, empty: [:])
+    state.workouts = try read("history", state.slots.history, empty: [:])
+    state.coached = try read("coached", state.slots.coached, empty: [])
     if let edit = state.reflectionEdit, state.workouts[edit.id] == nil {
       state.reflectionEdit = nil
       // This revision was an edit, not a DELETE. Leave unrelated tombstones alone.
       if state.dirty[edit.id] == edit.revision { state.dirty[edit.id] = nil }
     }
-    state.coached = try read("coached", state.slots.coached)
     return state
   }
 
@@ -84,9 +103,88 @@ struct SelfStorage: Sendable {
 }
 
 extension SelfStorage {
+  // Work on a sibling copy. The reset cursor, repaired files and original bytes
+  // become visible together. Any read or write error leaves the account alone.
+  fileprivate func rebuild() throws -> SelfLedger {
+    let manager = FileManager.default
+    let staging = directory.appendingPathExtension(UUID().uuidString)
+    defer { try? manager.removeItem(at: staging) }
+    try manager.copyItem(at: directory, to: staging)
+    let copy = SelfStorage(directory: staging)
+    var state = try copy.readSnapshot(repairing: true)
+    // A lost body must never turn into a DELETE in the outbox.
+    state.dirty = state.dirty.filter {
+      state.workout($0.key) != nil || state.deletions[$0.key] == $0.value
+    }
+    let previous = state
+    if state.active == nil, let original = state.resumedFrom {
+      state.workouts[original.id] = original
+      state.resumedFrom = nil
+    }
+    state.cursor = 0
+    try copy.publish(&state, replacing: previous)
+    _ = try manager.replaceItemAt(directory, withItemAt: staging)
+    return state
+  }
+
+  private func isolate(_ url: URL) throws {
+    let backup = url.appendingPathExtension("corrupt-" + UUID().uuidString)
+    try FileManager.default.moveItem(at: url, to: backup)
+  }
+
+  private func recoverManifest(_ data: Data) throws -> SelfLedger {
+    // Decode each top-level field against a valid empty ledger. A broken active
+    // workout need not discard the user's mode, PRs or other pending work.
+    typealias Object = [String: Any]
+    let json = try? JSONSerialization.jsonObject(with: data) as? Object
+    let defaults = try JSONEncoder().encode(SelfLedger())
+    var fields = try JSONSerialization.jsonObject(with: defaults) as? Object ?? [:]
+    var state = SelfLedger()
+    var valid: Set<String> = []
+    for (key, value) in json ?? [:] {
+      var candidate = fields
+      candidate[key] = value
+      let bytes = try JSONSerialization.data(withJSONObject: candidate)
+      if let decoded = try? JSONDecoder().decode(SelfLedger.self, from: bytes) {
+        valid.insert(key)
+        fields = candidate
+        state = decoded
+      }
+    }
+    if !valid.contains("days") { state.dirtyDays = [] }
+    if !valid.contains("entries") { state.dirtyEntries = [] }
+    if !valid.contains("mode") { state.modePending = false }
+    if valid.contains("slots") { return state }
+
+    // Without a manifest only an unambiguous surviving generation is usable.
+    let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+    func slot(_ part: String, empty: some Encodable) throws -> Bool {
+      let first = path(part, false)
+      let second = path(part, true)
+      if !files.contains(first.lastPathComponent) { return true }
+      if !files.contains(second.lastPathComponent) { return false }
+      // A crash may have left an unpublished generation. Preserve both without
+      // guessing which one was committed, and rebuild this shard from the server.
+      for url in [first, second] {
+        _ = try Data(contentsOf: url, options: .mappedIfSafe)
+        try isolate(url)
+      }
+      try JSONEncoder().encode(empty).write(to: first, options: .atomic)
+      return false
+    }
+    state.slots = try .init(
+      catalog: slot("catalog", empty: state.catalog),
+      history: slot("history", empty: state.workouts),
+      coached: slot("coached", empty: state.coached))
+    return state
+  }
+}
+
+extension SelfStorage {
   /// The same atomic manifest supplies routing metadata. Never read a shard for routing.
   func mode() throws -> SelfLedger? {
     struct Mode: Decodable {
+      let everSelf: Bool?
       let mode: SelfModeDTO
       let available: Bool
       let needsChoice: Bool
@@ -116,6 +214,7 @@ extension SelfStorage {
         || !old.dirtyDays.isEmpty || !old.dirtyEntries.isEmpty
     }
     result.mode = route.mode
+    result.everSelf = route.everSelf
     result.available = route.available
     result.needsChoice = route.needsChoice
     result.modePending = route.modePending
@@ -132,6 +231,7 @@ extension SelfStorage {
     let data = try Data(contentsOf: draft)
     var state = try JSONDecoder().decode(SelfLedger.self, from: data)
     state.mode = route.mode
+    state.everSelf = route.everSelf
     state.available = route.available
     state.needsChoice = route.needsChoice
     state.modePending = route.modePending
@@ -157,9 +257,14 @@ actor SelfDisk {
 
   init(storage: SelfStorage) { self.storage = storage }
 
-  func read() throws -> (SelfLedger, Index)? {
-    guard let state = try storage.load() else { return nil }
-    return (state, state.moveIndex)
+  func read() throws -> Saved? {
+    do {
+      guard let state = try storage.load() else { return nil }
+      return Saved(ledger: state, index: state.moveIndex)
+    } catch is DecodingError {
+      let state = try storage.rebuild()
+      return Saved(ledger: state, index: state.moveIndex, repaired: true)
+    }
   }
 
   func export(_ snapshot: SelfLedger?) throws -> [String] {
@@ -170,6 +275,7 @@ actor SelfDisk {
     let ledger: SelfLedger
     var index: Index?
     var catalogChanged = false
+    var repaired = false
   }
 
   func save(_ next: SelfLedger, previous: SelfLedger, persisted: Bool, modeOnly: Bool) throws

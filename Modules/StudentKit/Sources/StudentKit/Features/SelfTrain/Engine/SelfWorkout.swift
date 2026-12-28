@@ -54,6 +54,8 @@ struct SelfWorkout: Codable, Identifiable, Sendable, Equatable {
   var name = ""
   var start: Date
   var exercises: [SelfMove]
+  // Each continuation inherits prior captures. Discard restores the earlier list.
+  private(set) var resumeIDs: [UUID]?
   private var resumeExercises: [SelfMove]?
   var backfilled = false
   var coached = false
@@ -109,12 +111,21 @@ struct SelfWorkout: Codable, Identifiable, Sendable, Equatable {
   }
 
   mutating func edit(_ id: UUID, _ change: (inout SelfSet) -> Void) {
-    for index in exercises.indices {
-      if let row = exercises[index].sets.firstIndex(where: { $0.id == id }) {
-        change(&exercises[index].sets[row])
-        return
-      }
+    exercises.editSet(id, change)
+  }
+
+  @discardableResult
+  mutating func attachVideo(_ identifier: String, to target: SelfVideoTarget) -> Bool {
+    guard id == target.workout else { return false }
+    if let resume = target.resumeID, resumeIDs?.contains(resume) != true { return false }
+    var found = false
+    func attach(_ row: inout SelfSet) {
+      row.videoAssetID = identifier
+      found = true
     }
+    edit(target.set, attach)
+    if day == SelfClock.day(.now) { resumeExercises?.editSet(target.set, attach) }
+    return found
   }
 
   mutating func check(_ id: UUID, at date: Date, rest seconds: Int, keepChecked: Bool = false) {
@@ -135,10 +146,10 @@ struct SelfWorkout: Codable, Identifiable, Sendable, Equatable {
 extension SelfWorkout {
   mutating func retainLocalData(from local: SelfWorkout?) {
     guard let local, local.id == id else { return }
+    resumeIDs = local.resumeIDs
     for index in exercises.indices {
       let moveID = exercises[index].id
-      guard let previous = local.exercises.first(where: { $0.id == moveID }),
-        previous.sets.contains(where: \.filmed)
+      guard let previous = local.exercises.first(where: { $0.id == moveID })
       else { continue }
       // Match the actual SelfSetDTO timestamp. "Complete all" can give several rows
       // the same tick, so consume every slot (even unfilmed ones) in order.
@@ -157,6 +168,7 @@ extension SelfWorkout {
           let row = rows[(tick.timeIntervalSince1970 * 1000).rounded()]?.popLast()
         else { continue }
         // Keep the original precision so another round trip cannot truncate the tick again.
+        exercises[index].sets[slot].id = row.id
         exercises[index].sets[slot].completed = row.completed
         exercises[index].sets[slot].videoAssetID = row.videoAssetID
       }
@@ -209,6 +221,7 @@ extension SelfWorkout {
   }
 
   mutating func reopen(at now: Date) {
+    resumeIDs = (resumeIDs ?? []) + [UUID()]
     if let resumeExercises, !coached {
       exercises = resumeExercises
       self.resumeExercises = nil
@@ -259,6 +272,17 @@ extension SelfWorkout {
           exercises[index].sets[target].reps = row.reps
           exercises[index].sets[target].suggestedReps = false
         }
+      }
+    }
+  }
+}
+
+extension Array where Element == SelfMove {
+  fileprivate mutating func editSet(_ id: UUID, _ change: (inout SelfSet) -> Void) {
+    for index in indices {
+      if let row = self[index].sets.firstIndex(where: { $0.id == id }) {
+        change(&self[index].sets[row])
+        return
       }
     }
   }

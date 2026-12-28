@@ -34,12 +34,16 @@ private actor SelfHTTP {
     let row = SelfSet(reps: 5)
     let warmup = SelfSet(reps: 8, warmup: true, completed: .now)
     let move = SelfMove(id: UUID(), sets: [warmup, row])
-    await store.start(SelfWorkout(start: .now, exercises: [move]))
+    let workout = SelfWorkout(start: .now, exercises: [move])
+    await store.start(workout)
     #expect(!row.filmed)
-    await store.recordVideo("warm", for: warmup.id)
-    await store.recordVideo("first", for: row.id)
+    await store.recordVideo(
+      "warm", for: .init(student: store.student, workout: workout, set: warmup.id))
+    await store.recordVideo(
+      "first", for: .init(student: store.student, workout: workout, set: row.id))
     #expect(store.active?.sets.last?.filmed == true)
-    await store.recordVideo("retake", for: row.id)
+    await store.recordVideo(
+      "retake", for: .init(student: store.student, workout: workout, set: row.id))
     #expect(await store.finish(all: true) == .ready(1))
     await store.undo()
     #expect(store.active?.sets.map(\.videoAssetID) == ["warm", "retake"])
@@ -71,7 +75,8 @@ private actor SelfHTTP {
     workout.revision = 0
     await original.start(workout)
     let row = try #require(workout.checked.first)
-    await original.recordVideo("private-video", for: row.id)
+    await original.recordVideo(
+      "private-video", for: .init(student: original.student, workout: workout, set: row.id))
     await original.update { $0.name = "A" }
     await original.update { $0.name = "B" }
     await original.flush()
@@ -272,5 +277,99 @@ extension SelfTrainSyncTests {
     #expect(store.ledger.mode == .coached)
     #expect(!store.ledger.available)
     #expect(store.ledger.history == seed.history)
+  }
+}
+
+extension SelfTrainSyncTests {
+  @Test func lateVideoUpdatesHistoryResumeAndUndoWithoutSending() async throws {
+    let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let store = SelfTrainStore(
+      student: UUID(), file: file, api: .shared,
+      token: { throw URLError(.notConnectedToInternet) })
+    defer { store.stop() }
+    let checked = SelfSet(reps: 3, completed: .now)
+    let fill = SelfSet(reps: 2)
+    let blank = SelfSet()
+    let move = SelfMove(id: UUID(), sets: [checked, fill, blank])
+    let workout = SelfWorkout(start: .now, exercises: [move])
+    await store.start(workout)
+    let initial = store.active?.revision
+    await store.recordVideo(
+      "first", for: .init(student: store.student, workout: workout, set: checked.id))
+    #expect(store.active?.revision == initial)
+    #expect(await store.finish(all: true) == .ready(1))
+    let before = try #require(store.ledger.workout(workout.id))
+    let pending = store.ledger.dirty
+    await store.recordVideo(
+      "replacement", for: .init(student: store.student, workout: workout, set: checked.id))
+    await store.recordVideo(
+      "unchecked", for: .init(student: store.student, workout: workout, set: blank.id))
+    var saved = try #require(try SelfStorage(directory: file).load()?.workout(workout.id))
+    #expect(saved.sets.map(\.videoAssetID) == ["replacement", nil])
+    #expect(saved.payload == before.payload)
+    #expect(store.ledger.dirty == pending)
+    saved.reopen(at: .now)
+    #expect(saved.sets.map(\.videoAssetID) == ["replacement", nil, "unchecked"])
+    await store.undo()
+    #expect(store.active?.sets.map(\.videoAssetID) == ["replacement", nil, "unchecked"])
+  }
+}
+
+extension SelfTrainSyncTests {
+  @Test func videoCannotCrossAccountsWorkoutsOrDiscardedResumes() async throws {
+    let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let student = UUID()
+    let store = SelfTrainStore(
+      student: student, file: file, api: .shared,
+      token: { throw URLError(.notConnectedToInternet) })
+    defer { store.stop() }
+    let row = SelfSet(reps: 5, completed: .now, videoAssetID: "original")
+    let move = SelfMove(id: UUID(), sets: [row])
+    let workout = SelfWorkout(start: .now, exercises: [move])
+    await store.start(workout)
+    await store.recordVideo("foreign", for: .init(student: UUID(), workout: workout, set: row.id))
+    #expect(store.active?.sets.first?.videoAssetID == "original")
+    _ = await store.finish(all: true)
+    await store.reopen(try #require(store.ledger.history.first))
+    let resumed = try #require(store.active)
+    await store.discard()
+    await store.start(SelfWorkout(start: .now, exercises: [move]))
+    await store.recordVideo("late", for: .init(student: student, workout: resumed, set: row.id))
+    #expect(store.ledger.workout(workout.id)?.sets.first?.videoAssetID == "original")
+    #expect(store.active?.sets.first?.videoAssetID == "original")
+    await store.recordVideo("done", for: .init(student: student, workout: workout, set: row.id))
+    #expect(store.ledger.workout(workout.id)?.sets.first?.videoAssetID == "done")
+    #expect(store.active?.sets.first?.videoAssetID == "original")
+  }
+}
+
+extension SelfTrainSyncTests {
+  @Test func lateVideoSurvivesRemovingASetAndReopeningBeforeCallback() async throws {
+    let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let store = SelfTrainStore(
+      student: UUID(), file: file, api: .shared,
+      token: { throw URLError(.notConnectedToInternet) })
+    defer { store.stop() }
+    let row = SelfSet(reps: 5, completed: .now)
+    let workout = SelfWorkout(start: .now, exercises: [SelfMove(id: UUID(), sets: [row])])
+    let target = SelfVideoTarget(student: store.student, workout: workout, set: row.id)
+    await store.start(workout)
+    await store.update(undo: "delete") { $0.exercises.removeAll() }
+    await store.recordVideo("before-undo", for: target)
+    await store.undo()
+    #expect(store.active?.sets.first?.videoAssetID == "before-undo")
+    _ = await store.finish(all: true)
+    await store.reopen(try #require(store.ledger.history.first))
+    await store.recordVideo("original", for: target)
+    #expect(store.active?.sets.first?.videoAssetID == "original")
+    await store.discard()
+    #expect(store.ledger.workout(workout.id)?.sets.first?.videoAssetID == "original")
+    await store.reopen(try #require(store.ledger.history.first))
+    _ = await store.finish(all: true)
+    await store.recordVideo("late", for: target)
+    #expect(store.ledger.workout(workout.id)?.sets.first?.videoAssetID == "late")
   }
 }

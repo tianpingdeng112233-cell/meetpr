@@ -130,7 +130,7 @@ extension SelfTrainPushTests {
       token: { "test" })
     defer { store.stop() }
     let pending = Pending()
-    pending.pendingRoute = .bindAccepted
+    pending.pendingRoute = .bindAccepted(studentID: nil)
     await store.routePush(pending)
     #expect(store.coachVisible)
     #expect(pending.pendingRoute == nil)
@@ -225,5 +225,76 @@ extension SelfTrainPushTests {
     await store.retryFailedBindingForChat(gate)
     #expect(gate.state == .bound(request))
     #expect(store.visibleRoute(message) == message)
+  }
+}
+
+extension SelfTrainPushTests {
+  @Test func cameraDefersBindingChatAndPlansUntilDismissal() async {
+    let student = UUID()
+    let routes: [PushRouteIntent] = [
+      .bindAccepted(studentID: nil), .chatMessage(conversationID: UUID()),
+      .planShifted(studentID: student, planID: UUID()),
+      .planShiftUndone(studentID: student, planID: UUID()),
+      .planUpdated(studentID: student, planID: UUID()),
+      .planPublished(studentID: student, planID: UUID()),
+    ]
+    for route in routes {
+      let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: file) }
+      let seed = SelfDemo.regular.seed()
+      let store = SelfTrainStore(
+        student: student, file: file, api: SelfDemo.client(seed), seed: seed, token: { "test" })
+      defer { store.stop() }
+      let pending = Pending()
+      store.cameraPresented = true
+      pending.pendingRoute = route
+      await store.routePush(pending) { _ in true }
+      #expect(!store.coachVisible)
+      #expect(pending.pendingTap == route)
+      await store.cameraDismissed()
+      #expect(store.coachVisible)
+      #expect(
+        store.visibleRoute(pending.pendingTap)
+          == (route == .bindAccepted(studentID: nil) ? nil : route))
+    }
+  }
+
+  @Test(arguments: [true, false])
+  func deferredTapExpiresOnStopOrReplacement(stop: Bool) async {
+    let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let seed = SelfDemo.regular.seed()
+    let store = SelfTrainStore(
+      student: UUID(), file: file, api: SelfDemo.client(seed), seed: seed, token: { "test" })
+    defer { store.stop() }
+    let pending = Pending()
+    store.cameraPresented = true
+    pending.pendingRoute = .bindAccepted(studentID: nil)
+    await store.routePush(pending)
+    if stop { store.stop() } else { pending.pendingRoute = .bindAccepted(studentID: nil) }
+    await store.cameraDismissed()
+    #expect(!store.coachVisible)
+    if !stop { #expect(pending.pendingTap == .bindAccepted(studentID: nil)) }
+  }
+}
+
+extension SelfTrainPushTests {
+  @Test(arguments: [true, false])
+  func acceptedBindingBelongsToRecipient(matches: Bool) async {
+    let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let seed = SelfDemo.regular.seed()
+    let store = SelfTrainStore(
+      student: UUID(), file: file, api: SelfDemo.client(seed), seed: seed, token: { "test" })
+    defer { store.stop() }
+    let recipient = matches ? store.student : UUID()
+    let payload = PushPayloadValues(kind: "bind_accepted", studentID: recipient.uuidString)
+    let pending = Pending()
+    pending.pendingRoute = PushPayloadParser.route(from: payload)
+    #expect(pending.pendingRoute == .bindAccepted(studentID: recipient))
+    await store.routePush(pending)
+    #expect(pending.pendingTap == nil)
+    #expect(store.coachVisible == matches)
+    #expect(!store.coachIntent)
   }
 }

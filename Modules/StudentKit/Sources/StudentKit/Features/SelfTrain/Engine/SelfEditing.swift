@@ -36,11 +36,34 @@ extension SelfWorkout {
   }
 }
 
+struct SelfVideoTarget: Sendable {
+  let student: UUID
+  let workout: UUID
+  let resumeID: UUID?
+  let set: UUID
+
+  init(student: UUID, workout: SelfWorkout, set: UUID) {
+    self.student = student
+    self.workout = workout.id
+    resumeID = workout.resumeIDs?.last
+    self.set = set
+  }
+}
+
 extension SelfTrainStore {
-  func recordVideo(_ identifier: String, for setID: UUID) async {
-    await update { workout in
-      workout.edit(setID) { $0.videoAssetID = identifier }
+  func recordVideo(_ identifier: String, for target: SelfVideoTarget) async {
+    guard target.student == student, !stopped else { return }
+    await transact { state in
+      if state.activeID == target.workout {
+        let original = state.resumedFrom?.attachVideo(identifier, to: target)
+        return state.active?.attachVideo(identifier, to: target) == true || original == true
+      }
+      return state.workouts[target.workout]?.attachVideo(identifier, to: target) == true
     }
+    // A deleted row may survive only in the undo snapshot.
+    undoSource?.attachVideo(identifier, to: target)
+    restore?.attachVideo(identifier, to: target)
+    unsavedEdit?.attachVideo(identifier, to: target)
   }
 
   func restSeconds(_ id: UUID?) -> Int {

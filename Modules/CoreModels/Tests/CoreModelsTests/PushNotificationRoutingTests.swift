@@ -4,7 +4,10 @@ import Testing
 @testable import CoreModels
 
 @Test func bindAcceptedPushRequestsAnAuthoritativeBindingRefresh() {
-  #expect(PushPayloadParser.route(from: PushPayloadValues(kind: "bind_accepted")) == .bindAccepted)
+  let legacy = PushPayloadValues(kind: "bind_accepted")
+  #expect(PushPayloadParser.route(from: legacy) == .bindAccepted(studentID: nil))
+  let invalid = PushPayloadValues(kind: "bind_accepted", studentID: "bad")
+  #expect(PushPayloadParser.route(from: invalid) == nil)
   #expect(PushForegroundPresentation.policy(for: "bind_accepted") == .bannerAndSound)
 }
 

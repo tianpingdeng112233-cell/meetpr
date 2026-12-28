@@ -3,7 +3,8 @@ import DesignSystem
 import SwiftUI
 
 struct SelfCapture: Identifiable {
-  let id: UUID
+  var id: UUID { target.set }
+  let target: SelfVideoTarget
   let badge: VideoBadgeInfo
 }
 
@@ -59,8 +60,10 @@ struct SelfSetLine: View {
           return
         }
         cell = nil
+        guard let workout = store.active else { return }
+        store.cameraPresented = true
         filming = SelfCapture(
-          id: row.id,
+          target: SelfVideoTarget(student: store.student, workout: workout, set: row.id),
           badge: VideoBadgeInfo(
             exerciseName: store.ledger.label(move.id),
             weightKg: row.weight, reps: row.reps))

@@ -19,11 +19,11 @@ import Observation
   let ring: RestRingSession
   @ObservationIgnored var ringTrigger: SelfRingTrigger?
   private(set) var ledger: SelfLedger
-  private var unsavedEdit: SelfWorkout?
+  var unsavedEdit: SelfWorkout?
   private var writeFailed = false
   var storageError: Bool { writeFailed || unsavedEdit != nil }
   var needsSyncWarning: Bool { storageError || !ledger.dirty.isEmpty }
-  private var unreadable = false
+  private(set) var unreadable = false
   var choice = false
   var coachIntent = false
   var stopped = false
@@ -50,6 +50,8 @@ import Observation
       || !ledger.dirtyEntries.isEmpty
   }
   var canStart: Bool { active?.checked.isEmpty != false }
+  @ObservationIgnored var cameraPresented = false
+  @ObservationIgnored var cameraPush: (pending: any StudentPushRouting, revision: Int)?
   var chatPush: SelfChatPush?
   var picker: SelfPickerRequest? {
     didSet { if picker != oldValue { cancelChatPush() } }
@@ -128,19 +130,24 @@ import Observation
   func loadDetails() async -> Bool {
     await acquire()
     defer { release() }
-    guard !stopped, !unreadable else { return false }
-    if loadedDetails { return true }
+    guard !stopped else { return false }
+    if loadedDetails && !unreadable { return true }
     do {
-      if let (state, index) = try await disk.read() {
-        ledger = state
-        latestMoves = index
+      if let saved = try await disk.read() {
+        if saved.repaired { notify(selfText("storage.failed")) }
+        persisted = true
+        ledger = saved.ledger
+        latestMoves = saved.index ?? [:]
         performanceVersion += 1
       } else if persisted {
         throw CocoaError(.fileReadCorruptFile)
       }
       loadedDetails = true
+      unreadable = false
+      writeFailed = false
       return true
     } catch {
+      unreadable = true
       writeFailed = true
       return false
     }
@@ -157,10 +164,6 @@ import Observation
   func exportRows() async throws -> [String] {
     await finishEdits()
     return try await disk.export(loadedDetails ? ledger : nil)
-  }
-
-  func configureRing() {
-    ring.configure(student: student, preferences: UserDefaultsRestTimerSettingsStore())
   }
 
   @discardableResult func commit(_ change: (inout SelfLedger) -> Void) async -> Bool {
@@ -382,6 +385,8 @@ extension SelfTrainStore {
 
   func stop() {
     stopped = true
+    cameraPush = nil
+    cameraPresented = false
     cancelChatPush()
     cancelExit()
     coachedSession = nil

@@ -86,7 +86,6 @@ struct SelfTraining: View {
       }
     }
     .onChange(of: history != nil) { store.cancelChatPush() }
-    .onChange(of: filming != nil) { store.cancelChatPush() }
     .sheet(item: $history) { move in SelfExerciseHistory(store: store, id: move.id) }
     .overlay {
       if let confirmation {
@@ -100,14 +99,18 @@ struct SelfTraining: View {
       }
     }
     #if os(iOS)
-      .fullScreenCover(item: $filming) { capture in
+      .fullScreenCover(item: $filming, onDismiss: cameraDismissed) { capture in
         SelfCamera(capture: capture) { identifier in
-          store.enqueue { await store.recordVideo(identifier, for: capture.id) }
+          store.enqueue { await store.recordVideo(identifier, for: capture.target) }
           await store.finishEdits()
-          store.notify(selfText("workout.savedVideo"))
+          if !store.stopped && !store.undoable { store.notify(selfText("workout.savedVideo")) }
         }
       }
     #endif
+  }
+
+  private func cameraDismissed() {
+    Task { await store.cameraDismissed() }
   }
 
   private func finish(all: Bool) {

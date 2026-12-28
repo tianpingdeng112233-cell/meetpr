@@ -206,7 +206,7 @@ extension SelfTrainStore {
 
   private func prepareForRefresh(launch: Bool, foreground: Bool, now: Date) async -> Bool {
     let lifecycle = launch || foreground
-    if ledger.mode == .independent || (lifecycle && ledger.needsRecovery == true) {
+    if unreadable || ledger.mode == .independent || (lifecycle && ledger.needsRecovery == true) {
       guard await loadDetails() else { return false }
     }
     if lifecycle {

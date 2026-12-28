@@ -53,7 +53,7 @@ struct SelfTrainRecovery: View {
   let store: SelfTrainStore
 
   var body: some View {
-    if store.ledger.hasSelfTraining {
+    if store.ledger.available, store.ledger.everSelf == true {
       Button(SelfModeDTO.independent.label) {
         store.enqueue { await store.choose(.independent) }
       }

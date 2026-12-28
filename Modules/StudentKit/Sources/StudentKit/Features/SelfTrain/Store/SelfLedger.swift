@@ -10,6 +10,7 @@ struct SelfLedger: Codable, Sendable {
     var coached = false
   }
   private enum CodingKeys: CodingKey {
+    case everSelf
     case slots, mode, available, needsChoice, modePending, days, entries, dirtyDays, dirtyEntries
     case needsRecovery, active, resumedFrom, dirty, deletions, cursor, completeAll, reflectionEdit,
       deferred
@@ -27,7 +28,10 @@ struct SelfLedger: Codable, Sendable {
   private var deferred: [UUID: Remote]?
   var reflectionEdit: ReflectionEdit?
   var slots = Slots()
-  var mode = SelfModeDTO.coached
+  var everSelf: Bool?
+  var mode = SelfModeDTO.coached {
+    didSet { if mode == .independent { everSelf = true } }
+  }
   var available = false
   var needsChoice = false
   var modePending = false
@@ -47,13 +51,7 @@ struct SelfLedger: Codable, Sendable {
   var deletions: [UUID: Int] = [:]
   var cursor = 0
   var completeAll = false
-  /// Students who never trained on their own keep the coached error page as it was.
-  /// The history itself may not be loaded here, so rely on the manifest.
-  var hasSelfTraining: Bool {
-    available
-      && (modePending || active != nil || !days.isEmpty || !entries.isEmpty || cursor > 0
-        || !dirty.isEmpty)
-  }
+
   func revision(of id: UUID) -> Int? {
     workout(id)?.revision ?? dirty[id] ?? deletions[id]
   }
@@ -116,13 +114,17 @@ struct SelfLedger: Codable, Sendable {
       }
       return
     }
-    if let old = workout(id) { dirty[id] = old.revision + 1 }
+    if let old = workout(id) {
+      // Keep explicit deletes distinguishable from a lost body during disk recovery.
+      dirty[id] = old.revision + 1
+      deletions[id] = dirty[id]
+    }
     if activeID == id { active = nil } else { workouts[id] = nil }
   }
 
   mutating func merge(_ change: SelfChangeDTO, conflict: Bool = false) {
     let id = change.id
-    if let deleted = deletions[id], change.revision <= deleted { return }
+    if dirty[id] == nil, let deleted = deletions[id], change.revision <= deleted { return }
     if !conflict {
       guard change.revision > (workout(id)?.revision ?? 0) else { return }
       if let pending = dirty[id] {

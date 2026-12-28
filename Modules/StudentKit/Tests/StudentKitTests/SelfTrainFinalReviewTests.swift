@@ -87,11 +87,6 @@ func coachedReloadPreservesOpenRingSettings(first: Bool) throws {
     token: { "test" })
   defer { legacy.stop() }
   #expect(try SelfTrainRecovery(store: legacy).inspect().findAll(ViewType.Button.self).isEmpty)
-  var ledger = SelfLedger()
-  ledger.available = true
-  #expect(!ledger.hasSelfTraining)
-  ledger.modePending = true
-  #expect(ledger.hasSelfTraining)
 }
 
 @MainActor @Test(arguments: [true, false])
@@ -182,4 +177,53 @@ func restExpiryPreservesDeletionUndo(removeMove: Bool) async throws {
   ring.settings.mainSeconds = 255
   ring.updatePresentationContext(isTrainable: false, hasOtherPresentation: true)
   #expect(saved.mainSeconds == 255)
+}
+
+@MainActor @Test(arguments: [true, false])
+func offlineRecoveryRequiresPriorSelfMode(previouslySelf: Bool) async throws {
+  let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: file) }
+  let student = UUID()
+  var seed = SelfLedger()
+  seed.available = true
+  let store = SelfTrainStore(
+    student: student, file: file, api: SelfDemo.client(seed), seed: seed,
+    token: {
+      guard previouslySelf else { throw URLError(.notConnectedToInternet) }
+      return "test"
+    })
+  defer { store.stop() }
+  if previouslySelf {
+    await store.choose(.independent)
+    await store.flush()
+  }
+  await store.choose(.coached)
+  await store.flush()
+  #expect(store.ledger.modePending != previouslySelf)
+  let cold = SelfTrainStore(
+    launching: student, file: file, api: SelfDemo.client(seed),
+    token: { throw URLError(.notConnectedToInternet) })
+  defer { cold.stop() }
+  await cold.refresh(launch: true)
+  #expect(!cold.loadedDetails)
+  let buttons = try SelfTrainRecovery(store: cold).inspect().findAll(ViewType.Button.self)
+  #expect(buttons.count == (previouslySelf ? 1 : 0))
+}
+
+@MainActor @Test func serverSelfModeSurvivesCoachedMetadataWrite() async throws {
+  let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: file) }
+  let student = UUID()
+  let api = SelfDemo.client(SelfDemo.regular.seed())
+  let store = SelfTrainStore(launching: student, file: file, api: api, token: { "test" })
+  await store.refresh(launch: true)
+  #expect(store.ledger.mode == .independent)
+  store.stop()
+  let next = SelfTrainStore(launching: student, file: file, api: api, token: { "test" })
+  defer { next.stop() }
+  await next.choose(.coached)
+  await next.flush()
+  let storage = SelfStorage(directory: file)
+  #expect(try storage.mode()?.everSelf == true)
+  #expect(try storage.load()?.everSelf == true)
 }

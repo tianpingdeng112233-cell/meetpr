@@ -22,7 +22,7 @@ public enum PushRouteIntent: Equatable, Sendable {
   case bindRequest(requestID: UUID)
   /// Refresh the authenticated student's binding from the server. Payload
   /// identifiers never authorize or select a coach locally.
-  case bindAccepted
+  case bindAccepted(studentID: UUID?)
   case planShift(studentID: UUID, planID: UUID)
   case planShifted(studentID: UUID, planID: UUID)
   case planShiftUndone(studentID: UUID, planID: UUID)
@@ -73,7 +73,8 @@ public enum PushPayloadParser {
     case .bindRequest:
       return bindRoute(from: payload)
     case .bindAccepted:
-      return .bindAccepted
+      guard let recipient = payload.studentID else { return .bindAccepted(studentID: nil) }
+      return uuid(recipient).map { .bindAccepted(studentID: $0) }
     case .planShift:
       return planRoute(from: payload, kind: kind)
     case .planShifted, .planShiftUndone, .planUpdated, .planPublished:

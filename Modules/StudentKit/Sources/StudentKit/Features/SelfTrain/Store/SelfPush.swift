@@ -29,12 +29,32 @@ import Observation
 }
 
 extension SelfTrainStore {
+  func cameraDismissed() async {
+    cameraPresented = false
+    guard let tap = cameraPush else { return }
+    cameraPush = nil
+    guard !stopped, tap.revision == tap.pending.pendingRouteRevision else { return }
+    await openCoach(for: tap.pending)
+  }
+
+  private func openCoach(for pending: any StudentPushRouting) async {
+    guard let route = pending.pendingTap else { return }
+    if cameraPresented {
+      cameraPush = (pending, pending.pendingRouteRevision)
+      return
+    }
+    // BindGate owns the welcome decision. Other routes continue to the coached tab.
+    if case .bindAccepted = route { pending.consumePendingRoute(route) }
+    await goToCoach()
+  }
+
   func routePush(
     _ pending: any StudentPushRouting,
     verifyChat: @escaping @MainActor (UUID) async throws -> Bool = { _ in false }
   ) async {
     guard let route = pending.pendingTap, !stopped, !Task.isCancelled else { return }
     chatPush = nil
+    cameraPush = nil
     switch route {
     case .planShifted(let id, _), .planShiftUndone(let id, _), .planUpdated(let id, _),
       .planPublished(let id, _):
@@ -42,11 +62,13 @@ extension SelfTrainStore {
         pending.consumePendingRoute(route)
         return
       }
-      await goToCoach()
-    case .bindAccepted:
-      // BindGate reloads from bindingRefreshRevision and owns the spec 095 welcome decision.
-      pending.consumePendingRoute(route)
-      await goToCoach()
+      await openCoach(for: pending)
+    case .bindAccepted(let id):
+      if let id, id != student {
+        pending.consumePendingRoute(route)
+        return
+      }
+      await openCoach(for: pending)
     case .chatMessage(let id):
       let tap = SelfChatPush(pending, conversation: id, verify: verifyChat)
       chatPush = tap
@@ -116,6 +138,6 @@ extension SelfTrainStore {
     }
     tap.verified = true
     tap.waiting = false
-    await goToCoach()
+    await openCoach(for: tap.pending)
   }
 }
