@@ -42670,29 +42670,6 @@
         }
       }
     },
-    "student.selfTrain.history.coachTag": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跟教练"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "With a coach"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跟教練"
-          }
-        }
-      }
-    },
     "student.selfTrain.history.again": {
       "extractionState": "manual",
       "localizations": {

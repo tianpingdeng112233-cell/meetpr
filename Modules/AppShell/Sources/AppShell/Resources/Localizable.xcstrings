@@ -2100,19 +2100,19 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "教练的计划用到了新内容（比如「自选重量」），这个版本显示不了。更新到最新版后，训练记录和计划都在，不会丢。"
+            "value": "这个版本太旧，有些内容显示不了。更新到最新版后，训练记录和计划都在，不会丢。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "教練的課表用到了新內容（比如「自選重量」），這個版本顯示不了。更新到最新版後，訓練記錄和課表都在，不會丟。"
+            "value": "這個版本太舊，有些內容顯示不了。更新到最新版後，訓練記錄和課表都在，不會丟。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your coach’s plan uses new features (such as free weight selection) that this version cannot display. Update to the latest version; your training records and plans will be kept."
+            "value": "This version is too old to display some content. Update to the latest version; your training records and plans will be kept."
           }
         }
       }

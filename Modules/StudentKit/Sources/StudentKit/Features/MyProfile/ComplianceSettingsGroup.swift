@@ -137,14 +137,22 @@ struct ComplianceRow: View {
   }
 }
 
-private struct ComplianceHelpView: View {
+struct ComplianceHelpView: View {
+  @Environment(SelfTrainStore.self) private var selfTrain: SelfTrainStore?
   @State private var showReceipt = false
+
+  static func topics(for selfTrain: SelfTrainStore?) -> [String] {
+    let common = ["video", "phone", "data"]
+    return selfTrain?.ledger.mode == .independent ? common : ["bind"] + common
+  }
+
   var body: some View {
+    let topics = Self.topics(for: selfTrain)
     ProfilePage(title: ComplianceStrings.text("help")) {
       ProfileSettingsHeading(text: ComplianceStrings.text("faq"))
       MyProfileGroupCard {
-        ForEach(["bind", "video", "phone", "data"], id: \.self) { topic in
-          if topic != "bind" { MyProfileDivider() }
+        ForEach(topics, id: \.self) { topic in
+          if topic != topics.first { MyProfileDivider() }
           ComplianceRow(
             title: ComplianceStrings.text("faq.\(topic).question"),
             subtitle: ComplianceStrings.text("faq.\(topic).answer"), showsChevron: false)
