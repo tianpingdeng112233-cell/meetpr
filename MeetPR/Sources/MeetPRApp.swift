@@ -569,7 +569,12 @@ struct MeetPRApp: App {
 /// Spec 110 layout fixtures (`--plan-handoff-demo current|joined`) take over the
 /// demo student's plan and start from empty logs; otherwise the regular seed applies.
 private func demoStudentPlans(store: InMemoryPlanStore) -> any StudentPlanRepository {
-  PlanHandoffDemoScenario.repository() ?? InMemoryStudentPlanRepository(store: store)
+  #if DEMO_MODE && DEMO_USER_STUDENT
+    if ProcessInfo.processInfo.arguments.contains("-update-notes") {
+      return InMemoryStudentPlanRepository(store: store, showsUpdateNotes: true)
+    }
+  #endif
+  return PlanHandoffDemoScenario.repository() ?? InMemoryStudentPlanRepository(store: store)
 }
 
 private func demoStudentLogs(

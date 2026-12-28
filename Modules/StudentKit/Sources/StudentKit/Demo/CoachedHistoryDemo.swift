@@ -207,12 +207,10 @@ public struct CoachedHistoryDemo: StudentPlanRepository, ExerciseCatalogReading,
   }
 }
 
-/// Dates stay fixed here. The cards still need somewhere to ask whether they were seen.
+/// Dates stay fixed in this demo.
 extension CoachedHistoryDemo: WeekDateRepository {
   func saveTrainingDates(_ batch: WeekDateBatch, studentID: UUID) async throws -> WeekDateResponse {
     throw APIError.httpStatus(409, Data())
   }
 
-  func seenTrainingIntros(studentID: UUID) async throws -> Set<TrainingIntro> { [] }
-  func markTrainingIntroSeen(_ intro: TrainingIntro, studentID: UUID) async throws {}
 }

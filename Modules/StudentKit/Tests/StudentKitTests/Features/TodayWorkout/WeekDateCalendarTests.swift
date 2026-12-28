@@ -212,22 +212,6 @@ extension TrainingWeekCalendarTests {
   }
 }
 
-extension TrainingWeekCalendarTests {
-  @Test func introFindsOnlyFreeDatesInExtensionFromToday() throws {
-    let first = try Date("2026-12-21T00:00:00Z", strategy: .iso8601)
-    let days = (0...34).map { offset in
-      let date = TrainingSequenceLayout.adding(days: offset, to: first)
-      return StudentPlanDay(
-        id: UUID(), weekNumber: offset / 7 + 1, dayOfWeek: offset % 7 + 1,
-        date: date, completedAt: offset == 0 ? nil : date, exercises: [])
-    }
-    let page = TrainingSequenceLayout.page(days: days, selectedDayID: days[0].id)
-    let window = TrainingDateWindow(from: first, to: nil)
-    #expect(!page.hasMovableDay(window: window, today: first))
-    #expect(page.hasMovableDay(window: window, today: days[28].date))
-  }
-}
-
 extension TodayWorkoutWeekDateTests {
   @Test func calendarRechecksAvailabilityWhenOtherWorkoutsFinishOrWindowShrinks() throws {
     let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore())

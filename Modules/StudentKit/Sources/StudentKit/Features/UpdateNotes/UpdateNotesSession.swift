@@ -1,0 +1,160 @@
+import Foundation
+import Observation
+import RepositoryContracts
+
+protocol UpdateNotesRepository: Sendable {
+  func seenUpdateNumber(studentID: UUID) async throws -> Int
+  func markUpdateSeen(_ number: Int, studentID: UUID) async throws
+  func hasTraining(studentID: UUID, before today: String) async throws -> Bool
+}
+
+/// Retain even unsuccessful checks across tab rebuilds and sign-ins in this process.
+@MainActor
+final class UpdateLaunch {
+  static let shared = UpdateLaunch()
+  var consumed = false
+  var checks: [UUID: Task<Bool, Never>] = [:]
+}
+
+@MainActor @Observable
+final class UpdateNotesSession {
+  private let studentID: UUID
+  private let repository: (any UpdateNotesRepository)?
+  private let defaults: UserDefaults
+  private let launch: UpdateLaunch
+  private let demo: Bool
+  private(set) var ready = false
+  private(set) var pages: [UpdateNote] = []
+  var isPresented: Bool { !pages.isEmpty }
+
+  convenience init(studentID: UUID, plans: any StudentPlanRepository) {
+    self.init(
+      studentID: studentID, repository: plans as? any UpdateNotesRepository,
+      defaults: .standard, launch: .shared,
+      demo: (plans as? InMemoryStudentPlanRepository)?.showsUpdateNotes == true)
+  }
+
+  init(
+    studentID: UUID, repository: (any UpdateNotesRepository)?, defaults: UserDefaults,
+    launch: UpdateLaunch, demo: Bool = false
+  ) {
+    self.studentID = studentID
+    self.repository = repository
+    self.defaults = defaults
+    self.launch = launch
+    self.demo = demo
+  }
+
+  private var confirmedKey: String { "meetpr.updates.confirmed.\(studentID)" }
+  private var pendingKey: String { "meetpr.updates.pending.\(studentID)" }
+  private var seen: Int {
+    demo ? 0 : max(defaults.integer(forKey: confirmedKey), defaults.integer(forKey: pendingKey))
+  }
+
+  func prepare(storage: (any SetSyncStorage)? = nil, selfTrain: SelfTrainStore? = nil) async {
+    if demo {
+      ready = true
+      return
+    }
+    guard let repository else { return }
+    if launch.checks[studentID] == nil {
+      launch.checks[studentID] = Task {
+        await check(repository, storage: storage, selfTrain: selfTrain)
+      }
+    }
+    ready = await launch.checks[studentID]?.value == true
+  }
+
+  private func check(
+    _ repository: any UpdateNotesRepository, storage: (any SetSyncStorage)?,
+    selfTrain: SelfTrainStore?
+  ) async -> Bool {
+    await sendPending()
+    guard let latest = UpdateNote.manifest.map(\.number).max(), latest > seen else { return false }
+    do {
+      let remote = try await repository.seenUpdateNumber(studentID: studentID)
+      confirm(remote)
+      guard latest > seen else { return false }
+      let today = SelfClock.day(.now)
+      // Snapshot pending records before the server read. Startup sync can drain both queues.
+      let local = try await hasPendingTraining(
+        storage: storage, selfTrain: selfTrain, before: today)
+      if try await repository.hasTraining(studentID: studentID, before: today) || local {
+        return true
+      }
+      // First-time users should never need to catch up on older releases.
+      defaults.set(latest, forKey: pendingKey)
+      await sendPending()
+    } catch {
+      // An incomplete response cannot distinguish a new account from an existing one.
+    }
+    return false
+  }
+
+  private func hasPendingTraining(
+    storage: (any SetSyncStorage)?, selfTrain: SelfTrainStore?, before today: String
+  ) async throws -> Bool {
+    if let data = try storage?.read(account: studentID, name: "sets") {
+      let records = try JSONDecoder().decode([PendingSetRecord].self, from: data)
+      if records.contains(where: {
+        $0.studentID == studentID && $0.isPending && !$0.deleting && !$0.rejected
+          && $0.loggedDate < today
+      }) {
+        return true
+      }
+    }
+    guard let selfTrain else { return false }
+    guard selfTrain.student == studentID, !selfTrain.unreadable else { throw CancellationError() }
+    if selfTrain.ledger.needsRecovery == true, !selfTrain.loadedDetails {
+      guard await selfTrain.loadDetails() else { throw CancellationError() }
+    }
+    let ledger = selfTrain.ledger
+    return ledger.dirty.keys.contains { id in
+      guard let workout = ledger.workout(id) else { return false }
+      return workout.day < today && !workout.checked.isEmpty
+    } || (ledger.active.map { $0.day < today && !$0.checked.isEmpty } ?? false)
+  }
+
+  func unbind() { pages = [] }
+
+  func consider(
+    eligible: Bool, bound: Bool, planPresented: Bool, planReserved: Bool = false,
+    coached: Bool = true
+  ) {
+    if planPresented { launch.consumed = true }
+    guard eligible, coached, bound || demo, !planPresented, !planReserved || demo else {
+      pages = []
+      return
+    }
+    guard ready, !launch.consumed else { return }
+    let student = UpdateAudienceState(coached: coached, bound: bound || demo, hasHistory: true)
+    pages = UpdateNote.unread(UpdateNote.manifest, through: seen, for: student)
+    if isPresented { launch.consumed = true }
+  }
+
+  func acknowledge() async {
+    guard let number = pages.map(\.number).max() else { return }
+    pages = []
+    guard !demo, number > seen else { return }
+    defaults.set(number, forKey: pendingKey)
+    await sendPending()
+  }
+
+  private func sendPending() async {
+    let number = defaults.integer(forKey: pendingKey)
+    guard let repository, number > 0 else { return }
+    do {
+      try await repository.markUpdateSeen(number, studentID: studentID)
+      confirm(number)
+    } catch {
+      // Includes 400 on older servers. The pending number is already read on this device.
+    }
+  }
+
+  private func confirm(_ number: Int) {
+    if number > defaults.integer(forKey: confirmedKey) {
+      defaults.set(number, forKey: confirmedKey)
+    }
+    if number >= defaults.integer(forKey: pendingKey) { defaults.removeObject(forKey: pendingKey) }
+  }
+}

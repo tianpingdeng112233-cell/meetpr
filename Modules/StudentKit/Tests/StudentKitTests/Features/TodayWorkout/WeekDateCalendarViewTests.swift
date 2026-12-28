@@ -48,15 +48,6 @@ extension TodayWorkoutWeekDateTests {
     #expect(model.displayedPlan?.days[1].date == dates[3])
   }
 
-  @Test func introductionShowsNewCopyAndCanBeDismissed() throws {
-    var dismissed = false
-    let card = WeekDateIntro { dismissed = true }
-    _ = try card.inspect().find(text: StudentStrings.localized(.dateCalendarTitle))
-    _ = try card.inspect().find(text: StudentStrings.localized(.dateCalendarDetail))
-    try card.inspect().find(button: StudentStrings.localized(.weekDatesOk)).tap()
-    #expect(dismissed)
-  }
-
   @Test func previewReschedulesOnlyChangedCirclesAndCapsDuration() {
     let timing = WeekDateTiming()
     let first = timing.interval(index: 0, count: 9, movesSource: true)
