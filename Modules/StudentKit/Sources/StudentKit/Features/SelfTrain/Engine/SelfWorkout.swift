@@ -114,18 +114,12 @@ struct SelfWorkout: Codable, Identifiable, Sendable, Equatable {
     exercises.editSet(id, change)
   }
 
-  @discardableResult
-  mutating func attachVideo(_ identifier: String, to target: SelfVideoTarget) -> Bool {
-    guard id == target.workout else { return false }
-    if let resume = target.resumeID, resumeIDs?.contains(resume) != true { return false }
-    var found = false
-    func attach(_ row: inout SelfSet) {
-      row.videoAssetID = identifier
-      found = true
-    }
+  mutating func attachVideo(_ identifier: String, to target: SelfVideoTarget) {
+    guard id == target.workout else { return }
+    if let resume = target.resumeID, resumeIDs?.contains(resume) != true { return }
+    func attach(_ row: inout SelfSet) { row.videoAssetID = identifier }
     edit(target.set, attach)
     if day == SelfClock.day(.now) { resumeExercises?.editSet(target.set, attach) }
-    return found
   }
 
   mutating func check(_ id: UUID, at date: Date, rest seconds: Int, keepChecked: Bool = false) {

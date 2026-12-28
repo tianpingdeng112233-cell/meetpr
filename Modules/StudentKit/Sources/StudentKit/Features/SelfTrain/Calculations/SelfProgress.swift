@@ -133,6 +133,7 @@ extension SelfTrainStore {
       guard state.days.count < 50 else { return false }
       guard let day = create(state) else { return false }
       guard !state.days.contains(where: { $0.id == day.id }) else { return false }
+      state.deletedDays?.remove(day.id)
       state.days.append(day)
       state.days.sort { $0.position < $1.position }
       state.dirtyDays.insert(day.id)

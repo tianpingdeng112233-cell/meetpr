@@ -28,24 +28,38 @@ import Observation
   }
 }
 
+struct DeferredCoach {
+  let push: (any StudentPushRouting)?
+  let revision: Int?
+  let upload: PendingUploadFailure?
+}
+
 extension SelfTrainStore {
   func cameraDismissed() async {
     cameraPresented = false
-    guard let tap = cameraPush else { return }
-    cameraPush = nil
-    guard !stopped, tap.revision == tap.pending.pendingRouteRevision else { return }
-    await openCoach(for: tap.pending)
+    guard let next = deferredCoach else { return }
+    deferredCoach = nil
+    guard next.revision == next.push?.pendingRouteRevision else { return }
+    await goToCoach(push: next.push, upload: next.upload)
   }
 
-  private func openCoach(for pending: any StudentPushRouting) async {
-    guard let route = pending.pendingTap else { return }
+  func goToCoach(push: (any StudentPushRouting)? = nil, upload: PendingUploadFailure? = nil) async {
+    guard !stopped else { return }
+    cancelChatPush()
     if cameraPresented {
-      cameraPush = (pending, pending.pendingRouteRevision)
+      // Superseded destinations must not fire when the coached tree becomes visible.
+      if let old = deferredCoach, let prior = old.push, prior !== push,
+        prior.pendingRouteRevision == old.revision, let route = prior.pendingTap
+      {
+        prior.consumePendingRoute(route)
+      }
+      if let prior = deferredCoach?.upload, prior !== upload { _ = prior.consume(for: student) }
+      deferredCoach = .init(push: push, revision: push?.pendingRouteRevision, upload: upload)
       return
     }
-    // BindGate owns the welcome decision. Other routes continue to the coached tab.
-    if case .bindAccepted = route { pending.consumePendingRoute(route) }
-    await goToCoach()
+    if let route = push?.pendingTap, case .bindAccepted = route { push?.consumePendingRoute(route) }
+    coachIntent = true
+    if ledger.mode != .coached || choice { await choose(.coached) }
   }
 
   func routePush(
@@ -54,7 +68,6 @@ extension SelfTrainStore {
   ) async {
     guard let route = pending.pendingTap, !stopped, !Task.isCancelled else { return }
     chatPush = nil
-    cameraPush = nil
     switch route {
     case .planShifted(let id, _), .planShiftUndone(let id, _), .planUpdated(let id, _),
       .planPublished(let id, _):
@@ -62,13 +75,13 @@ extension SelfTrainStore {
         pending.consumePendingRoute(route)
         return
       }
-      await openCoach(for: pending)
+      await goToCoach(push: pending)
     case .bindAccepted(let id):
       if let id, id != student {
         pending.consumePendingRoute(route)
         return
       }
-      await openCoach(for: pending)
+      await goToCoach(push: pending)
     case .chatMessage(let id):
       let tap = SelfChatPush(pending, conversation: id, verify: verifyChat)
       chatPush = tap
@@ -138,6 +151,6 @@ extension SelfTrainStore {
     }
     tap.verified = true
     tap.waiting = false
-    await openCoach(for: tap.pending)
+    await goToCoach(push: tap.pending)
   }
 }

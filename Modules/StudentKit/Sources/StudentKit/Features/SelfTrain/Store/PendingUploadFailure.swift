@@ -41,6 +41,6 @@ import Observation
 
 extension SelfTrainStore {
   func routeUploadFailure(_ navigation: PendingUploadFailure) async {
-    if navigation.claim(for: student) { await goToCoach() }
+    if navigation.claim(for: student) { await goToCoach(upload: navigation) }
   }
 }

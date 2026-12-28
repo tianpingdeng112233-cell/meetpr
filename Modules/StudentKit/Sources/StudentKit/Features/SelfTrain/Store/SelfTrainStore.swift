@@ -45,13 +45,10 @@ import Observation
   private(set) var performanceVersion = 0
   var active: SelfWorkout? { ledger.active }
   var editingWorkout: SelfWorkout? { unsavedEdit ?? active }
-  var pending: Bool {
-    !ledger.dirty.isEmpty || ledger.modePending || !ledger.dirtyDays.isEmpty
-      || !ledger.dirtyEntries.isEmpty
-  }
   var canStart: Bool { active?.checked.isEmpty != false }
   @ObservationIgnored var cameraPresented = false
-  @ObservationIgnored var cameraPush: (pending: any StudentPushRouting, revision: Int)?
+  @ObservationIgnored var deferredCoach: DeferredCoach?
+  @ObservationIgnored var pendingVideos: [(SelfVideoTarget, String)] = []
   var chatPush: SelfChatPush?
   var picker: SelfPickerRequest? {
     didSet { if picker != oldValue { cancelChatPush() } }
@@ -180,9 +177,11 @@ import Observation
     guard !stopped, !unreadable else { return false }
     var copy = ledger
     guard change(&copy) else { return false }
+    applyPendingVideos(to: &copy)
     do {
       let saved = try await disk.save(
         copy, previous: ledger, persisted: persisted, modeOnly: !loadedDetails)
+      pendingVideos = []
       copy = saved.ledger
       persisted = true
       writeFailed = false
@@ -205,7 +204,6 @@ import Observation
       return false
     }
   }
-
 }
 
 extension SelfTrainStore {
@@ -311,7 +309,6 @@ extension SelfTrainStore {
     notify(selfText("workout.discarded"))
     schedule(immediate: true)
   }
-
 }
 
 extension SelfTrainStore {
@@ -320,6 +317,7 @@ extension SelfTrainStore {
     let saved = await transact { state in
       guard let index = state.days.firstIndex(where: { $0.id == day.id }) else { return false }
       deleted = state.days.remove(at: index)
+      state.deletedDays = (state.deletedDays ?? []).union([day.id])
       state.dirtyDays.insert(day.id)
       return true
     }
@@ -385,7 +383,8 @@ extension SelfTrainStore {
 
   func stop() {
     stopped = true
-    cameraPush = nil
+    deferredCoach = nil
+    pendingVideos = []
     cameraPresented = false
     cancelChatPush()
     cancelExit()

@@ -30,12 +30,6 @@ extension SelfTrainStore {
     schedule(immediate: true)
   }
 
-  func goToCoach() async {
-    cancelChatPush()
-    coachIntent = true
-    if ledger.mode != .coached || choice { await choose(.coached) }
-  }
-
   func schedule(immediate: Bool = false, delay: Int = 1) {
     guard !stopped else { return }
     scheduled?.cancel()
@@ -64,6 +58,7 @@ extension SelfTrainStore {
     return items
   }
 
+  var pending: Bool { ledger.modePending || ledger.hasPendingData }
   var retryable: Bool { writes.contains { !parked.contains($0) } }
 
   func flush() async {
@@ -119,10 +114,14 @@ extension SelfTrainStore {
       try await sendWorkout(id: id, revision: revision)
     case .day(let id, let day):
       guard ledger.days.first(where: { $0.id == id }) == day else { return }
-      try await api.saveSelfDay(id: id, day: day, token: token())
+      if day != nil || ledger.deletedDays?.contains(id) == true {
+        try await api.saveSelfDay(id: id, day: day, token: token())
+      }
       await commit {
         profileWrites += 1
-        if $0.days.first(where: { $0.id == id }) == day { $0.dirtyDays.remove(id) }
+        guard $0.days.first(where: { $0.id == id }) == day else { return }
+        $0.dirtyDays.remove(id)
+        $0.deletedDays?.remove(id)
       }
     case .record(let entry):
       guard ledger.entries.contains(entry) else { return }
@@ -171,9 +170,13 @@ extension SelfTrainStore {
 
   private func sendWorkout(id: UUID, revision: Int, rebasing: Bool = false) async throws {
     guard ledger.dirty[id] == revision else { return }
+    let body = ledger.workout(id)?.payload
+    guard body != nil || ledger.deletions[id] == revision else {
+      await commit { $0.recoverMissingBody(id, revision: revision) }
+      return
+    }
     let remote = try await api.saveSelfWorkout(
-      id: id, revision: revision,
-      body: ledger.workout(id)?.payload, token: token())
+      id: id, revision: revision, body: body, token: token())
     guard !stopped, ledger.dirty[id] == revision else { return }
     guard let remote else {
       await commit { $0.acknowledge(id, revision: revision) }
@@ -211,6 +214,7 @@ extension SelfTrainStore {
     }
     if lifecycle {
       await finishEdits()
+      if !pendingVideos.isEmpty { await commit { _ in } }
       await closeIfNeeded(at: now)
     }
     return true

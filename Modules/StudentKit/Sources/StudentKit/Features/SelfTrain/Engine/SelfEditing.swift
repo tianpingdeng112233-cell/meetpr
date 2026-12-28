@@ -51,14 +51,20 @@ struct SelfVideoTarget: Sendable {
 }
 
 extension SelfTrainStore {
+  func applyPendingVideos(to copy: inout SelfLedger) {
+    for (target, identifier) in pendingVideos {
+      copy.active?.attachVideo(identifier, to: target)
+      copy.resumedFrom?.attachVideo(identifier, to: target)
+      copy.workouts[target.workout]?.attachVideo(identifier, to: target)
+    }
+  }
+
   func recordVideo(_ identifier: String, for target: SelfVideoTarget) async {
     guard target.student == student, !stopped else { return }
     await transact { state in
-      if state.activeID == target.workout {
-        let original = state.resumedFrom?.attachVideo(identifier, to: target)
-        return state.active?.attachVideo(identifier, to: target) == true || original == true
-      }
-      return state.workouts[target.workout]?.attachVideo(identifier, to: target) == true
+      guard state.workout(target.workout) != nil else { return false }
+      pendingVideos.append((target, identifier))
+      return true
     }
     // A deleted row may survive only in the undo snapshot.
     undoSource?.attachVideo(identifier, to: target)

@@ -9,8 +9,8 @@ struct SelfLedger: Codable, Sendable {
     var history = false
     var coached = false
   }
-  private enum CodingKeys: CodingKey {
-    case everSelf
+  enum CodingKeys: CodingKey {
+    case everSelf, deletedDays
     case slots, mode, available, needsChoice, modePending, days, entries, dirtyDays, dirtyEntries
     case needsRecovery, active, resumedFrom, dirty, deletions, cursor, completeAll, reflectionEdit,
       deferred
@@ -37,6 +37,7 @@ struct SelfLedger: Codable, Sendable {
   var modePending = false
   var days: [SelfDayDTO] = []
   var entries: [SelfPRDTO] = []
+  var deletedDays: Set<UUID>?
   var dirtyDays: Set<UUID> = []
   var dirtyEntries: Set<UUID> = []
   var catalog: [UUID: Exercise] = [:]
@@ -51,6 +52,7 @@ struct SelfLedger: Codable, Sendable {
   var deletions: [UUID: Int] = [:]
   var cursor = 0
   var completeAll = false
+  var hasPendingData: Bool { !dirty.isEmpty || !dirtyDays.isEmpty || !dirtyEntries.isEmpty }
 
   func revision(of id: UUID) -> Int? {
     workout(id)?.revision ?? dirty[id] ?? deletions[id]
@@ -141,6 +143,13 @@ struct SelfLedger: Codable, Sendable {
     } else {
       apply(incoming, to: id)
     }
+  }
+
+  mutating func recoverMissingBody(_ id: UUID, revision: Int) {
+    guard dirty[id] == revision, workout(id) == nil else { return }
+    dirty[id] = nil
+    deletions[id] = nil
+    cursor = 0
   }
 
   mutating func acknowledge(_ id: UUID, revision: Int) {

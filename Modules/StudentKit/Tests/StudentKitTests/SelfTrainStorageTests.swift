@@ -5,12 +5,17 @@ import Testing
 
 @testable import StudentKit
 
-@MainActor struct SelfTrainStorageTests {
+@MainActor final class SelfTrainStorageTests {
+  private let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  private let manager = FileManager.default
+  private var folder: URL { root.appending(path: "account") }
+  private var storage: SelfStorage { SelfStorage(directory: folder) }
+  private var draft: URL { folder.appending(path: "draft.json") }
+  private lazy var seed = SelfDemo.regular.seed()
+
+  deinit { try? FileManager.default.removeItem(at: root) }
+
   @Test func typingWithLargeCatalogAndThreeYearsOnlyWritesDraft() async throws {
-    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    let manager = FileManager.default
-    defer { try? manager.removeItem(at: folder) }
-    var seed = SelfDemo.regular.seed()
     let sample = try #require(seed.history.first)
     for index in 0..<1200 {
       let exercise = Exercise(
@@ -57,12 +62,8 @@ import Testing
     #expect(restored.ledger.history.count == seed.history.count)
     #expect(restored.ledger.catalog.count == seed.catalog.count)
   }
-}
 
-extension SelfTrainStorageTests {
   @Test func interruptedPublishPreservesFinishedWorkoutAndOutbox() async throws {
-    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
     let store = SelfTrainStore(
       student: UUID(), file: folder, api: .shared, persona: .new, token: { "demo" })
     defer { store.stop() }
@@ -90,9 +91,7 @@ extension SelfTrainStorageTests {
     #expect(next.ledger.history == [done])
     #expect(next.ledger.dirty[done.id] == done.revision)
   }
-}
 
-extension SelfTrainStorageTests {
   @Test func recordLiftIgnoresLocalizedNamesAndRejectsVariants() {
     func identify(
       _ name: String, _ family: LiftFamily, _ stance: CompetitionStance? = nil,
@@ -119,9 +118,14 @@ extension SelfTrainStorageTests {
 private actor SelfPullCounter {
   var sets = 0
   var pages = 0
+  var deletes: Set<UUID> = []
 
   func reply(_ request: URLRequest) throws -> APIResponse {
     let path = request.url?.lastPathComponent
+    if request.httpMethod == "DELETE" {
+      deletes.insert(try #require(path.flatMap(UUID.init(uuidString:))))
+      return APIResponse(data: Data(), statusCode: 204)
+    }
     if path == "sets" { sets += 1 }
     if path == "workouts" { pages += 1 }
     if path == "state" {
@@ -136,8 +140,6 @@ private actor SelfPullCounter {
 
 extension SelfTrainStorageTests {
   @Test func foregroundThrottlesOnlyFullHistoryAndExplicitRefreshBypassesIt() async {
-    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
     let counter = SelfPullCounter()
     let api = APIClient(transport: { try await counter.reply($0) })
     let store = SelfTrainStore(student: UUID(), file: folder, api: api, token: { "test" })
@@ -156,52 +158,61 @@ extension SelfTrainStorageTests {
 }
 
 extension SelfTrainStorageTests {
-  @Test(arguments: ["draft", "active", "history", "coached"])
-  func damagedFileIsBackedUpAndHistoryRestartsAtZero(part: String) async throws {
-    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    let manager = FileManager.default
-    defer { try? manager.removeItem(at: folder) }
-    let storage = SelfStorage(directory: folder)
-    var seed = SelfDemo.regular.seed()
+  private func write() throws {
     seed.cursor = 91
-    seed.save(SelfWorkout(start: .now, exercises: [SelfMove(id: UUID())]))
-    let pending = try #require(seed.workouts.values.first)
-    seed.dirty[pending.id] = pending.revision
     try storage.write(&seed, replacing: nil)
-    let draft = folder.appending(path: "draft.json")
-    let shard = part == "history" || part == "coached"
-    let url = shard ? folder.appending(path: part + "-1.json") : draft
-    var bad = Data("broken".utf8)
-    if part == "active" {
-      var json = try #require(
-        JSONSerialization.jsonObject(with: Data(contentsOf: draft)) as? [String: Any])
-      json["active"] = ["id": "broken"]
-      bad = try JSONSerialization.data(withJSONObject: json)
-    }
-    try bad.write(to: url)
-    let student = UUID()
-    let offline = SelfTrainStore(
-      launching: student, file: folder, api: .shared,
-      token: { throw URLError(.notConnectedToInternet) })
-    await offline.refresh(launch: true)
-    #expect(offline.toast == selfText("storage.failed"))
-    #expect(offline.loadedDetails)
-    offline.stop()
-    let files = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-    let backups = try files.filter { try Data(contentsOf: $0) == bad && $0 != url }
-    #expect(backups.count == 1)
-    let repaired = try #require(try storage.load())
-    #expect(repaired.cursor == 0)
-    #expect(repaired.catalog.count == seed.catalog.count)
-    #expect(repaired.workouts.count == (part == "history" ? 0 : seed.workouts.count))
-    #expect(repaired.coached.count == (part == "coached" ? 0 : seed.coached.count))
-    #expect(repaired.activeID == (shard ? seed.activeID : nil))
-    #expect(repaired.dirty.keys.allSatisfy { repaired.workout($0) != nil })
-    if part == "active" { #expect(repaired.dirty[pending.id] == pending.revision) }
-    try await verifyPull(folder, student: student)
   }
 
-  private func verifyPull(_ folder: URL, student: UUID) async throws {
+  private func damage(_ key: String) throws {
+    var json = try #require(
+      JSONSerialization.jsonObject(with: Data(contentsOf: draft)) as? [String: Any])
+    json[key] = "bad"
+    try JSONSerialization.data(withJSONObject: json).write(to: draft)
+  }
+
+  private func offline() -> SelfTrainStore {
+    SelfTrainStore(
+      launching: UUID(), file: folder, api: .shared, token: { throw URLError(.timedOut) })
+  }
+
+  private func recover() async throws -> SelfLedger {
+    let files = try manager.contentsOfDirectory(atPath: folder.path)
+    let before = try files.map { try Data(contentsOf: folder.appending(path: $0)) }
+    let store = offline()
+    defer { store.stop() }
+    #expect(await store.loadDetails())
+    #expect(store.toast == selfText("storage.failed"))
+    let siblings = try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+    #expect(siblings.count == 2)
+    if let backup = siblings.first(where: { $0.lastPathComponent != "account" }) {
+      #expect(try files.map { try Data(contentsOf: backup.appending(path: $0)) } == before)
+    }
+    let saved = try #require(try storage.load())
+    #expect(saved.cursor == 0 && saved.deletions.isEmpty && saved.coached.isEmpty)
+    #expect(saved.catalog.isEmpty)
+    return saved
+  }
+
+  @Test func missingBodiesPullInsteadOfDeleting() async throws {
+    let id = UUID()
+    seed.dirty = [id: 6, UUID(): 5]
+    seed.deletions[id] = 4
+    seed.dirtyDays = [UUID()]
+    let workout = try #require(seed.workouts.keys.first)
+    seed.discard(workout)
+    let day = SelfDemo.new.seed().days[0]
+    seed.days = [day]
+    try write()
+    let store = offline()
+    try #require(await store.loadDetails())
+    await store.deleteDay(day)
+    store.stop()
+    try await verifyPull(deletes: [workout, day.id])
+    let saved = try #require(try storage.load())
+    #expect(saved.dirty.isEmpty && saved.dirtyDays.isEmpty && saved.deletions[id] == nil)
+  }
+
+  private func verifyPull(deletes: Set<UUID> = []) async throws {
     let page = try SelfTrainContractTests().sample("twoWorkouts")
     let expected = try MeetPRCodec.decoder.decode(SelfPageDTO.self, from: page)
     let counter = SelfPullCounter()
@@ -210,156 +221,151 @@ extension SelfTrainStorageTests {
         #expect(url.query?.contains("after=0") == true)
         return APIResponse(data: page, statusCode: 200)
       }
-      #expect(request.httpMethod != "DELETE")
       return try await counter.reply(request)
     }
-    let online = SelfTrainStore(launching: student, file: folder, api: api, token: { "test" })
+    let online = SelfTrainStore(launching: UUID(), file: folder, api: api, token: { "test" })
     defer { online.stop() }
     await online.refresh(launch: true)
+    #expect(await counter.deletes == deletes)
     #expect(online.ledger.cursor == expected.next)
     #expect(expected.workouts.allSatisfy { online.ledger.workout($0.id) != nil })
   }
-}
 
-extension SelfTrainStorageTests {
-  @Test(arguments: ["draft.json", "history-1.json"])
-  func readIOErrorBlocksWritesUntilRetry(name: String) async throws {
-    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    let manager = FileManager.default
-    defer { try? manager.removeItem(at: folder) }
-    let storage = SelfStorage(directory: folder)
-    var seed = SelfDemo.regular.seed()
-    seed.cursor = 91
-    try storage.write(&seed, replacing: nil)
-    let file = folder.appending(path: name)
-    let held = folder.appending(path: "held")
-    try manager.moveItem(at: file, to: held)
-    try manager.createDirectory(at: file, withIntermediateDirectories: false)
-    let store = SelfTrainStore(
-      launching: UUID(), file: folder, api: .shared, token: { throw URLError(.timedOut) })
-    defer { store.stop() }
-    await store.refresh(launch: true)
-    #expect(store.storageError)
-    #expect(await !store.commit { $0.mode = .coached })
-    #expect(try manager.contentsOfDirectory(atPath: folder.path).count == 5)
-    try manager.removeItem(at: file)
-    try manager.moveItem(at: held, to: file)
-    await store.refresh(foreground: true)
-    #expect(!store.storageError)
-    #expect(store.ledger.cursor == 91)
-    #expect(store.ledger.mode == .independent)
-    #expect(store.ledger.workouts.count == seed.workouts.count)
+  @Test(arguments: ["draft", "history", "coached", "catalog"])
+  func damageOrMissingShardPullsFromZero(part: String) async throws {
+    seed.save(SelfWorkout(start: .now, exercises: [SelfMove(id: UUID())]))
+    try write()
+    if part == "draft" {
+      try Data("broken".utf8).write(to: draft)
+    } else {
+      try manager.removeItem(at: folder.appending(path: part + "-1.json"))
+    }
+    let saved = try await recover()
+    #expect(saved.workouts.count == (part == "history" ? 0 : seed.workouts.count))
+    #expect(saved.activeID == (part == "draft" ? nil : seed.activeID))
+    #expect(saved.dirty.isEmpty == (part == "draft"))
+    try await verifyPull()
   }
 
-  @Test func failedResetLeavesCorruptFileAndCursorForNextLaunch() async throws {
-    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    let manager = FileManager.default
-    defer { try? manager.removeItem(at: folder) }
-    let storage = SelfStorage(directory: folder)
-    var seed = SelfDemo.regular.seed()
-    seed.cursor = 91
-    try storage.write(&seed, replacing: nil)
-    let broken = folder.appending(path: "history-1.json")
-    let bad = Data("broken".utf8)
-    try bad.write(to: broken)
-    let draft = folder.appending(path: "draft.json")
-    let before = try Data(contentsOf: draft)
-    try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
-    defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
-    let store = SelfTrainStore(
-      launching: UUID(), file: folder, api: .shared, token: { throw URLError(.timedOut) })
-    defer { store.stop() }
-    await store.refresh(launch: true)
-    #expect(store.storageError)
-    #expect(try Data(contentsOf: draft) == before)
-    #expect(try Data(contentsOf: broken) == bad)
-    #expect(try manager.contentsOfDirectory(atPath: folder.path).count == 4)
-  }
-}
-
-extension SelfTrainStorageTests {
-  @Test(arguments: ["coached", "history", "profile"])
-  func repairKeepsRealDeletesAndDropsBrokenWrites(part: String) async throws {
-    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let storage = SelfStorage(directory: folder)
-    var seed = SelfDemo.regular.seed()
-    let deleted = try #require(seed.workouts.values.first)
-    seed.discard(deleted.id)
+  @Test func bothSlotsRescueIndividualWorkoutsAndOnlyMatchingWrites() async throws {
+    var good = try #require(seed.workouts.values.first)
+    let bad = UUID()
+    seed.dirty = [good.id: 7, bad: 8]
+    seed.deletions[bad] = 8
     seed.days = SelfDemo.new.seed().days
-    seed.dirtyDays = [try #require(seed.days.first).id]
+    seed.dirtyDays = [seed.days[0].id]
     seed.dirtyEntries = [UUID()]
     seed.modePending = true
-    try storage.write(&seed, replacing: nil)
-    if part == "profile" {
-      let draft = folder.appending(path: "draft.json")
-      var json = try #require(
-        JSONSerialization.jsonObject(with: Data(contentsOf: draft)) as? [String: Any])
-      for key in ["mode", "days", "entries"] { json[key] = "bad" }
-      try JSONSerialization.data(withJSONObject: json).write(to: draft)
-    } else {
-      try Data("broken".utf8).write(to: folder.appending(path: part + "-1.json"))
-    }
-    let store = SelfTrainStore(
-      launching: UUID(), file: folder, api: .shared, token: { throw URLError(.timedOut) })
-    defer { store.stop() }
-    await store.refresh(launch: true)
-    let saved = try #require(try storage.load())
-    #expect(saved.dirty[deleted.id] == deleted.revision + 1)
-    if part == "profile" {
-      #expect(saved.dirtyDays.isEmpty)
-      #expect(saved.dirtyEntries.isEmpty)
-      #expect(!saved.modePending)
-    }
+    try write()
+    good.revision = 7
+    good.exercises[0].sets[0].videoAssetID = "offline"
+    let bytes = try JSONEncoder().encode([good.id: good])
+    var pairs = try #require(JSONSerialization.jsonObject(with: bytes) as? [Any])
+    pairs += [bad.uuidString, ["id": "bad"]]
+    try JSONSerialization.data(withJSONObject: pairs).write(
+      to: folder.appending(path: "history-0.json"))
+    try damage("entries")
+    let saved = try await recover()
+    #expect(saved.workouts.count == seed.workouts.count)
+    #expect(saved.workout(good.id)?.sets.first?.videoAssetID == "offline")
+    #expect(saved.dirty == [good.id: 7])
+    #expect(saved.modePending && saved.everSelf == true && saved.dirtyDays == seed.dirtyDays)
+    #expect(saved.entries.isEmpty && saved.dirtyEntries.isEmpty)
   }
-}
 
-extension SelfTrainStorageTests {
-  @Test func damagedContinuationRetainsReadableOriginal() async throws {
-    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let storage = SelfStorage(directory: folder)
-    var seed = SelfDemo.regular.seed()
+  @Test(arguments: ["active", "resumedFrom", "days", "dirty"])
+  func continuationKeepsBestReadableBody(field: String) async throws {
     let original = try #require(seed.workouts.values.first)
     seed.resumedFrom = original
     var resumed = original
     resumed.reopen(at: .now)
     seed.save(resumed)
-    try storage.write(&seed, replacing: nil)
-    let draft = folder.appending(path: "draft.json")
-    var json = try #require(
-      JSONSerialization.jsonObject(with: Data(contentsOf: draft)) as? [String: Any])
-    json["active"] = "bad"
-    try JSONSerialization.data(withJSONObject: json).write(to: draft)
-    let store = SelfTrainStore(
-      launching: UUID(), file: folder, api: .shared, token: { throw URLError(.timedOut) })
+    seed.dirtyDays = [UUID()]
+    try write()
+    try damage(field)
+    let saved = try await recover()
+    let value = try #require(saved.workout(original.id))
+    #expect(value.sets.count == original.sets.count)
+    #expect(saved.activeID == (["active", "resumedFrom"].contains(field) ? nil : original.id))
+    #expect(saved.dirty.isEmpty == (field == "active" || field == "dirty"))
+    if field == "resumedFrom" { #expect(value.finished == original.lastTick) }
+    if field == "days" { #expect(saved.dirtyDays.isEmpty && saved.resumedFrom != nil) }
+  }
+
+  @Test func missingOriginalCannotTurnDiscardIntoDelete() async throws {
+    var resumed = try #require(seed.workouts.values.first)
+    resumed.reopen(at: .now)
+    seed.save(resumed)
+    try write()
+    let store = offline()
+    defer { store.stop() }
+    #expect(await store.loadDetails())
+    await store.discard()
+    #expect(store.ledger.workout(resumed.id)?.finished == resumed.lastTick)
+    #expect(try storage.load()?.deletions.isEmpty == true)
+    #expect(try manager.contentsOfDirectory(atPath: root.path).count == 1)
+  }
+
+  @Test(arguments: ["draft.json", "history-1.json"])
+  func readIOErrorBlocksWritesUntilRetry(name: String) async throws {
+    try write()
+    let file = folder.appending(path: name)
+    let held = folder.appending(path: "held")
+    try manager.moveItem(at: file, to: held)
+    try manager.createDirectory(at: file, withIntermediateDirectories: false)
+    let store = offline()
     defer { store.stop() }
     await store.refresh(launch: true)
-    #expect(store.active == nil)
-    #expect(store.ledger.workout(original.id)?.sets.count == original.sets.count)
-    #expect(store.ledger.dirty[original.id] == nil)
-    #expect(try storage.load()?.workout(original.id)?.sets.count == original.sets.count)
+    #expect(store.storageError)
+    #expect(await !store.commit { $0.mode = .coached })
+    #expect(try manager.contentsOfDirectory(atPath: root.path).count == 1)
+    try manager.removeItem(at: file)
+    try manager.moveItem(at: held, to: file)
+    await store.refresh(foreground: true)
+    #expect(!store.storageError && store.ledger.cursor == 91)
+    #expect(store.ledger.mode == .independent && store.ledger.workouts == seed.workouts)
   }
-}
 
-extension SelfTrainStorageTests {
-  @Test func damagedManifestAfterInterruptedWritePreservesBothHistoryFiles() async throws {
-    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    let manager = FileManager.default
-    defer { try? manager.removeItem(at: folder) }
-    let storage = SelfStorage(directory: folder)
-    var seed = SelfDemo.regular.seed()
-    try storage.write(&seed, replacing: nil)
-    let old = try Data(contentsOf: folder.appending(path: "history-1.json"))
-    let staged = try JSONEncoder().encode([UUID: SelfWorkout]())
-    try staged.write(to: folder.appending(path: "history-0.json"))
-    try Data("broken".utf8).write(to: folder.appending(path: "draft.json"))
-    let student = UUID()
-    try await verifyPull(folder, student: student)
-    let urls = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-    let backups = try urls.filter { $0.lastPathComponent.hasPrefix("history-") }
-      .map { try Data(contentsOf: $0) }
-    #expect(backups.contains(old))
-    #expect(backups.contains(staged))
+  @Test(arguments: ["foreground", "finish", "stop"])
+  func localVideoRetriesAfterWriteFailure(next: String) async throws {
+    let row = SelfSet(reps: 3, completed: .now, videoAssetID: "old")
+    seed.save(SelfWorkout(start: .now, exercises: [SelfMove(id: UUID(), sets: [row])]))
+    try write()
+    let store = offline()
+    defer { store.stop() }
+    try #require(await store.loadDetails())
+    let workout = try #require(store.active)
+    let target = SelfVideoTarget(student: store.student, workout: workout, set: row.id)
+    try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+    await store.recordVideo("new", for: target)
+    #expect(store.storageError)
+    try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    if next == "finish" {
+      #expect(await store.finish(all: true) == .ready(0))
+    } else {
+      if next == "stop" {
+        store.stop()
+        store.stopped = false
+      }
+      await store.refresh(foreground: true)
+    }
+    let saved = try #require(try storage.load()?.workout(workout.id))
+    #expect(saved.sets.first?.videoAssetID == (next == "stop" ? "old" : "new"))
+  }
+
+  @Test func failedBackupLeavesOriginalForRetry() async throws {
+    try write()
+    let broken = folder.appending(path: "history-1.json")
+    try Data("broken".utf8).write(to: broken)
+    let before = try Data(contentsOf: draft)
+    try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
+    defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path) }
+    let store = offline()
+    defer { store.stop() }
+    await store.refresh(launch: true)
+    #expect(store.storageError)
+    #expect(try Data(contentsOf: draft) == before)
+    #expect(try Data(contentsOf: broken) == Data("broken".utf8))
+    #expect(try manager.contentsOfDirectory(atPath: folder.path).count == 4)
   }
 }
