@@ -252,7 +252,7 @@ extension Session {
       }
       return currentAccessToken
     }
-    return try await refreshAccessToken()
+    return try await refreshForRequest()
   }
 
   func refreshAccessToken() async throws -> String {

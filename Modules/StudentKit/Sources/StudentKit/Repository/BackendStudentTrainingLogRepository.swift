@@ -111,13 +111,15 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
   private func fetchLedger(
     studentID: UUID, in range: ClosedRange<Date>, useExactCache: Bool
   ) async throws -> StudentWorkoutLogs {
-    let token = try await session.accessToken()
-    try await requireCurrentStudent(studentID)
     let from = WireFormatting.dateOnlyString(from: range.lowerBound)
     let endDate = WireFormatting.exclusiveEndDateOnlyString(closedUpperBound: range.upperBound)
-    let started = await cache.beginAddedSnapshot()
     var result: StudentWorkoutLogs
+    var requested = false
     do {
+      let token = try await session.accessToken()
+      try await requireCurrentStudent(studentID)
+      let started = await cache.beginAddedSnapshot()
+      requested = true
       let response = try await api.allStudentSetLogs(
         studentID: studentID, from: from, endDate: endDate, accessToken: token)
       let planned = response.planned.map { $0.toDomain() }
@@ -142,15 +144,30 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
           || response.unassigned.contains { earlier($0.studentID, $0.loggedDate) }
       }
     } catch {
+      try Task.checkCancellation()
       // Without the planned rows every recorded set would look undone.
-      guard useExactCache,
-        let planned = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate)
+      guard useExactCache, Self.canUseSnapshot(after: error, requested: requested),
+        let planned = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate),
+        planned.allSatisfy({ $0.studentID == studentID })
       else { throw error }
       let added = try await cache.loadAddedLogs(studentID: studentID, days: from..<endDate)
       result = StudentWorkoutLogs(planned: planned, added: added, isAuthoritative: false)
     }
     try await requireCurrentStudent(studentID)
+    try Task.checkCancellation()
     return result
+  }
+
+  private static func canUseSnapshot(after error: any Error, requested: Bool) -> Bool {
+    guard requested else { return (error as? URLError)?.isConnectivityFailure == true }
+    guard !error.isTaskCancellation else { return false }
+    switch error {
+    case APIError.authInvalid, APIError.accountSuspended, is SessionAuthenticationError:
+      return false
+    case APIError.httpStatus(let status, _), APIClientError.httpStatus(let status, _):
+      return status != 401 && status != 403
+    default: return true
+    }
   }
 
   public func fetchHistoryLogs(

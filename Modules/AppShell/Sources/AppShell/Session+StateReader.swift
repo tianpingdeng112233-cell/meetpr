@@ -17,9 +17,19 @@ extension Session: SessionStateReader {
     }
     rememberAccessToken(accessToken)
     if Self.shouldRefresh(accessToken: accessToken) {
-      return try await refreshAccessToken()
+      return try await refreshForRequest()
     }
     return accessToken
+  }
+
+  /// Only request callers consume transport errors. Bootstrap keeps the auth classification.
+  func refreshForRequest() async throws -> String {
+    do {
+      return try await refreshAccessToken()
+    } catch AuthRepositoryError.network(let code?) {
+      try Task.checkCancellation()
+      throw URLError(code)
+    }
   }
 
   public func currentUser() async throws -> User {

@@ -61,11 +61,14 @@ public enum AuthErrorCode: String, Sendable, Equatable {
   case validationError = "VALIDATION_ERROR"
 }
 
-public enum AuthRepositoryError: Error, Sendable, Equatable {
+public enum AuthRepositoryError: SessionAuthenticationError, Sendable, Equatable {
   case backend(statusCode: Int, code: AuthErrorCode, issues: [AuthValidationIssue])
   case decoding
-  case network
+  case network(URLError.Code?)
   case server(statusCode: Int)
+
+  /// An unrecognized response is also mapped to network, but has no transport cause.
+  public static var network: Self { .network(nil) }
 
   var isSuspension: Bool {
     guard case .backend(let status, .accountSuspended, _) = self else { return false }
@@ -163,6 +166,8 @@ public struct NetworkingAuthRepository: AuthRepository {
         throw AuthRepositoryError.backend(statusCode: 401, code: .accountSuspended, issues: [])
       }
       throw Self.mapHTTPStatus(401, data: data)
+    } catch let error as URLError where error.isConnectivityFailure {
+      throw AuthRepositoryError.network(error.code)
     } catch {
       throw Self.map(error)
     }

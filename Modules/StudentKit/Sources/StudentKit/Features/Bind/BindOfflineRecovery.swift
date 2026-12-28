@@ -23,11 +23,7 @@ import Networking
   }
 
   func restore(after error: any Error) async -> BindRequest? {
-    guard let network = error as? URLError,
-      [
-        .notConnectedToInternet, .networkConnectionLost, .timedOut,
-        .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
-      ].contains(network.code),
+    guard let network = error as? URLError, network.isConnectivityFailure,
       let data = defaults.data(forKey: key),
       let request = try? JSONDecoder().decode(BindRequest.self, from: data),
       request.studentId == studentID, request.status == .accepted, request.endedAt == nil,
