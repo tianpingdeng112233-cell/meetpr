@@ -34,7 +34,11 @@ extension CalendarSession {
         .init(
           name: move.name,
           segments: move.historyBlocks.map {
-            .init(setsAndReps: $0.setsText, weight: $0.weight)
+            // A narrow column would otherwise leave the number alone on its own line.
+            .init(
+              setsAndReps: $0.setsText,
+              weight: $0.weight.replacing("RPE ", with: "RPE\u{A0}")
+                .replacing("RIR ", with: "RIR\u{A0}"))
           }, target: .detail(date, id, move.id))
       }, target: destination, spoken: "\(code) \(status)")
   }
