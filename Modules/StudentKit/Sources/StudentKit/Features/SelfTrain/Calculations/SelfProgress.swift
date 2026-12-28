@@ -96,45 +96,48 @@ extension SelfLedger {
 
 extension SelfTrainStore {
   func record(_ lift: LiftFamily, weight: Double?, now: Date = .now) async {
-    let day = SelfClock.day(now)
-    let last = ledger.entries.filter { $0.lift == lift && $0.entryDate == day }.max {
-      $0.recordedAt < $1.recordedAt
-    }
-    let reuse = last.flatMap { entry in
-      let sessions = ledger.history + [active].compactMap { $0 }
-      let intervening = sessions.contains { workout in
-        guard workout.day == day else { return false }
-        return workout.checked.contains { row in
-          let time = workout.recordTime(row)
-          return time > entry.recordedAt && time <= now
-        }
+    await commit { state in
+      let day = SelfClock.day(now)
+      let last = state.entries.filter { $0.lift == lift && $0.entryDate == day }.max {
+        $0.recordedAt < $1.recordedAt
       }
-      return intervening ? nil : entry.id
-    }
-    let entry = SelfPRDTO(
-      id: reuse ?? UUID(), lift: lift, entryDate: day,
-      weightKg: (min(999, max(0, weight ?? 0)) * 100).rounded() / 100, recordedAt: now)
-    await commit {
-      $0.entries.removeAll { $0.id == entry.id }
-      $0.entries.append(entry)
-      $0.dirtyEntries.insert(entry.id)
+      let reuse = last.flatMap { entry in
+        let sessions = state.history + [state.active].compactMap { $0 }
+        let intervening = sessions.contains { workout in
+          guard workout.day == day else { return false }
+          return workout.checked.contains { row in
+            let time = workout.recordTime(row)
+            return time > entry.recordedAt && time <= now
+          }
+        }
+        return intervening ? nil : entry.id
+      }
+      let entry = SelfPRDTO(
+        id: reuse ?? UUID(), lift: lift, entryDate: day,
+        weightKg: (min(999, max(0, weight ?? 0)) * 100).rounded() / 100, recordedAt: now)
+      state.entries.removeAll { $0.id == entry.id }
+      state.entries.append(entry)
+      state.dirtyEntries.insert(entry.id)
     }
     schedule()
   }
 
   var canCreateDay: Bool { ledger.days.count < 50 }
 
-  func setDay(_ day: SelfDayDTO, remove: Bool = false) async {
-    guard remove || canCreateDay || ledger.days.contains(where: { $0.id == day.id })
-    else { return }
-    await commit {
-      $0.days.removeAll { $0.id == day.id }
-      if !remove {
-        $0.days.append(day)
-        $0.days.sort { $0.position < $1.position }
-      }
-      $0.dirtyDays.insert(day.id)
+  func setDay(_ day: SelfDayDTO) async {
+    await insertDay { _ in day }
+  }
+
+  func insertDay(_ create: (SelfLedger) -> SelfDayDTO?) async {
+    let saved = await transact { state in
+      guard state.days.count < 50 else { return false }
+      guard let day = create(state) else { return false }
+      guard !state.days.contains(where: { $0.id == day.id }) else { return false }
+      state.days.append(day)
+      state.days.sort { $0.position < $1.position }
+      state.dirtyDays.insert(day.id)
+      return true
     }
-    schedule()
+    if saved { schedule() }
   }
 }

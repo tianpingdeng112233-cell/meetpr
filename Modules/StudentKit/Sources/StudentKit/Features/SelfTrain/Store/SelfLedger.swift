@@ -11,7 +11,8 @@ struct SelfLedger: Codable, Sendable {
   }
   private enum CodingKeys: CodingKey {
     case slots, mode, available, needsChoice, modePending, days, entries, dirtyDays, dirtyEntries
-    case active, resumedFrom, dirty, deletions, cursor, completeAll, reflectionEdit, deferred
+    case needsRecovery, active, resumedFrom, dirty, deletions, cursor, completeAll, reflectionEdit,
+      deferred
   }
   struct ReflectionEdit: Codable, Sendable {
     let id: UUID
@@ -37,6 +38,8 @@ struct SelfLedger: Codable, Sendable {
   var catalog: [UUID: Exercise] = [:]
   var workouts: [UUID: SelfWorkout] = [:]
   var coached: [SelfWorkout] = []
+  // Optional for manifests saved before the startup flag was introduced.
+  var needsRecovery: Bool?
   var active: SelfWorkout?
   var activeID: UUID? { active?.id }
   var resumedFrom: SelfWorkout?
@@ -44,6 +47,10 @@ struct SelfLedger: Codable, Sendable {
   var deletions: [UUID: Int] = [:]
   var cursor = 0
   var completeAll = false
+  func revision(of id: UUID) -> Int? {
+    workout(id)?.revision ?? dirty[id] ?? deletions[id]
+  }
+
   func workout(_ id: UUID) -> SelfWorkout? {
     if activeID == id { return active }
     guard var value = workouts[id] else { return nil }
@@ -150,17 +157,18 @@ struct SelfLedger: Codable, Sendable {
     workouts[id] = remote
   }
 
-  mutating func apply(_ profile: SelfProfileDTO) {
+  mutating func apply(_ profile: SelfProfileDTO, includeProgress: Bool = true) {
     available = true
     needsChoice = profile.needsChoice
     if !modePending { mode = profile.trainingMode }
+    for move in profile.exercises { catalog[move.id] = move }
+    guard includeProgress else { return }
     days =
       profile.days.filter { !dirtyDays.contains($0.id) } + days.filter { dirtyDays.contains($0.id) }
     days.sort { $0.position < $1.position }
     entries =
       profile.prEntries.filter { !dirtyEntries.contains($0.id) }
       + entries.filter { dirtyEntries.contains($0.id) }
-    for move in profile.exercises { catalog[move.id] = move }
   }
 
   func title(_ workout: SelfWorkout) -> String {

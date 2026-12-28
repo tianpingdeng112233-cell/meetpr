@@ -2,6 +2,7 @@ import DesignSystem
 import SwiftUI
 
 struct RestTimerOverlay: View {
+  @Environment(SelfTrainStore.self) private var store: SelfTrainStore?
   @Bindable var session: RestRingSession
   let available: Bool
   let hidden: Bool
@@ -45,6 +46,7 @@ struct RestTimerOverlay: View {
         isTrainable: available && !hidden,
         hasOtherPresentation: hasOtherPresentation || scenePhase != .active)
     }
+    .onAppear { store?.registerCoachRing(session) }
     .onChange(of: scenePhase, initial: true) { _, phase in
       session.setForeground(phase == .active)
     }

@@ -65,6 +65,12 @@ import Testing
   )
   let staleRoute = PushRouteIntent.chatMessage(conversationID: conversationID)
   #expect(registrar.pendingRoute == staleRoute)
+  let firstTap = registrar.pendingRouteRevision
+  registrar.receiveNotificationPayload(
+    PushPayloadValues(kind: "chat_message", conversationID: conversationID.uuidString)
+  )
+  #expect(registrar.pendingRouteRevision != firstTap)
+  #expect(registrar.pendingRoute == staleRoute)
 
   registrar.receiveNotificationPayload(
     PushPayloadValues(kind: "chat_message", conversationID: nextConversationID.uuidString)

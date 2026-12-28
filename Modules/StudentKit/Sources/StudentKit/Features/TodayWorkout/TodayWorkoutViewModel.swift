@@ -440,10 +440,7 @@ public final class TodayWorkoutViewModel {
       studentDraftCache[day.id] = drafts.filter { $0.isExtra || $0.isStudentAdded }
     }
     currentStudentID = studentID
-    let ringSettings = restTimerSettings.ringSettings(for: studentID)
-    restRing.configure(student: studentID, settings: ringSettings) { [restTimerSettings] settings in
-      restTimerSettings.saveRingSettings(settings, for: studentID)
-    }
+    restRing.configure(student: studentID, preferences: restTimerSettings)
     if let setSyncQueue, setSyncQueue.studentID == studentID {
       observeSetSync(setSyncQueue)
     }
@@ -526,10 +523,7 @@ public final class TodayWorkoutViewModel {
     prepareForWorkoutSelection(dayID: dayID, studentID: studentID)
     planNotices?.invalidate()
     currentStudentID = studentID
-    let ringSettings = restTimerSettings.ringSettings(for: studentID)
-    restRing.configure(student: studentID, settings: ringSettings) { [restTimerSettings] settings in
-      restTimerSettings.saveRingSettings(settings, for: studentID)
-    }
+    restRing.configure(student: studentID, preferences: restTimerSettings)
     beginPlanLoad()
     let generation = loadGeneration
     let startingRecordingGeneration = recordingGeneration

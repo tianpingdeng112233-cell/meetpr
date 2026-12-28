@@ -59,6 +59,8 @@ import Observation
   var toast: String?
   var undoable = false
   private var deletedDay: SelfDayDTO?
+  private var undoRevision: Int?
+  private var undoActiveID: UUID?
   private var toastTask: Task<Void, Never>?
 
   convenience init(
@@ -153,20 +155,23 @@ import Observation
   }
 
   func configureRing() {
-    let student = self.student
-    let preferences = UserDefaultsRestTimerSettingsStore()
-    ring.configure(student: student, settings: preferences.ringSettings(for: student), reload: true)
-    {
-      preferences.saveRingSettings($0, for: student)
-    }
+    ring.configure(student: student, preferences: UserDefaultsRestTimerSettingsStore())
   }
 
   @discardableResult func commit(_ change: (inout SelfLedger) -> Void) async -> Bool {
+    await transact { state in
+      change(&state)
+      return true
+    }
+  }
+
+  // A stale action can decline the write without publishing a new draft or clearing an error.
+  @discardableResult func transact(_ change: (inout SelfLedger) -> Bool) async -> Bool {
     await acquire()
     defer { release() }
     guard !stopped, !unreadable else { return false }
     var copy = ledger
-    change(&copy)
+    guard change(&copy) else { return false }
     do {
       let saved = try await disk.save(
         copy, previous: ledger, persisted: persisted, modeOnly: !loadedDetails)
@@ -193,27 +198,6 @@ import Observation
 }
 
 extension SelfTrainStore {
-  func start(_ workout: SelfWorkout, resuming original: SelfWorkout? = nil) async {
-    guard canStart, !workout.coached, workout.finished == nil else { return }
-    let old = editingWorkout
-    let source = ledger.resumedFrom
-    guard
-      await commit({ state in
-        if let old { state.discard(old.id) }
-        state.resumedFrom = original
-        state.save(workout)
-      })
-    else { return }
-    if var old {
-      old.revision = ledger.dirty[old.id] ?? old.revision
-      notify(selfText("home.switched", ["name": ledger.title(workout)]), undo: old)
-      undoSource = source
-    }
-    addedMoveID = nil
-    showWorkout = true
-    schedule()
-  }
-
   // After a cross-device merge, drafts may exceed the upload limits.
   // Keep all local rows editable and only reject checks that exceed the wire format.
   private func fitsUploadLimits(_ workout: SelfWorkout) -> Bool {
@@ -231,47 +215,59 @@ extension SelfTrainStore {
   }
 
   func update(undo message: String? = nil, _ change: (inout SelfWorkout) -> Void) async {
-    guard var value = editingWorkout else { return }
-    let old = value
-    change(&value)
-    if let trigger = value.rest?.setID, !value.checked.contains(where: { $0.id == trigger }) {
-      value.rest = nil
-    }
-    guard value != old || unsavedEdit != nil, fitsUploadLimits(value) else { return }
-    guard await commit({ $0.save(value) }) else {
-      // Preserve input for a retry, but never replay a failed deletion or check on a later tap.
+    guard let id = active?.id else { return }
+    var before: SelfWorkout?
+    var retryEdit: SelfWorkout?
+    let saved = await transact { state in
+      guard state.activeID == id, var value = editingWorkout else { return false }
+      let old = value
+      change(&value)
+      if let trigger = value.rest?.setID, !value.checked.contains(where: { $0.id == trigger }) {
+        value.rest = nil
+      }
+      guard value != old || unsavedEdit != nil, fitsUploadLimits(value) else { return false }
+      before = old
+      // Preserve input for retry, never a failed deletion or check.
       if value.exercises.map(\.id) == old.exercises.map(\.id),
         value.sets.map(\.id) == old.sets.map(\.id),
         value.checked.map(\.id) == old.checked.map(\.id)
       {
-        unsavedEdit = value
+        retryEdit = value
       }
-      return
+      state.save(value)
+      return true
     }
-    unsavedEdit = nil
-    if let message { notify(message, undo: old) } else if undoable { clearNotice() }
+    guard let before else { return }
+    unsavedEdit = saved ? nil : retryEdit ?? unsavedEdit
+    guard saved else { return }
+    if let message { notify(message, undo: before) } else if undoable { clearNotice() }
     schedule()
   }
 
   func finish(all: Bool, now: Date = .now) async -> SelfWorkout.Completion {
-    guard var value = editingWorkout else { return .empty }
-    let old = value
-    let result = value.complete(at: now, all: all)
-    guard case .ready(let count) = result else { return result }
-    guard fitsUploadLimits(value) else { return .empty }
-    let source = ledger.resumedFrom
-    guard
-      await commit({
-        $0.save(value)
-        $0.resumedFrom = nil
-      })
-    else { return .empty }
-    clearNotice()
-    if value.checked.count > old.checked.count {
-      notify(selfText("workout.filled", ["n": String(count)]), undo: old)
+    guard let id = active?.id else { return .empty }
+    var result = SelfWorkout.Completion.empty
+    var undo: SelfWorkout?
+    var source: SelfWorkout?
+    let saved = await transact { state in
+      guard state.activeID == id, var value = editingWorkout else { return false }
+      let old = value
+      result = value.complete(at: now, all: all)
+      guard case .ready = result, fitsUploadLimits(value) else { return false }
+      if value.checked.count > old.checked.count { undo = old }
+      source = state.resumedFrom
+      state.save(value)
+      state.resumedFrom = nil
+      return true
     }
-    if undoable { undoSource = source }
-    rewardID = value.id
+    guard case .ready(let count) = result else { return result }
+    guard saved else { return .empty }
+    clearNotice()
+    if let undo {
+      notify(selfText("workout.filled", ["n": String(count)]), undo: undo)
+      undoSource = source
+    }
+    rewardID = id
     reviewing = false
     showWorkout = false
     schedule(immediate: true)
@@ -279,48 +275,47 @@ extension SelfTrainStore {
   }
 
   func closeIfNeeded(at now: Date = .now) async {
-    guard var workout = editingWorkout, workout.shouldClose(at: now) else { return }
-    workout.finish(at: now, automatic: true)
-    guard
-      await commit({
-        if workout.checked.isEmpty { $0.discard(workout.id) } else { $0.save(workout) }
-        $0.resumedFrom = nil
-      })
-    else { return }
+    let saved = await transact { state in
+      guard var workout = editingWorkout, workout.shouldClose(at: now) else { return false }
+      workout.finish(at: now, automatic: true)
+      if workout.checked.isEmpty { state.discard(workout.id) } else { state.save(workout) }
+      state.resumedFrom = nil
+      return true
+    }
+    guard saved else { return }
     clearNotice()
     showWorkout = false
     schedule(immediate: true)
   }
 
   func discard() async {
-    guard let active, await commit({ $0.discard(active.id) }) else { return }
+    guard let id = active?.id else { return }
+    let saved = await transact { state in
+      guard state.activeID == id else { return false }
+      state.discard(id)
+      return true
+    }
+    guard saved else { return }
     showWorkout = false
     notify(selfText("workout.discarded"))
     schedule(immediate: true)
-  }
-
-  func reflect(_ reflection: SelfReflection) async {
-    guard let rewardID, let workout = ledger.workout(rewardID), workout.finished != nil else {
-      return
-    }
-    let revision = workout.revision + 1
-    await commit {
-      if $0.reflectionEdit?.id != rewardID { $0.foldReflection() }
-      $0.dirty[rewardID] = revision
-      $0.reflectionEdit = .init(id: rewardID, revision: revision, reflection: reflection)
-    }
-    schedule()
   }
 
 }
 
 extension SelfTrainStore {
   func deleteDay(_ day: SelfDayDTO) async {
-    guard ledger.days.contains(day) else { return }
-    await setDay(day, remove: true)
-    guard !storageError else { return }
-    notify(selfText("home.deleted", ["name": day.name]))
-    deletedDay = day
+    var deleted: SelfDayDTO?
+    let saved = await transact { state in
+      guard let index = state.days.firstIndex(where: { $0.id == day.id }) else { return false }
+      deleted = state.days.remove(at: index)
+      state.dirtyDays.insert(day.id)
+      return true
+    }
+    guard saved, let deleted else { return }
+    schedule()
+    notify(selfText("home.deleted", ["name": deleted.name]))
+    deletedDay = deleted
     undoable = true
   }
 
@@ -330,17 +325,20 @@ extension SelfTrainStore {
       if ledger.days.contains(deletedDay) { clearNotice() }
       return
     }
-    guard var restore, undoable else { return }
-    if let completed = ledger.workout(restore.id), completed.finished != nil {
-      restore.reflection = completed.reflection
+    let saved = await transact { state in
+      guard var restore, undoable, state.activeID == undoActiveID,
+        let undoRevision,
+        state.revision(of: restore.id) == undoRevision
+          || state.workouts[restore.id]?.revision == undoRevision
+      else { return false }
+      // Undo only the generation that produced this notice. Never rewind a remote edit.
+      if let current = state.active, current.id != restore.id { state.discard(current.id) }
+      if let completed = state.workout(restore.id) { restore.reflection = completed.reflection }
+      state.resumedFrom = undoSource
+      state.save(restore)
+      return true
     }
-    guard
-      await commit({ state in
-        if let current = state.active, current.id != restore.id { state.discard(current.id) }
-        state.resumedFrom = undoSource
-        state.save(restore)
-      })
-    else { return }
+    guard saved else { return }
     unsavedEdit = nil
     clearNotice()
     rewardID = nil
@@ -360,6 +358,8 @@ extension SelfTrainStore {
   func notify(_ text: String, undo snapshot: SelfWorkout? = nil) {
     clearNotice()
     restore = snapshot
+    undoRevision = snapshot.flatMap { ledger.revision(of: $0.id) }
+    undoActiveID = ledger.activeID
     undoSource = ledger.resumedFrom
     undoable = snapshot != nil
     toast = text
@@ -376,6 +376,7 @@ extension SelfTrainStore {
     onAccountDeleted = nil
     scheduled?.cancel()
     clearNotice()
+    ring.reminders.coached?.end()
     if ring.model.phase != .idle { ring.end() }
   }
 }

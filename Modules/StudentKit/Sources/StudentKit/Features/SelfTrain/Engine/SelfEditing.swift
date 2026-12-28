@@ -43,23 +43,34 @@ extension SelfTrainStore {
   }
 
   func addSet(_ move: SelfMove) async -> SelfCell? {
-    guard move.sets.count < 50 else { return nil }
-    let last = move.sets.last
-    let row = SelfSet(weight: last?.weight, reps: last?.reps, suggested: true, suggestedReps: true)
-    await update { $0.changeMove(move.id) { $0.sets.append(row) } }
-    return SelfCell(id: row.id, weight: true)
+    var cell: SelfCell?
+    await update { workout in
+      workout.changeMove(move.id) { latest in
+        guard latest.sets.count < 50 else { return }
+        let last = latest.sets.last
+        let row = SelfSet(
+          weight: last?.weight, reps: last?.reps, suggested: true, suggestedReps: true)
+        latest.sets.append(row)
+        cell = SelfCell(id: row.id, weight: true)
+      }
+    }
+    return storageError ? nil : cell
   }
 
   func tick(_ row: SelfSet, move: SelfMove, keepChecked: Bool = false) async -> SelfCell? {
-    guard
-      let current = editingWorkout?.exercises.first(where: { $0.id == move.id })?
-        .sets.first(where: { $0.id == row.id })
-    else { return nil }
-    guard current.reps != nil else {
-      return SelfCell(id: current.id, weight: false)
+    var cell: SelfCell?
+    await update { workout in
+      guard
+        let current = workout.exercises.first(where: { $0.id == move.id })?
+          .sets.first(where: { $0.id == row.id })
+      else { return }
+      guard current.reps != nil else {
+        cell = SelfCell(id: current.id, weight: false)
+        return
+      }
+      ring.refreshSettings()
+      workout.check(row.id, at: .now, rest: restSeconds(move.id), keepChecked: keepChecked)
     }
-    let duration = restSeconds(move.id)
-    await update { $0.check(row.id, at: .now, rest: duration, keepChecked: keepChecked) }
-    return nil
+    return cell
   }
 }

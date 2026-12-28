@@ -78,7 +78,10 @@ extension SelfTrainStorageTests {
     resumed.reopen(at: .now)
     // Force the last (draft) encode to fail after staging the history change.
     resumed.previousPause = .nan
-    await store.start(resumed, resuming: done)
+    await store.commit {
+      $0.resumedFrom = done
+      $0.save(resumed)
+    }
     #expect(store.storageError)
     #expect(store.active == nil)
     let next = SelfTrainStore(

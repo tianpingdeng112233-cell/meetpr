@@ -153,8 +153,8 @@ extension SelfTrainIntegrationTests {
     store.rewardID = original.id
     let manager = FileManager.default
     let before = try manager.contentsOfDirectory(atPath: file.path).sorted()
-    await store.reflect(SelfReflection(goal: "first"))
-    await store.reflect(SelfReflection(goal: "a"))
+    await store.reflect(original.id, field: \.goal, value: "first")
+    await store.reflect(original.id, field: \.goal, value: "a")
     #expect(store.ledger.workout(original.id)?.payload.reflection?.goal == "a")
     #expect(store.ledger.history.first { $0.id == original.id }?.reflection.goal == "a")
     #expect(try manager.contentsOfDirectory(atPath: file.path).sorted() == before)

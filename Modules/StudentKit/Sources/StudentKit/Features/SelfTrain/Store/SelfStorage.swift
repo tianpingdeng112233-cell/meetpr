@@ -29,7 +29,9 @@ struct SelfStorage: Sendable {
     state.catalog = try read("catalog", state.slots.catalog)
     state.workouts = try read("history", state.slots.history)
     if let edit = state.reflectionEdit, state.workouts[edit.id] == nil {
-      throw CocoaError(.fileReadCorruptFile)
+      state.reflectionEdit = nil
+      // This revision was an edit, not a DELETE. Leave unrelated tombstones alone.
+      if state.dirty[edit.id] == edit.revision { state.dirty[edit.id] = nil }
     }
     state.coached = try read("coached", state.slots.coached)
     return state
@@ -73,6 +75,9 @@ struct SelfStorage: Sendable {
     if old == nil { state.foldReflection() }
     try stage("history", state.workouts, old?.workouts, slot: &state.slots.history)
     try stage("coached", state.coached, old?.coached, slot: &state.slots.coached)
+    state.needsRecovery =
+      state.active != nil || !state.dirty.isEmpty
+      || !state.dirtyDays.isEmpty || !state.dirtyEntries.isEmpty
     try encoder.encode(state).write(to: draft, options: .atomic)
     for url in retired { try? manager.removeItem(at: url) }
   }
@@ -86,12 +91,30 @@ extension SelfStorage {
       let available: Bool
       let needsChoice: Bool
       let modePending: Bool
+      let needsRecovery: Bool?
     }
     guard FileManager.default.fileExists(atPath: draft.path) else {
       return try load()  // validates an absent manifest without opening any shards
     }
-    let route = try JSONDecoder().decode(Mode.self, from: Data(contentsOf: draft))
+    let data = try Data(contentsOf: draft)
+    let route = try JSONDecoder().decode(Mode.self, from: data)
     var result = SelfLedger()
+    if let flag = route.needsRecovery {
+      result.needsRecovery = flag
+    } else {
+      // Legacy manifests have no flag. Inspect only the draft and outbox keys.
+      struct Active: Decodable {}
+      struct Legacy: Decodable {
+        let active: Active?
+        let dirty: [UUID: Int]
+        let dirtyDays: Set<UUID>
+        let dirtyEntries: Set<UUID>
+      }
+      let old = try JSONDecoder().decode(Legacy.self, from: data)
+      result.needsRecovery =
+        old.active != nil || !old.dirty.isEmpty
+        || !old.dirtyDays.isEmpty || !old.dirtyEntries.isEmpty
+    }
     result.mode = route.mode
     result.available = route.available
     result.needsChoice = route.needsChoice

@@ -2,6 +2,12 @@ import Analytics
 import Foundation
 import Observation
 
+/// Both rings keep their own clock. Only the owner drives the shared activity and alerts.
+@MainActor final class RestReminderOwnership {
+  weak var current: RestRingSession?
+  weak var coached: RestRingSession?
+}
+
 @MainActor @Observable
 final class RestRingSession {
   enum Presentation: String, Identifiable {
@@ -12,6 +18,10 @@ final class RestRingSession {
   var settings = RestRingSettings()
   var presentation: Presentation?
   private(set) var clock: Date
+  @ObservationIgnored var reminders = RestReminderOwnership()
+  @ObservationIgnored private var readSettings: (() -> RestRingSettings)?
+  @ObservationIgnored private var savedSettings: RestRingSettings?
+  private var ownsReminders: Bool { reminders.current === self }
   private var foreground = true
   private var pendingBackgroundCompletion = false
   private var configuredStudent: UUID?
@@ -43,6 +53,27 @@ final class RestRingSession {
     self.feedback = feedback
   }
 
+  func configure(student: UUID, preferences: any StudentRestTimerSettingsStoring) {
+    let read = { preferences.ringSettings(for: student) }
+    let current = read()
+    configure(student: student, settings: current, reload: true) { value in
+      preferences.saveRingSettings(value, for: student)
+    }
+    readSettings = read
+    savedSettings = current
+  }
+
+  func refreshSettings() {
+    guard let current = readSettings?(), current != savedSettings else { return }
+    savedSettings = current
+    settings = current
+  }
+
+  private func saveSettings() {
+    savedSettings = settings
+    persist(settings)
+  }
+
   func configure(
     student: UUID, settings: RestRingSettings, reload: Bool = false,
     persist: @escaping (RestRingSettings) -> Void
@@ -68,19 +99,22 @@ final class RestRingSession {
       if presentation == .firstSettings { presentation = nil }
       return
     }
+    refreshSettings()
     if settings.needsFirstSettings && presentation == nil { presentation = .firstSettings }
   }
 
   func firstSettingsDidAppear() {
+    refreshSettings()
     guard presentation == .firstSettings, settings.needsFirstSettings else { return }
     track("guide")
     settings.didPresentFirstSettings()
-    persist(settings)
+    saveSettings()
   }
 
   private func useRing() {
+    refreshSettings()
     settings.useRing()
-    persist(settings)
+    saveSettings()
   }
 
   func tap() {
@@ -102,22 +136,26 @@ final class RestRingSession {
 
   func dismiss() {
     if presentation == .firstSettings || presentation == .settings {
-      persist(settings)
+      refreshSettings()
+      saveSettings()
       applyAlertSettings()
     }
     presentation = nil
   }
 
   func applyAlertSettings() {
+    guard ownsReminders else { return }
     controller.setAlerts(sound: settings.sound, vibration: settings.vibration)
   }
 
-  func start(seconds: Int, exercise: String, triggeredBy set: TodayWorkoutSetRowDraft) {
+  func start(
+    seconds: @autoclosure () -> Int, exercise: String, triggeredBy set: TodayWorkoutSetRowDraft
+  ) {
     if model.phase != .idle { end() }
     useRing()
     ticker?.cancel()
     clock = now()
-    model.start(seconds: seconds, exercise: exercise, at: clock, triggeringSetID: set.id)
+    model.start(seconds: seconds(), exercise: exercise, at: clock, triggeringSetID: set.id)
     if let recorder = capture() {
       let (day, _) = context()
       var data = set.eventContext(day: day)
@@ -132,6 +170,7 @@ final class RestRingSession {
   }
 
   func restoreCountdown(end: Date, seconds: Int, exercise: String, setID: UUID) {
+    refreshSettings()
     ticker?.cancel()
     clock = now()
     model.start(
@@ -140,11 +179,18 @@ final class RestRingSession {
     beginCountdown()
   }
 
-  private func beginCountdown() {
+  func reclaimReminders() {
+    refreshSettings()
+    guard model.phase == .running, let end = model.endsAt, end > now() else { return }
+    reminders.current = self
+    pendingBackgroundCompletion = false
     applyAlertSettings()
-    if let endsAt = model.endsAt {
-      controller.start(endsAt: endsAt, totalSeconds: model.totalSeconds)
-    }
+    controller.setForeground(foreground)
+    controller.start(endsAt: end, totalSeconds: model.totalSeconds)
+  }
+
+  private func beginCountdown() {
+    reclaimReminders()
     // A short coach preset can already be inside the final ten seconds at check time.
     tick(allowFeedback: false)
     ticker = Task { @MainActor [weak self] in
@@ -162,20 +208,26 @@ final class RestRingSession {
     let before = model.remaining(at: clock)
     feedback(
       model.adjust(
-        by: delta, at: clock, foreground: foreground,
+        by: delta, at: clock, foreground: foreground && ownsReminders,
         vibration: settings.vibration, sound: settings.sound))
     let change = model.remaining(at: clock) - before
     if change != 0 {
       track(change > 0 ? "add" : "subtract", extra: ["delta_sec": .int(abs(change))])
     }
     if model.phase == .running, let endsAt = model.endsAt {
-      controller.update(endsAt: endsAt, totalSeconds: model.totalSeconds)
+      if ownsReminders { controller.update(endsAt: endsAt, totalSeconds: model.totalSeconds) }
     } else {
       track("elapsed")
       activeTimer = nil
-      controller.end()
+      releaseReminders()
       if presentation == .countdown { presentation = nil }
     }
+  }
+
+  private func releaseReminders() {
+    guard ownsReminders else { return }
+    reminders.current = nil
+    controller.end()
   }
 
   func end() { end(reason: "stop") }
@@ -192,7 +244,7 @@ final class RestRingSession {
     ticker?.cancel()
     pendingBackgroundCompletion = false
     model.end()
-    controller.end()
+    releaseReminders()
     if presentation == .countdown { presentation = nil }
   }
 
@@ -205,10 +257,10 @@ final class RestRingSession {
     foreground = active
     // Consume any background expiry before enabling foreground effects.
     tick(allowFeedback: false)
-    controller.setForeground(active)
+    if ownsReminders { controller.setForeground(active) }
     if active && pendingBackgroundCompletion {
       pendingBackgroundCompletion = false
-      controller.end()
+      releaseReminders()
     }
   }
 
@@ -216,13 +268,13 @@ final class RestRingSession {
     clock = now()
     let before = model.phase
     let alert = model.tick(
-      at: clock, foreground: foreground && allowFeedback,
+      at: clock, foreground: foreground && ownsReminders && allowFeedback,
       vibration: settings.vibration, sound: settings.sound)
     feedback(alert)
     if before == .running, model.phase != .running {
       if activeTimer != nil { track("elapsed") }
       activeTimer = nil
-      if foreground { controller.end() } else { pendingBackgroundCompletion = true }
+      if foreground { releaseReminders() } else { pendingBackgroundCompletion = true }
       if presentation == .countdown { presentation = nil }
     }
   }

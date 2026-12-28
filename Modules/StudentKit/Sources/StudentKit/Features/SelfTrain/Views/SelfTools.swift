@@ -56,10 +56,7 @@ struct SelfTools: View {
             trainingReminderServices: .live, onLogout: logout,
             onWithdrawConsent: services?.withdraw,
             independentReminder: Binding(
-              get: { !store.ledger.completeAll },
-              set: { enabled in
-                store.enqueue { _ = await store.commit { $0.completeAll = !enabled } }
-              }))
+              get: { store.remindsBeforeCompletion }, set: { store.setCompletionReminder($0) }))
         }
       }
   }

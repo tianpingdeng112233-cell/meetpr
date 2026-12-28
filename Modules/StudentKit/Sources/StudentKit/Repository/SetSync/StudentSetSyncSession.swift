@@ -22,6 +22,8 @@ import RepositoryContracts
   private var logoutObserver: UUID?
   private var recovery: Task<Void, Never>?
   private var active = false
+  private var retained = false
+  private var exitUploads = 0
   private var videoEvents: Task<Void, Never>?
 
   init(
@@ -51,7 +53,15 @@ import RepositoryContracts
   }
 
   func start(network: (any UploadNetworkMonitoring)? = nil) {
-    guard !active else { return }
+    retained = true
+    activate(network: network)
+  }
+
+  private func activate(network: (any UploadNetworkMonitoring)?) {
+    guard !active else {
+      if let network { queue.start(network: network) }
+      return
+    }
     active = true
     queue.videoCompletion?.start()
     queue.start(network: network)
@@ -120,6 +130,7 @@ import RepositoryContracts
   }
 
   func stop() {
+    retained = false
     active = false
     recovery?.cancel()
     recovery = nil
@@ -131,11 +142,12 @@ import RepositoryContracts
   }
 
   func uploadPending() async {
-    let wasActive = active
-    if !wasActive { start() }
+    exitUploads += 1
+    activate(network: nil)
     queue.retryNow()
     await queue.worker?.value
-    if !wasActive { stop() }
+    exitUploads -= 1
+    if exitUploads == 0 && !retained && active { stop() }
   }
 
   // The host owns stop(). This callback can open a second, cancellable prompt.

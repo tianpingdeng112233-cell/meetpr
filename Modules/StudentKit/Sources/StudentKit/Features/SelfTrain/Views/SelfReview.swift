@@ -29,8 +29,7 @@ struct SelfReview: View {
     .scrollDismissesKeyboard(.interactively)
     .safeAreaInset(edge: .bottom) {
       Button {
-        store.rewardID = nil
-        store.schedule(immediate: true)
+        store.closeReview(workout.id)
       } label: {
         Text(selfText("review.close")).bold().frame(maxWidth: .infinity, minHeight: 54).selfAction()
       }.padding()
@@ -61,9 +60,8 @@ private struct SelfAnswer: View {
       text: Binding(
         get: { workout.reflection[keyPath: path] },
         set: { value in
-          var reflection = store.ledger.workout(workout.id)?.reflection ?? workout.reflection
-          reflection[keyPath: path] = value.selfLimited(200)
-          store.enqueue { await store.reflect(reflection) }
+          let id = workout.id
+          store.enqueue { await store.reflect(id, field: path, value: value) }
         }), axis: .vertical
     ).textFieldStyle(.plain)
   }

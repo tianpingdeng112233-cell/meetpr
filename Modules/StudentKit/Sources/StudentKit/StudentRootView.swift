@@ -332,6 +332,7 @@ extension StudentRootView {
           onWarmupVisibility: { warmupActive = $0 },
           onOpenCoach: { if notifications != nil { selectedTab = .coach } }
         )
+        .environment(selfTrain)
         .environment(warmupSync)
         .environment(weekDates)
         .environment(planNotices)

@@ -55,7 +55,7 @@ import ViewInspector
         $0.exercises[0].sets.append(SelfSet())
       }
       #expect(await store.finish(all: true) == .ready(0))
-      await store.reflect(SelfReflection(goal: "Pause"))
+      await store.reflect(try #require(store.rewardID), field: \.goal, value: "Pause")
     }
     let last = try #require(store.ledger.history.first)
     let page = try SelfDayDetail(store: store, day: last.day).inspect()

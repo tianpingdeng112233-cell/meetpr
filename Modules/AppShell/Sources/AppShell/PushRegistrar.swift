@@ -4,6 +4,7 @@ import Foundation
 import Networking
 import OSLog
 import Observation
+import StudentKit
 
 #if os(iOS)
   import UIKit
@@ -13,7 +14,8 @@ import Observation
 
 @Observable
 @MainActor
-public final class PushRegistrar {
+public final class PushRegistrar: StudentPushRouting {
+  public private(set) var pendingRouteRevision = 0
   public private(set) var pendingRoute: PushRouteIntent?
   public private(set) var bindingRefreshRevision = 0
 
@@ -106,6 +108,7 @@ public final class PushRegistrar {
       break
     }
     pendingRoute = route
+    pendingRouteRevision &+= 1
   }
 
   public func consumePendingRoute(_ route: PushRouteIntent) {

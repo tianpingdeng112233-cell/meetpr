@@ -118,43 +118,52 @@ extension SelfTrainStore {
     case .day(let id, let day):
       guard ledger.days.first(where: { $0.id == id }) == day else { return }
       try await api.saveSelfDay(id: id, day: day, token: token())
-      profileWrites += 1
       await commit {
+        profileWrites += 1
         if $0.days.first(where: { $0.id == id }) == day { $0.dirtyDays.remove(id) }
       }
     case .record(let entry):
       guard ledger.entries.contains(entry) else { return }
       try await api.saveSelfPR(entry, token: token())
-      profileWrites += 1
-      await commit { if $0.entries.contains(entry) { $0.dirtyEntries.remove(entry.id) } }
+      await commit {
+        profileWrites += 1
+        if $0.entries.contains(entry) { $0.dirtyEntries.remove(entry.id) }
+      }
     }
   }
 
   private func sendMode() async throws {
     let version = modeVersion
     let mode = ledger.mode
+    let snapshot = profileWrites
     do {
       let profile = try await api.setTrainingMode(mode, token: token())
       guard modeVersion == version, !stopped else { return }
       await commit {
         guard version == modeVersion else { return }
         $0.modePending = false
-        if loadedDetails { $0.apply(profile) } else { $0.available = true }
+        if loadedDetails {
+          $0.apply(profile, includeProgress: snapshot == profileWrites)
+        } else {
+          $0.available = true
+        }
       }
       if version == modeVersion && mode == .independent && refreshVersion != version {
         await pullHistory()
       }
     } catch APIError.httpStatus(404, _) {
-      if version == modeVersion { await unsupported() }
+      if version == modeVersion { await unsupported(version: version) }
     }
   }
 
-  private func unsupported() async {
-    choice = false
-    await commit {
+  private func unsupported(version: Int) async {
+    await transact {
+      guard version == modeVersion else { return false }
+      choice = false
       $0.available = false
       $0.modePending = false
       $0.mode = .coached
+      return true
     }
   }
 
@@ -178,24 +187,13 @@ extension SelfTrainStore {
     ledger.mode != .independent || ledger.modePending
   }
 
-  private func readProfile() async throws -> SelfProfileDTO {
-    let snapshot = profileWrites
-    var profile = try await api.selfProfile(token: token())
-    // A write may have been acknowledged (and left the outbox) while GET was in flight.
-    if snapshot != profileWrites {
-      profile.days = ledger.days
-      profile.prEntries = ledger.entries
-    }
-    return profile
-  }
-
-  private func applyProfile(_ profile: SelfProfileDTO, version: Int) async -> Bool {
+  func applyProfile(_ profile: SelfProfileDTO, version: Int, writes: Int) async -> Bool {
     if profile.trainingMode == .independent && !coachIntent, !(await loadDetails()) { return false }
     guard version == modeVersion else { return false }
     let saved = await commit {
       guard version == modeVersion else { return }
       if loadedDetails {
-        $0.apply(profile)
+        $0.apply(profile, includeProgress: writes == profileWrites)
       } else {
         $0.available = true
         $0.needsChoice = profile.needsChoice
@@ -205,8 +203,11 @@ extension SelfTrainStore {
   }
 
   private func prepareForRefresh(launch: Bool, foreground: Bool, now: Date) async -> Bool {
-    if ledger.mode == .independent, !(await loadDetails()) { return false }
-    if launch || foreground {
+    let lifecycle = launch || foreground
+    if ledger.mode == .independent || (lifecycle && ledger.needsRecovery == true) {
+      guard await loadDetails() else { return false }
+    }
+    if lifecycle {
       await finishEdits()
       await closeIfNeeded(at: now)
     }
@@ -225,9 +226,10 @@ extension SelfTrainStore {
     guard !ledger.modePending else { return }
     let version = modeVersion
     do {
-      let profile = try await readProfile()
+      let snapshot = profileWrites
+      let profile = try await api.selfProfile(token: token())
       guard !stopped, version == modeVersion else { return }
-      guard await applyProfile(profile, version: version) else { return }
+      guard await applyProfile(profile, version: version, writes: snapshot) else { return }
       let invited = coachIntent
       coachIntent = false
       choice = profile.needsChoice && !invited
@@ -237,7 +239,7 @@ extension SelfTrainStore {
         await pullHistory(foreground: foreground && !entering, now: now)
       }
     } catch APIError.httpStatus(404, _) {
-      if version == modeVersion { await unsupported() }
+      if version == modeVersion { await unsupported(version: version) }
     } catch {}
   }
 

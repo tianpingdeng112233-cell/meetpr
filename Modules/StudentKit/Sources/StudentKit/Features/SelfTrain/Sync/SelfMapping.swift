@@ -1,20 +1,24 @@
 import Foundation
 import Networking
 
+extension SelfMove {
+  init(_ move: SelfExerciseDTO) {
+    self.init(
+      id: move.exerciseId,
+      sets: move.sets.map {
+        SelfSet(
+          weight: $0.weightKg, reps: $0.reps, rpe: $0.rpe, warmup: $0.isWarmup,
+          completed: $0.completedAt)
+      }, note: move.note ?? "")
+  }
+}
+
 extension SelfWorkout {
   init?(_ change: SelfChangeDTO) {
     guard let body = change.workout else { return nil }
     self.init(
       start: body.startedAt,
-      exercises: body.exercises.map { move in
-        SelfMove(
-          id: move.exerciseId,
-          sets: move.sets.map {
-            SelfSet(
-              weight: $0.weightKg, reps: $0.reps, rpe: $0.rpe, warmup: $0.isWarmup,
-              completed: $0.completedAt)
-          }, note: move.note ?? "")
-      })
+      exercises: body.exercises.map(SelfMove.init))
     id = change.id
     revision = change.revision
     day = body.workoutDate

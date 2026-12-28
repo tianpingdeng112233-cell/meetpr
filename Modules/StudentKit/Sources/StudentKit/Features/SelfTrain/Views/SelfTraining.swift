@@ -92,7 +92,7 @@ struct SelfTraining: View {
           count: confirmation, cancel: { self.confirmation = nil },
           complete: { always in
             self.confirmation = nil
-            if always { store.enqueue { _ = await store.commit { $0.completeAll = true } } }
+            if always { store.setCompletionReminder(false) }
             finish(all: true)
           })
       }

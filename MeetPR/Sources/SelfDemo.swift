@@ -1,7 +1,9 @@
-#if DEBUG || (DEMO_MODE && DEMO_USER_STUDENT)
+// StudentKitTests compiles this same fixture via a source link.
+#if (DEMO_MODE && DEMO_USER_STUDENT) || SWIFT_PACKAGE
   import CoreModels
   import Foundation
   import Networking
+  import StudentKit
 
   enum SelfDemo: String {
     case new, regular, coached
@@ -13,12 +15,12 @@
       return Self(rawValue: args[index + 1])
     }
 
-    static func client(_ seed: SelfLedger) -> APIClient {
+    static func makeClient(_ seed: SelfProfileDTO) -> APIClient {
       let server = SelfDemoServer(seed)
       return APIClient(transport: { try await server.reply($0) })
     }
 
-    func seed(today: String = SelfClock.day(.now)) -> SelfLedger {
+    func makeSeed(today: String? = nil) -> SelfTrainSeed {
       SelfDemoRoster().seed(self, today: today)
     }
   }
@@ -34,11 +36,10 @@
     let curl = UUID()
     let incline = UUID()
 
-    func seed(_ persona: SelfDemo, today: String) -> SelfLedger {
-      var state = SelfLedger()
-      state.available = persona != .new
-      state.needsChoice = persona == .new
-      state.mode = persona == .regular ? .independent : .coached
+    func seed(_ persona: SelfDemo, today: String?) -> SelfTrainSeed {
+      var state = SelfTrainSeed(
+        namespace: persona.rawValue, mode: persona == .regular ? .independent : .coached,
+        needsChoice: persona == .new, client: { SelfDemo.makeClient($0) })
       func exercise(
         _ id: UUID, _ name: String, _ english: String, _ family: LiftFamily? = nil,
         muscle: MuscleGroup? = nil, equipment: Equipment = .barbell,
@@ -51,7 +52,7 @@
           competitionStance: family == .deadlift ? .conventional : nil,
           muscleGroups: muscle.map { [$0] } ?? [],
           equipment: [equipment], movementPattern: [pattern], createdAt: .now)
-        state.catalog[move.id] = move
+        state.add(move)
       }
       exercise(squat, "竞技深蹲", "Competition Squat", .squat, pattern: .squat)
       exercise(bench, "竞技卧推", "Competition Bench", .bench, pattern: .horizontalPush)
@@ -65,12 +66,8 @@
       exercise(narrow, "窄握卧推", "Close-grip Bench", muscle: .triceps, pattern: .horizontalPush)
       exercise(cable, "绳索三头下压", "Triceps Pushdown", muscle: .triceps, equipment: .cable)
       if persona == .new {
-        state.days = [
-          SelfDayDTO(
-            id: UUID(), name: selfText("start.squat"), position: 0, exerciseIds: [squat, bench]),
-          SelfDayDTO(
-            id: UUID(), name: selfText("start.deadlift"), position: 1, exerciseIds: [deadlift]),
-        ]
+        state.addDay([squat, bench])
+        state.addDay([deadlift])
         return state
       }
       return populate(state, today: today, persona: persona)
@@ -78,13 +75,13 @@
 
     private func set(
       _ completed: Date, _ kilograms: Double, _ count: Int, _ rpe: Double?, warm: Bool = false
-    ) -> SelfSet {
-      SelfSet(
-        weight: kilograms, reps: count, rpe: rpe, warmup: warm,
-        completed: completed)
+    ) -> SelfSetDTO {
+      SelfSetDTO(
+        isWarmup: warm, weightKg: kilograms, reps: count, rpe: rpe, failed: false,
+        completedAt: completed)
     }
 
-    private func warmups(_ id: UUID, _ completed: Date) -> [SelfSet] {
+    private func warmups(_ id: UUID, _ completed: Date) -> [SelfSetDTO] {
       var warm = [set(completed, 100, 5, nil, warm: true)]
       if id == squat { warm.insert(set(completed, 60, 8, nil, warm: true), at: 0) }
       if id == bench {
@@ -93,30 +90,27 @@
       return warm
     }
 
-    private func populate(_ seed: SelfLedger, today: String, persona: SelfDemo) -> SelfLedger {
+    private func populate(_ seed: SelfTrainSeed, today: String?, persona: SelfDemo) -> SelfTrainSeed
+    {
       var state = seed
       func log(
         _ day: Int, _ id: UUID, _ weight: Double, _ effort: Double, _ minutes: Int,
         _ extra: UUID? = nil, _ load: Double = 0, _ reps: Int = 8
       ) {
-        let start = SelfClock.date(SelfClock.offset(today, by: day - 27)) + 43200
+        let start = SelfTrainSeed.date(today, offset: day - 27) + 43200
         let completed = start + Double(minutes * 60)
         let warm = warmups(id, completed)
         let count = id == squat ? 4 : (id == bench ? 5 : 3)
         let sets = (0..<count).map { _ in set(completed, weight, id == deadlift ? 3 : 5, effort) }
-        var workout = SelfWorkout(start: start, exercises: [SelfMove(id: id, sets: warm + sets)])
+        var moves = [SelfExerciseDTO(exerciseId: id, note: nil, sets: warm + sets)]
         if let extra {
           let rating: Double? = extra == cable ? nil : (extra == narrow ? 7 : 8)
-          workout.exercises.append(
-            SelfMove(id: extra, sets: (0..<3).map { _ in set(completed, load, reps, rating) }))
+          moves.append(
+            SelfExerciseDTO(
+              exerciseId: extra, note: nil,
+              sets: (0..<3).map { _ in set(completed, load, reps, rating) }))
         }
-        workout.finish(at: completed)
-        workout.coached = day <= 11
-        if workout.coached {
-          state.coached.append(workout)
-        } else {
-          state.workouts[workout.id] = workout
-        }
+        state.addWorkout(start: start, end: completed, coached: day <= 11, exercises: moves)
       }
       log(25, deadlift, 170, 8, 52, row, 70)
       log(23, bench, 95, 8, 58, incline, 28, 10)
@@ -147,11 +141,8 @@
   private actor SelfDemoServer {
     var profile: SelfProfileDTO
 
-    init(_ state: SelfLedger) {
-      profile = SelfProfileDTO(
-        trainingMode: state.mode, needsChoice: state.needsChoice,
-        days: state.days, prEntries: state.entries, exercises: Array(state.catalog.values))
-    }
+    init(_ profile: SelfProfileDTO) { self.profile = profile }
+
     func reply(_ request: URLRequest) throws -> APIResponse {
       if let url = request.url, let id = UUID(uuidString: url.lastPathComponent) {
         let collection = url.deletingLastPathComponent().lastPathComponent
@@ -186,33 +177,6 @@
       object["id"] = id.uuidString
       return try MeetPRCodec.decoder.decode(
         Value.self, from: JSONSerialization.data(withJSONObject: object))
-    }
-  }
-
-  extension SelfTrainStore {
-    // Pre-seeded demo and test fixtures only. Live accounts always start from mode metadata.
-    convenience init(
-      student: UUID, file: URL, api: APIClient,
-      controller: (any RestTimerActivityControlling)? = nil,
-      seed: SelfLedger = SelfLedger(), client: ((SelfLedger) -> APIClient)? = nil,
-      token: @escaping @Sendable () async throws -> String
-    ) {
-      let storage = SelfStorage(directory: file)
-      let snapshot = Result { try storage.load() }
-      let initial = (try? snapshot.get()) ?? seed
-      self.init(
-        student: student, storage: storage, api: client?(initial) ?? api, controller: controller,
-        snapshot: snapshot, seed: seed, token: token)
-    }
-
-    convenience init(
-      student: UUID, file: URL, api: APIClient,
-      controller: (any RestTimerActivityControlling)? = nil, persona: SelfDemo,
-      token: @escaping @Sendable () async throws -> String
-    ) {
-      self.init(
-        student: student, file: file, api: api, controller: controller,
-        seed: persona.seed(), client: SelfDemo.client, token: token)
     }
   }
 #endif

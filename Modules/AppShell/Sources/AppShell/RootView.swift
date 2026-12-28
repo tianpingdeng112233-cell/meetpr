@@ -26,6 +26,7 @@ public struct RootView: View {
   private let studentE1RM: any E1RMRepository
   private let studentReadiness: any ReadinessRepository
   private let studentVideoUploads: VideoUploadServices?
+  private let selfTrainSeed: SelfTrainSeed?
   private let restTimerActivityController: any RestTimerActivityControlling
   private let studentBind: any BindRepository
   private let studentOnboarding: any OnboardingRepository
@@ -58,6 +59,7 @@ public struct RootView: View {
     studentE1RM: (any E1RMRepository)? = nil,
     studentReadiness: (any ReadinessRepository)? = nil,
     studentVideoUploads: VideoUploadServices? = nil,
+    selfTrainSeed: SelfTrainSeed? = nil,
     restTimerActivityController: (any RestTimerActivityControlling)? = nil,
     studentBind: (any BindRepository)? = nil,
     studentOnboarding: (any OnboardingRepository)? = nil,
@@ -84,6 +86,7 @@ public struct RootView: View {
     self.studentE1RM = studentE1RM ?? RootViewDemoDefaults.e1rm()
     self.studentReadiness = studentReadiness ?? RootViewDemoDefaults.readiness()
     self.studentVideoUploads = studentVideoUploads
+    self.selfTrainSeed = selfTrainSeed
     self.restTimerActivityController =
       restTimerActivityController ?? NoOpRestTimerActivityController()
     self.studentBind = studentBind ?? RootViewDemoDefaults.bind()
@@ -135,10 +138,8 @@ public struct RootView: View {
           }
         case .background:
           chatSession.noteScenePhase(isActive: false)
-        case .inactive:
-          break
-        @unknown default:
-          break
+        case .inactive: break
+        @unknown default: break
         }
       }
       .onChange(of: session.state) { oldState, newState in
@@ -154,8 +155,7 @@ public struct RootView: View {
       AuthFlowView(showsSuspensionNotice: Bindable(session).showsSuspensionNotice)
     case .authenticating:
       // Cold start covers this with the launch splash (spec 099); logout shows it bare.
-      ProgressView()
-        .launchBlocking()
+      ProgressView().launchBlocking()
     case .authenticated(let user):
       authenticatedContent(for: user)
     }
@@ -181,9 +181,9 @@ public struct RootView: View {
       onboarding: studentOnboarding, account: studentAccount,
       withdraw: { await session.withdrawPrivacyConsent() },
       controller: restTimerActivityController, demo: analyticsMode == .disabled,
-      videos: studentVideoUploads,
+      seed: selfTrainSeed, videos: studentVideoUploads, chat: chatRepository,
       invitation: $coachInvitation, pendingInvite: pendingBindStore.peek(studentId: user.id) != nil,
-      push: pushRegistrar?.pendingRoute, onLogout: { await session.logout() },
+      push: pushRegistrar, onLogout: { await session.logout() },
       coached: { requestLogout in
         if user.role == .coachedStudent {
           bindGatedStudentRoot(for: user, onLogout: requestLogout)

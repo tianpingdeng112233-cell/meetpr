@@ -21,7 +21,7 @@ import ViewInspector
     await store.start(
       SelfWorkout(start: .now, exercises: [SelfMove(id: UUID(), sets: [SelfSet(reps: 5)])]))
     #expect(await store.finish(all: true) == .ready(1))
-    await store.reflect(SelfReflection(goal: "new"))
+    await store.reflect(try #require(store.rewardID), field: \.goal, value: "new")
     await store.undo()
     #expect(store.active?.reflection.goal == "new")
     #expect(store.active?.checked.isEmpty == true)
