@@ -114,16 +114,21 @@ struct BindSecondaryButton: View {
   }
 
   var body: some View {
-    Button(title, action: action)
-      .font(Font.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .semibold))
-      .foregroundStyle(Color.MeetPR.textSecondary)
-      .frame(maxWidth: .infinity)
-      .frame(height: BindEnterCodeMetrics.secondaryButtonHeight)
-      .overlay {
-        RoundedRectangle(cornerRadius: MeetPRRadius.control)
-          .stroke(Color.MeetPR.borderStrong, lineWidth: 1)
-      }
-      .contentShape(.rect)
+    Button(action: action) {
+      Text(title)
+        .font(Font.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .semibold))
+        .foregroundStyle(Color.MeetPR.textSecondary)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(MeetPRSpacing.space3)
+        .frame(maxWidth: .infinity, minHeight: BindEnterCodeMetrics.secondaryButtonHeight)
+        .overlay {
+          RoundedRectangle(cornerRadius: MeetPRRadius.control)
+            .stroke(Color.MeetPR.borderStrong, lineWidth: 1)
+        }
+        .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
   }
 }
 
