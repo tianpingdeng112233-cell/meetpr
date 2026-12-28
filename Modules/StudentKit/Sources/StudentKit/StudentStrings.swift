@@ -267,6 +267,10 @@ enum StudentStrings {
     static let trainingWaitingWeek = Key("student.trainingWaitingWeek")
     static let trainingWaitingFirst = Key("student.trainingWaitingFirst")
     static let meetToday = Key("student.meetToday")
+    static let meetBenchCountdownDays = Key(
+      "student.meetBenchCountdownDays", one: "student.meetBenchCountdownDay")
+    static let meetDeadliftCountdownDays = Key(
+      "student.meetDeadliftCountdownDays", one: "student.meetDeadliftCountdownDay")
     static let meetCountdownDays = Key("student.meetCountdownDays")
     static let meetCountdownLabel = Key("student.meetCountdownLabel")
     static let weightDone = Key("student.weightDone")

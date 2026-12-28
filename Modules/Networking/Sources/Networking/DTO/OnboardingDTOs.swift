@@ -36,6 +36,7 @@ public struct OnboardingProfileDTO: Codable, Equatable, Sendable {
   public let injuryAreas: [InjuryArea]
   public let isCompeting: Bool?
   public let competitionDate: String?
+  public let competitionEvent: MeetEvent?
   public let targetWeightClass: String?
   public let noteToCoach: String?
   public let completedAt: Date?
@@ -74,6 +75,7 @@ public struct OnboardingProfileDTO: Codable, Equatable, Sendable {
     injuryAreas = try container.decodeArrayIfPresent([InjuryArea].self, forKey: .injuryAreas)
     isCompeting = try container.decodeIfPresent(Bool.self, forKey: .isCompeting)
     competitionDate = try container.decodeIfPresent(String.self, forKey: .competitionDate)
+    competitionEvent = try container.decodeIfPresent(MeetEvent.self, forKey: .competitionEvent)
     targetWeightClass = try container.decodeIfPresent(String.self, forKey: .targetWeightClass)
     noteToCoach = try container.decodeIfPresent(String.self, forKey: .noteToCoach)
     completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
@@ -110,6 +112,7 @@ public struct OnboardingProfileDTO: Codable, Equatable, Sendable {
     try container.encode(injuryAreas, forKey: .injuryAreas)
     try container.encodeIfPresent(isCompeting, forKey: .isCompeting)
     try container.encodeIfPresent(competitionDate, forKey: .competitionDate)
+    try container.encodeIfPresent(competitionEvent, forKey: .competitionEvent)
     try container.encodeIfPresent(targetWeightClass, forKey: .targetWeightClass)
     try container.encodeIfPresent(noteToCoach, forKey: .noteToCoach)
     try container.encodeIfPresent(completedAt, forKey: .completedAt)
@@ -130,7 +133,7 @@ public struct OnboardingProfileDTO: Codable, Equatable, Sendable {
     case dailyLifeIntensity, lifeStress, recoverySpeed, sleepHours
     case muscleGroupsToStrengthen, uploadAttachmentIds
     case injuryConsent, injuryNotes, injuryAreas, isCompeting, competitionDate
-    case targetWeightClass, noteToCoach
+    case competitionEvent, targetWeightClass, noteToCoach
     case completedAt, createdAt, updatedAt
   }
 }
@@ -165,6 +168,7 @@ extension OnboardingProfileDTO {
       injuryConsent: injuryConsent,
       isCompeting: isCompeting,
       competitionDate: competitionDate,
+      competitionEvent: competitionEvent,
       targetWeightClass: targetWeightClass,
       noteToCoach: noteToCoach,
       completedAt: completedAt,

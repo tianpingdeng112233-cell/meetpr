@@ -15,7 +15,7 @@ struct MeetResultForm: View {
   var body: some View {
     Group {
       if let draft {
-        MeetFormFields(initial: draft) { request in
+        MeetFormFields(initial: draft, store: store) { request in
           let result = try await store.save(request, id: detail?.summary.id)
           onSaved(result)
         }
@@ -36,8 +36,10 @@ struct MeetResultForm: View {
     .task(id: reload) {
       loadFailed = false
       do {
+        if store.list == nil { await store.load() }
         draft = MeetResultDraft(
-          profileGender: try await store.gender(), target: target, detail: detail)
+          profileGender: try await store.gender(), target: target, detail: detail,
+          supportsEvents: store.list?.supportsEvents == true)
       } catch { loadFailed = !Task.isCancelled }
     }
   }
@@ -45,26 +47,39 @@ struct MeetResultForm: View {
 
 private struct MeetFormFields: View {
   @State private var draft: MeetResultDraft
+  let store: MeetResultStore
   let save: (MeetResultRequest) async throws -> Void
   @State private var selected: AttemptSelection?
   @State private var saving = false
   @State private var error: MeetCopy?
   @FocusState private var typing: Bool
 
-  init(initial: MeetResultDraft, save: @escaping (MeetResultRequest) async throws -> Void) {
+  init(
+    initial: MeetResultDraft, store: MeetResultStore,
+    save: @escaping (MeetResultRequest) async throws -> Void
+  ) {
     _draft = State(initialValue: initial)
+    self.store = store
     self.save = save
   }
 
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
+        if draft.supportsEvents {
+          MeetEventPicker(event: $draft.event)
+        } else if draft.event != .threeLift {
+          Text(meetText(.loadError)).foregroundStyle(Color.MeetPR.dangerMuted)
+          Button(meetText(.retry)) { Task { await store.load() } }
+        }
         if draft.profileGender == nil {
-          Picker(meetText(.gender), selection: $draft.chosenGender) {
-            Text(meetText(.gender)).tag(Optional<MeetSex>.none)
-            Text(meetText(.male)).tag(Optional(MeetSex.male))
-            Text(meetText(.female)).tag(Optional(MeetSex.female))
-          }.pickerStyle(.segmented)
+          HStack {
+            Text(meetText(.gender))
+            Spacer()
+            MeetSegments(
+              selection: $draft.chosenGender,
+              first: (meetText(.male), .male), second: (meetText(.female), .female))
+          }
         }
         MeetFormCard {
           LabeledContent(meetText(.name)) {
@@ -94,22 +109,22 @@ private struct MeetFormFields: View {
           Divider()
           HStack {
             Text(meetText(.equipment))
-            Picker(meetText(.equipment), selection: $draft.equipment) {
-              Text(meetText(.raw)).tag(MeetEquipment.raw)
-              Text(meetText(.equipped)).tag(MeetEquipment.equipped)
-            }.pickerStyle(.segmented)
+            Spacer()
+            MeetSegments(
+              selection: $draft.equipment, first: (meetText(.raw), .raw),
+              second: (meetText(.equipped), .equipped))
           }
         }
         HStack {
           Text(meetText(.results)).bold()
-          Picker(meetText(.results), selection: $draft.mode) {
-            Text(meetText(.best)).tag(MeetEntryMode.best)
-            Text(meetText(.attempts)).tag(MeetEntryMode.attempts)
-          }.pickerStyle(.segmented)
+          Spacer()
+          MeetSegments(
+            selection: $draft.mode, first: (meetText(.best), .best),
+            second: (draft.event.attemptsTitle, .attempts))
         }
         if draft.mode == .best {
           MeetFormCard {
-            ForEach(LiftFamily.allCases, id: \.self) { lift in
+            ForEach(draft.event.lifts, id: \.self) { lift in
               HStack {
                 MeetNumericField(
                   title: lift.studentDisplayName, prompt: "kg",
@@ -117,30 +132,34 @@ private struct MeetFormFields: View {
                     get: { draft.bestWeights[lift] ?? "" }, set: { draft.bestWeights[lift] = $0 })
                 )
                 .focused($typing).disabled(draft.noResult.contains(lift))
-                Button {
+                MeetChoice(
+                  title: meetText(.noLift), isSelected: draft.noResult.contains(lift),
+                  font: .caption, height: 32, compact: true
+                ) {
                   if draft.noResult.contains(lift) {
                     draft.noResult.remove(lift)
                   } else {
                     draft.noResult.insert(lift)
                   }
-                } label: {
-                  Label(
-                    meetText(.noLift),
-                    systemImage: draft.noResult.contains(lift) ? "checkmark.circle.fill" : "circle"
-                  )
-                  .font(.caption.bold())
                 }
-                .buttonStyle(.bordered).buttonBorderShape(.capsule)
-                .accessibilityAddTraits(draft.noResult.contains(lift) ? .isSelected : [])
               }
             }
           }
         } else {
           MeetFormCard {
             Toggle(meetText(.recordLights), isOn: $draft.lightsRecorded).tint(Color.MeetPR.gold500)
-            MeetAttemptsGrid(attempts: draft.attempts, lightsRecorded: draft.lightsRecorded) {
+          }
+          MeetFormCard {
+            MeetAttemptsGrid(
+              event: draft.event, attempts: draft.attempts,
+              lightsRecorded: draft.lightsRecorded
+            ) { attempt in
               typing = false
-              selected = AttemptSelection(id: $0)
+              if let index = draft.cells.firstIndex(where: {
+                $0.lift == attempt.lift && $0.attemptNo == attempt.attemptNo
+              }) {
+                selected = AttemptSelection(id: index)
+              }
             }
           }
         }
@@ -157,12 +176,18 @@ private struct MeetFormFields: View {
     .safeAreaInset(edge: .bottom) {
       VStack(spacing: 8) {
         HStack(alignment: .firstTextBaseline) {
-          Text(meetText(.total)).font(.subheadline)
-          Text(draft.total?.formatted() ?? "—").font(.title.bold().monospacedDigit())
+          Text(draft.event.resultTitle).font(.subheadline)
+          Text(draft.result?.formatted() ?? "—").font(.title.bold().monospacedDigit())
             .foregroundStyle(Color.MeetPR.goldText)
           Spacer()
-          Text("GL " + (draft.points?.formatted(.number.precision(.fractionLength(2))) ?? "—"))
-            .monospacedDigit()
+          if draft.event != .deadlift && draft.gender != "other" {
+            if let points = draft.points {
+              Text("GL " + points.formatted(.number.precision(.fractionLength(2))))
+                .monospacedDigit()
+            } else if draft.event == .threeLift {
+              Text("GL —")
+            }
+          }
         }
         if draft.showsSaveHint {
           Label(meetText(.hint), systemImage: "pencil").font(.caption).foregroundStyle(.secondary)
@@ -184,11 +209,15 @@ private struct MeetFormFields: View {
             } catch { self.error = .saveError }
           }
         }
+        .disabled(!draft.supportsEvents && draft.event != .threeLift)
       }.padding().background(Color.MeetPR.surfaceCard)
     }
     .background(Color.MeetPR.bgBase)
     .disabled(saving)
     .interactiveDismissDisabled(saving)
+    .onChange(of: store.list?.supportsEvents == true, initial: true) {
+      draft.supportsEvents = store.list?.supportsEvents == true
+    }
     .onChange(of: draft.classes) { _, classes in
       if !classes.contains(draft.weightClass) { draft.weightClass = "" }
     }
@@ -241,22 +270,7 @@ private struct MeetFormOptions: View {
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8)
       {
         ForEach(values, id: \.self) { value in
-          Button {
-            choose(value)
-          } label: {
-            Text(value).font(.subheadline.bold().monospacedDigit())
-              .frame(maxWidth: .infinity, minHeight: 44)
-              .foregroundStyle(value == selection ? Color.white : Color.MeetPR.textPrimary)
-              .background(
-                value == selection ? MeetStyle.ink : Color.MeetPR.surfaceCard,
-                in: .rect(cornerRadius: 12)
-              )
-              .overlay {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(Color.MeetPR.borderSubtle)
-              }
-          }
-          .buttonStyle(.plain)
-          .accessibilityAddTraits(value == selection ? .isSelected : [])
+          MeetChoice(title: value, isSelected: value == selection) { choose(value) }
         }
       }
     }

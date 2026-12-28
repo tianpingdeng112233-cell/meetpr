@@ -3,6 +3,7 @@ import Foundation
 import Networking
 import RepositoryContracts
 import Testing
+import ViewInspector
 
 @testable import StudentKit
 
@@ -26,6 +27,7 @@ import Testing
   }
   let best = try json()
   #expect((best["best"] as? [String: Any])?["deadlift"] is NSNull)
+  #expect(best["event"] == nil)
   #expect(best["gender"] as? String == "female")
   #expect(best["bodyweight_kg"] as? String == "75.40")
   draft.mode = .attempts
@@ -231,6 +233,8 @@ private func makeMeetResponse(
 private actor MeetFixtureTransport {
   var methods: [String] = []
   private var available = true
+  private var supportsEvents = false
+  func setSupportsEvents(_ value: Bool) { supportsEvents = value }
   func disableRoute() { available = false }
   func response(_ request: URLRequest) -> APIResponse {
     let method = request.httpMethod ?? ""
@@ -238,7 +242,8 @@ private actor MeetFixtureTransport {
     guard available else { return APIResponse(data: Data(), statusCode: 404) }
     if request.url?.path.hasSuffix("/students/me/meet-results") == true && method == "GET" {
       let list = """
-        {"items":[],"target":{"competition_date":"2026-12-05",
+        {"items":[],\(supportsEvents ? #""events":["three_lift","bench","deadlift"],"# : "")
+         "target":{"competition_date":"2026-12-05",
           "target_weight_class":"IPF · 76 kg","recorded":false}}
         """
       return APIResponse(data: Data(list.utf8), statusCode: 200)
@@ -251,3 +256,134 @@ private struct MeetFixtureSession: SessionStateReader {
   func accessToken() async throws -> String { "fixture" }
   func currentUser() async throws -> User { throw SessionStateReaderError.missingCurrentUser }
 }
+
+@Test func meetEventGatesSelectionAndScopesDraftToParticipatingLifts() throws {
+  let target = """
+    {"competition_date":"2026-12-05","target_weight_class":"IPF · 76 kg",
+     "recorded":false,"event":"bench"}
+    """
+  let legacy = try MeetPRCodec.decoder.decode(
+    MeetResultList.self, from: Data(#"{"items":[\#(meetResponse)],"target":\#(target)}"#.utf8))
+  #expect(!legacy.supportsEvents)
+  #expect(legacy.target?.meetEvent == .threeLift)
+  #expect(legacy.items.first?.resultWeight == "512.50")
+  let response = """
+    {"items":[],"target":\(target),"events":["three_lift","bench","deadlift"]}
+    """
+  let list = try MeetPRCodec.decoder.decode(MeetResultList.self, from: Data(response.utf8))
+  #expect(list.supportsEvents)
+  var draft = MeetResultDraft(
+    profileGender: "female", target: list.target, supportsEvents: list.supportsEvents)
+  #expect(draft.event == .bench)
+  draft.name = "Club Open"
+  draft.bodyweight = "75.4"
+  draft.bestWeights = [.squat: "190", .bench: "105", .deadlift: "220"]
+  #expect(draft.result == 105)
+  #expect(draft.points == 80.87)
+  let data = try MeetPRCodec.encoder.encode(try #require(draft.request))
+  let payload = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  #expect(payload["event"] as? String == "bench")
+  #expect(payload["best"] as? [String: String] == ["bench": "105"])
+  draft.event = .deadlift
+  #expect(draft.points == nil)
+  #expect(draft.result == 220)
+  draft.noResult = [.deadlift]
+  #expect(draft.result == nil)
+  #expect(draft.request != nil)
+  draft.noResult = []
+  draft.event = .threeLift
+  #expect(draft.result == 515)
+  #expect(draft.request?.event == .threeLift)
+}
+
+@Test func meetSingleLiftDetailsUseResultAndRecordFields() throws {
+  func detail(_ event: String) throws -> MeetResultDetail {
+    let json = """
+      {"id":"00000000-0000-0000-0000-000000000001","name":"Club Open","meet_date":"2026-12-05",
+       "federation":"IPF","weight_class":"76","equipment":"raw","entry_mode":"best",
+       "bodyweight_kg":"75.40","\(event)_best_kg":"105.00","result_kg":"105.00","result_gl":"80.87",
+       "event":"\(event)","result_record":true,"previous_result_delta_kg":"5.00",
+       "is_total_pr":false,"lights_recorded":false,"from_target":false,"attempts":[],
+       "records":{"total":false,"squat":false,"bench":false,"deadlift":false}}
+      """
+    return try MeetPRCodec.decoder.decode(MeetResultDetail.self, from: Data(json.utf8))
+  }
+  let bench = try detail("bench")
+  #expect(bench.summary.resultWeight == "105.00")
+  #expect(bench.summary.points == "80.87")
+  #expect(bench.previousDelta == "5.00")
+  #expect(bench.isRecord)
+  #expect(try detail("deadlift").summary.points == nil)
+  var draft = MeetResultDraft(profileGender: "female", detail: bench, supportsEvents: true)
+  #expect(draft.event == .bench)
+  draft.event = .threeLift
+  #expect(draft.request == nil)
+  draft.bestWeights[.squat] = "190"
+  draft.bestWeights[.deadlift] = "220"
+  #expect(draft.request?.best?["bench"] == "105.00")
+}
+
+@Test func meetTargetEventFollowsServerCapabilityAndResetsOnRemoval() throws {
+  func profile(_ field: String) throws -> OnboardingProfile {
+    let json = """
+      {"user_id":"00000000-0000-0000-0000-000000000001","is_competing":true,
+       "competition_date":"2027-01-09","target_weight_class":"IPF · 76 kg",\(field)
+       "created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}
+      """
+    return try MeetPRCodec.decoder.decode(OnboardingProfileDTO.self, from: Data(json.utf8))
+      .toDomain()
+  }
+  let legacy = try profile("")
+  let current = try profile(#""competition_event":"bench","#)
+  var draft = OnboardingDraft.from(current)
+  #expect(draft.competitionEvent == .bench)
+  draft.competitionEvent = .deadlift
+  #expect(draft.fullPatch().competitionEvent == .value(.deadlift))
+  let data = try MeetPRCodec.encoder.encode(
+    OnboardingPatchDTO(draft.profilePatch(for: .competition)))
+  let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  #expect(body["competition_event"] as? String == "deadlift")
+  let old = OnboardingDraft.merged(server: legacy, local: draft)
+  #expect(old.competitionEvent == nil)
+  #expect(old.profilePatch(for: .competition).competitionEvent.isAbsent)
+  draft.removeCompetition()
+  #expect(draft.competitionEvent == .threeLift)
+  #expect(draft.profilePatch(for: .competition).competitionEvent == .value(.threeLift))
+}
+
+@MainActor @Test func meetRefreshToLegacyServerBlocksSingleLiftSubmission() async throws {
+  let requests = MeetFixtureTransport()
+  let repo = BackendOnboardingRepository(
+    api: APIClient(transport: { await requests.response($0) }),
+    session: MeetFixtureSession())
+  let store = MeetResultStore(studentID: UUID(), onboarding: repo)
+  await requests.setSupportsEvents(true)
+  await store.load()
+  let list = try #require(store.list)
+  var draft = MeetResultDraft(
+    profileGender: "female", target: list.target, supportsEvents: list.supportsEvents)
+  draft.name = "Bench Open"
+  draft.event = .bench
+  draft.bodyweight = "75.40"
+  draft.bestWeights = [.bench: "105"]
+  let request = try #require(draft.request)
+  await requests.setSupportsEvents(false)
+  await store.load()
+  #expect(store.list?.supportsEvents == false)
+  await #expect(throws: APIError.self) { try await store.save(request, id: nil) }
+  #expect(await requests.methods == ["GET", "GET"])
+  #expect(store.list?.target != nil)
+}
+
+#if os(macOS)
+  @MainActor @Test func meetRetappingSelectedClassTablePreservesWeightClass() throws {
+    var weightClass = "IPF · 83 kg"
+    let selection = Binding<MeetSex>(get: { .male }, set: { _ in weightClass = "" })
+    let table = MeetSegments(
+      selection: selection, first: ("Men", .male), second: ("Women", .female))
+    try table.inspect().find(button: "Men").tap()
+    #expect(weightClass == "IPF · 83 kg")
+    try table.inspect().find(button: "Women").tap()
+    #expect(weightClass.isEmpty)
+  }
+#endif

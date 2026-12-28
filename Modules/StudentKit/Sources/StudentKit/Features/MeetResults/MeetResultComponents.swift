@@ -4,7 +4,6 @@ import SwiftUI
 
 enum MeetStyle {
   static let warm = Color.MeetPR.reviewHeroTop
-  static let ink = Color.MeetPR.ctaFill
 
   static func kg(_ value: String?, missing: String = "—") -> String {
     value.flatMap(Double.init)?.formatted(.number.precision(.fractionLength(0...2))) ?? missing
@@ -33,11 +32,9 @@ struct MeetAction: View {
         if let icon { Image(systemName: icon) }
         Text(title).bold()
       }
-      .frame(maxWidth: .infinity, minHeight: 48)
-      .foregroundStyle(secondary ? Color.MeetPR.textPrimary : Color.white)
-      .background(secondary ? Color.MeetPR.surfaceCard : MeetStyle.ink, in: .capsule)
+      .frame(maxWidth: .infinity, minHeight: 52)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(MeetPrimaryStyle(secondary: secondary))
   }
 }
 
@@ -139,7 +136,17 @@ struct MeetEntryCard: View {
                 Text(meetText(.pending)).font(.caption.bold()).foregroundStyle(
                   Color.MeetPR.goldText)
               } else if presentation.row == .results {
-                Text(MeetStyle.kg(list.best?.totalKg)).font(.title2.bold().monospacedDigit())
+                if list.best == nil && !list.highlights.isEmpty {
+                  ForEach(list.highlights) { meet in
+                    VStack(alignment: .trailing, spacing: 2) {
+                      Text(meet.meetEvent.resultTitle).font(.caption)
+                      Text(MeetStyle.kg(meet.resultWeight)).font(.title3.bold().monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                  }
+                } else {
+                  Text(MeetStyle.kg(list.best?.totalKg)).font(.title2.bold().monospacedDigit())
+                }
               }
               Image(systemName: "chevron.right").font(.caption.bold())
             }
@@ -152,7 +159,11 @@ struct MeetEntryCard: View {
 
   private static func subtitle(_ target: MeetTarget, short: Bool = false) -> String {
     let date = short ? String(target.competitionDate.suffix(5)) : target.competitionDate
-    return [date, target.targetWeightClass?.replacing(" · ", with: " ")].compactMap { $0 }.joined(
+    let weightClass = target.targetWeightClass?.replacing(" · ", with: " ")
+    let label =
+      short && target.meetEvent != .threeLift
+      ? weightClass?.replacing(" kg", with: "") : weightClass
+    return [date, label, target.meetEvent.shortName].compactMap { $0 }.joined(
       separator: " · ")
   }
 

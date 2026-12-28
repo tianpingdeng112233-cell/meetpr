@@ -1,4 +1,18 @@
 enum MeetCopy: String {
+  case event
+  case threeLift
+  case singleLift
+  case benchOnly
+  case deadliftOnly
+  case bench
+  case deadlift
+  case threeAttempts
+  case bestBench
+  case bestDeadlift
+  case newBench
+  case newDeadlift
+  case recordBench
+  case recordDeadlift
   case mine
   case entry
   case log

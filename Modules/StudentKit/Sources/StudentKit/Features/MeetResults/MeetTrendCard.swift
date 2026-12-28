@@ -14,14 +14,9 @@ struct MeetTrendCard: View {
           Text(meetText(.trend)).font(.headline)
           Spacer()
           if trend.showsMetricPicker {
-            HStack(spacing: 0) {
-              metricButton(.total, title: meetText(.total))
-              metricButton(.glPoints, title: meetText(.glPoints))
-            }
-            .padding(.horizontal, 3)
-            .background {
-              Capsule().fill(Color.MeetPR.surfaceKey).padding(.vertical, 4)
-            }
+            MeetSegments(
+              selection: $metric, first: (meetText(.total), .total),
+              second: (meetText(.glPoints), .glPoints))
           }
         }
         .padding(.horizontal, 16)
@@ -31,21 +26,6 @@ struct MeetTrendCard: View {
       .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 20))
       .onDisappear { metric = .total }
     }
-  }
-
-  private func metricButton(_ choice: MeetTrend.Metric, title: String) -> some View {
-    let selected = choice == metric
-    return Button {
-      metric = choice
-    } label: {
-      Text(title).font(.subheadline.weight(.semibold))
-        .padding(.vertical, 5).padding(.horizontal, 12)
-        .foregroundStyle(selected ? Color.MeetPR.ctaText : Color.MeetPR.textSecondary)
-        .background(selected ? Color.MeetPR.ctaBackground : .clear, in: .capsule)
-        .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
-    }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }
 
