@@ -1,9 +1,11 @@
 import SwiftUI
 
-struct MeetPRNumberPadDismissButton: View {
+public struct MeetPRNumberPadDismissButton: View {
   let action: () -> Void
 
-  var body: some View {
+  public init(action: @escaping () -> Void) { self.action = action }
+
+  public var body: some View {
     Button(action: action) {
       Image(systemName: "keyboard.chevron.compact.down")
         .font(.MeetPR.body(size: MeetPRFontMetrics.size19))

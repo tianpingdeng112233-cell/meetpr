@@ -50,6 +50,7 @@ struct AllDaySwipeDeleteModifier: ViewModifier {
   let closeRequest: Int
   let hint: AllDaySwipeHint?
   let onDelete: () -> Void
+  var actionTitle: String?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @State private var showsHint = false
@@ -121,7 +122,7 @@ struct AllDaySwipeDeleteModifier: ViewModifier {
       close()
       onDelete()
     } label: {
-      Text(StudentStrings.localized(.addedDeleteAction))
+      Text(actionTitle ?? StudentStrings.localized(.addedDeleteAction))
         .font(.MeetPR.body(size: MeetPRFontMetrics.size13, weight: .semibold))
         .foregroundStyle(Color.white)
         .frame(width: AllDaySwipeDelete.revealWidth)

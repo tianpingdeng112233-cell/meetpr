@@ -12,6 +12,7 @@ struct AccountSecuritySection: View {
   let onLogout: (@MainActor () async -> Void)?
   var showsDeleteAccount = true
 
+  @Environment(SelfTrainStore.self) private var selfTrain: SelfTrainStore?
   @Environment(BindGateViewModel.self) private var bindGate: BindGateViewModel?
   @Environment(StudentSetSyncSession.self) private var setSync: StudentSetSyncSession?
   @State private var confirmsUnbind = false
@@ -107,7 +108,9 @@ struct AccountSecuritySection: View {
           tint: Color.MeetPR.dangerMuted
         ) {
           deleteAccountPresentation = DeleteAccountPresentation(
-            viewModel: DeleteAccountViewModel(account: account) {
+            viewModel: DeleteAccountViewModel(
+              account: account, selfTrain: selfTrain, session: setSync
+            ) {
               await onLogout?()
             }
           )
@@ -283,7 +286,7 @@ struct DeleteAccountSheet: View {
             isDisabled: !viewModel.canSubmit,
             isLoading: viewModel.state == .deleting
           ) {
-            Task { await viewModel.submit() }
+            viewModel.beginSubmission()
           }
           .accessibilityIdentifier("account.delete.submit")
         }
@@ -299,6 +302,18 @@ struct DeleteAccountSheet: View {
           Button(StudentStrings.localized(.accountSecuritySheets013)) { dismiss() }
             .disabled(viewModel.state == .deleting)
         }
+      }
+    }
+    .disabled(viewModel.showsPendingWarning)
+    .interactiveDismissDisabled(viewModel.state == .deleting)
+    .onDisappear { viewModel.cancelPendingWarning() }
+    .overlay {
+      if let warningID = viewModel.warningID {
+        SetSyncLogoutDialog(
+          count: viewModel.unsentCount, isUnbinding: false, isUploading: viewModel.uploading,
+          upload: { Task { await viewModel.uploadBeforeDeletion(for: warningID) } },
+          logout: { viewModel.confirmDeletion(warningID) },
+          cancel: viewModel.cancelPendingWarning, deletingAccount: true)
       }
     }
   }

@@ -123,12 +123,19 @@ private struct MeetPRNumberPadFunctionKey: View {
   }
 }
 
-private struct MeetPRNumberPadQuickPicks: View {
+public struct MeetPRNumberPadQuickPicks: View {
   let field: MeetPRNumberPad.Field
   let selected: String
   let onSelect: (String) -> Void
 
-  var body: some View {
+  public init(field: MeetPRNumberPad.Field, selected: String, onSelect: @escaping (String) -> Void)
+  {
+    self.field = field
+    self.selected = selected
+    self.onSelect = onSelect
+  }
+
+  public var body: some View {
     HStack(spacing: MeetPRSpacing.point3) {
       ForEach(
         field == .rir

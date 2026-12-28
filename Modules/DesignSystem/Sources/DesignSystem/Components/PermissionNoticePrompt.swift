@@ -71,7 +71,7 @@ private struct PermissionNoticePresentation: ViewModifier {
       VStack(alignment: .leading, spacing: MeetPRSpacing.space4) {
         HStack {
           Image(systemName: notice.icon)
-          if notice == .record { Image(systemName: "mic") }
+          if notice == .record || notice == .selfRecord { Image(systemName: "mic") }
         }
         .font(.title).foregroundStyle(Color.MeetPR.goldText)
         Text(notice.copy("title")).font(.title2.bold())
@@ -111,8 +111,8 @@ private struct PermissionNoticePresentation: ViewModifier {
 extension PermissionNotice {
   fileprivate var icon: String {
     switch self {
-    case .record, .chatPhoto: "camera"
-    case .album: "photo.on.rectangle"
+    case .record, .selfRecord, .chatPhoto: "camera"
+    case .album, .playback: "photo.on.rectangle"
     case .upload, .reminder: "bell"
     }
   }

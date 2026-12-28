@@ -23,16 +23,19 @@ struct EnterCodeView: View {
   @State private var dismissesFieldError = false
   private let notice: BindNotice?
   private let onBack: () -> Void
+  private let onTrainAlone: (() -> Void)?
   private let onSubmitted: (EnterCodeViewModel.SubmitOutcome) async -> Void
 
   init(
     viewModel: EnterCodeViewModel,
     notice: BindNotice?, onBack: @escaping () -> Void = {},
+    onTrainAlone: (() -> Void)? = nil,
     onSubmitted: @escaping (EnterCodeViewModel.SubmitOutcome) async -> Void
   ) {
     self._viewModel = State(initialValue: viewModel)
     self.notice = notice
     self.onBack = onBack
+    self.onTrainAlone = onTrainAlone
     self.onSubmitted = onSubmitted
   }
 
@@ -81,6 +84,11 @@ struct EnterCodeView: View {
             isLoading: viewModel.isSubmitting,
             action: submit
           )
+        }
+
+        if let onTrainAlone {
+          BindSecondaryButton(selfText("mode.noCoach"), action: onTrainAlone)
+            .disabled(viewModel.isSubmitting)
         }
       }
       .padding(.horizontal, MeetPRSpacing.space6)

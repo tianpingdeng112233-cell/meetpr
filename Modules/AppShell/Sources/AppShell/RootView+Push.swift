@@ -17,6 +17,11 @@ extension RootView {
     pushRegistrar?.authenticatedRootDidAppear(role: role)
   }
 
+  func resetPushSession(for state: Session.State) {
+    pushRegistrar?.authenticatedSessionDidEnd()
+    if case .authenticated(let user) = state { registerForPushIfAllowed(role: user.role) }
+  }
+
   static func isAuthenticated(_ state: Session.State) -> Bool {
     if case .authenticated = state { return true }
     return false

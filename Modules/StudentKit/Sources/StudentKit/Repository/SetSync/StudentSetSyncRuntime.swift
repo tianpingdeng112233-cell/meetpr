@@ -25,7 +25,7 @@ import Foundation
 
   func session(
     studentID: UUID, videos: VideoUploadManager,
-    onLogout: @escaping @MainActor () async -> Void
+    onLogout: (@MainActor () async -> Void)? = nil
   ) throws -> StudentSetSyncSession {
     if current?.queue.studentID != studentID {
       current?.stop()
@@ -35,7 +35,7 @@ import Foundation
       }
     }
     guard let current else { throw CancellationError() }
-    current.onLogout = onLogout
+    if let onLogout, foregroundStudentID != studentID { current.onLogout = onLogout }
     return current
   }
 
@@ -62,9 +62,7 @@ import Foundation
     }
     guard unboundStudentID != studentID else { return }
     do {
-      let session = try session(
-        studentID: studentID, videos: videos,
-        onLogout: current?.onLogout ?? {})
+      let session = try session(studentID: studentID, videos: videos)
       if foregroundStudentID != studentID {
         // A UI-less wake may restore old sets after a coach has ended the binding.
         let queue = session.queue

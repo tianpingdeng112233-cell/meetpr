@@ -10,6 +10,7 @@ import SwiftUI
 @available(iOS 17.0, macOS 14.0, *)
 public struct StudentRootView: View {
   @Environment(StudentSetSyncSession.self) private var setSyncSession: StudentSetSyncSession?
+  @Environment(SelfTrainStore.self) private var selfTrain: SelfTrainStore?
   @Environment(\.isStudentPresentationBlocked) private var ancestorPresentationBlocked
   @Environment(\.bindFirstRun) private var bindFirstRun
   @Environment(\.submitStudentAppFeedback) private var submitAppFeedback
@@ -42,6 +43,13 @@ public struct StudentRootView: View {
   private let restTimerSettings: any StudentRestTimerSettingsStoring
   private let restTimerActivityController: any RestTimerActivityControlling
   @Binding private var pushRoute: PushRouteIntent?
+  private var visiblePush: PushRouteIntent? {
+    guard let selfTrain else { return pushRoute }
+    return selfTrain.visibleRoute(pushRoute)
+  }
+  private var visibleFailure: UploadFailureDestination? {
+    selfTrain?.coachVisible == false ? nil : PendingUploadFailure.shared.target
+  }
   @State private var feedbackViewModel: FeedbackInboxViewModel
   @State private var evaluationSummaryViewModel: StudentEvaluationSummaryViewModel
   @State private var notifications: StudentNotificationsCoordinator?
@@ -136,18 +144,7 @@ public struct StudentRootView: View {
     self.readiness = readiness
     let resolvedVideoUploads = videoUploads ?? .demo()
     self.videoUploads = resolvedVideoUploads
-    // Every student-side logout path (profile, account security, bind gate,
-    // evaluation gate) funnels through this closure, so clearing reminders
-    // here covers them all; reconcile-on-appear handles logouts that bypass
-    // StudentKit entirely (e.g. credential expiry).
-    if let onLogout {
-      self.onLogout = { @MainActor in
-        await TrainingReminderServices.live.scheduler.clear()
-        await onLogout()
-      }
-    } else {
-      self.onLogout = nil
-    }
+    self.onLogout = onLogout
     self.onWithdrawConsent = onWithdrawConsent
     self.account = account
     self.restTimerSettings = restTimerSettings
@@ -338,6 +335,7 @@ extension StudentRootView {
           onWarmupVisibility: { warmupActive = $0 },
           onOpenCoach: { if notifications != nil { selectedTab = .coach } }
         )
+        .environment(selfTrain)
         .environment(warmupSync)
         .environment(weekDates)
         .environment(\.submitStudentAppFeedback, submitAppFeedback)
@@ -386,6 +384,8 @@ extension StudentRootView {
         onLogout: onLogout.map { action in
           { @MainActor in
             await weekDates.flush()
+            // A gated logout can still be cancelled by either queue.
+            if selfTrain == nil { await TrainingReminderServices.live.scheduler.clear() }
             await action()
           }
         },
@@ -398,6 +398,7 @@ extension StudentRootView {
       )
       .environment(\.submitStudentAppFeedback, submitAppFeedback)
       .environment(setSyncSession)
+      .environment(selfTrain)
       .environment(meetResults)
       .environment(profileNavigation)
       .studentTabLayer(shell.layer(for: .profile), store: tabHostStore)
@@ -472,7 +473,7 @@ extension StudentRootView {
     .task {
       await weightEntry.load()
       guard invitation == nil else { return }
-      handlePushRoute(pushRoute)
+      handlePushRoute(visiblePush)
       await TrainingReminderBootstrap.reconcile(
         studentID: studentID,
         services: .live
@@ -490,17 +491,22 @@ extension StudentRootView {
       }
       await runImportedHistoryBackfill()
     }
-    .task {
-      guard invitation == nil else { return }
-      for await destination in UploadFailureNavigation.shared.events {
-        uploadFailureDestination = destination
-        uploadFailureNavigationToken += 1
-        selectedTab = .training
+    .onChange(of: visibleFailure, initial: true) {
+      guard visibleFailure != nil, invitation == nil,
+        let destination = PendingUploadFailure.shared.consume(for: studentID)
+      else {
+        return
       }
+      uploadFailureDestination = destination
+      uploadFailureNavigationToken += 1
+      selectedTab = .training
     }
     .onChange(of: selectedTab, initial: true) { oldTab, newTab in
       guard invitation == nil else { return }
-      if oldTab != newTab { trainingPlanRefreshTrigger.handleTabSelection(newTab) }
+      if oldTab != newTab {
+        if selfTrain?.coachVisible == true { selfTrain?.cancelChatPush() }
+        trainingPlanRefreshTrigger.handleTabSelection(newTab)
+      }
       switch newTab {
       case .coach:
         break
@@ -514,7 +520,7 @@ extension StudentRootView {
         Analytics.shared.screen(.account)
       }
     }
-    .onChange(of: pushRoute) { _, route in
+    .onChange(of: visiblePush) { _, route in
       handlePushRoute(route)
     }
     .onChange(of: scenePhase) { _, phase in

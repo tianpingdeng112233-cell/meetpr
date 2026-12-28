@@ -22,6 +22,8 @@ import RepositoryContracts
   private var logoutObserver: UUID?
   private var recovery: Task<Void, Never>?
   private var active = false
+  private var retained = false
+  private var exitUploads = 0
   private var videoEvents: Task<Void, Never>?
 
   init(
@@ -51,7 +53,15 @@ import RepositoryContracts
   }
 
   func start(network: (any UploadNetworkMonitoring)? = nil) {
-    guard !active else { return }
+    retained = true
+    activate(network: network)
+  }
+
+  private func activate(network: (any UploadNetworkMonitoring)?) {
+    guard !active else {
+      if let network { queue.start(network: network) }
+      return
+    }
     active = true
     queue.videoCompletion?.start()
     queue.start(network: network)
@@ -120,6 +130,7 @@ import RepositoryContracts
   }
 
   func stop() {
+    retained = false
     active = false
     recovery?.cancel()
     recovery = nil
@@ -130,6 +141,16 @@ import RepositoryContracts
     queue.stop()
   }
 
+  func uploadPending() async {
+    exitUploads += 1
+    activate(network: nil)
+    queue.retryNow()
+    await queue.worker?.value
+    exitUploads -= 1
+    if exitUploads == 0 && !retained && active { stop() }
+  }
+
+  // The host owns stop(). This callback can open a second, cancellable prompt.
   func requestLogout(perform logout: (@MainActor () async -> Void)? = nil) async {
     await request(.logout(logout ?? onLogout))
   }
@@ -167,14 +188,14 @@ import RepositoryContracts
   func logOutNow() {
     // Capture the confirmed action before host teardown can clear it.
     guard case .logout(let logout) = pendingAction else { return }
-    stop()
+    cancelLogout()
     Task { await logout() }
   }
 
   private func perform(_ action: PendingAction) async {
     switch action {
     case .logout(let logout):
-      stop()
+      cancelLogout()
       await logout()
     case .unbind(let unbind):
       cancelLogout()

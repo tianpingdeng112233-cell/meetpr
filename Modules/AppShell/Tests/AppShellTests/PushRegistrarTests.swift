@@ -12,9 +12,16 @@ import Testing
   )
   registrar.receiveNotificationPayload(PushPayloadValues(kind: "bind_accepted"))
   #expect(registrar.bindingRefreshRevision == 1)
+  #expect(registrar.pendingTap == .bindAccepted(studentID: nil))
   #expect(registrar.pendingRoute == nil)
-  registrar.receiveNotificationPayload(PushPayloadValues(kind: "bind_accepted"))
+  registrar.consumePendingRoute(.bindAccepted(studentID: nil))
+  #expect(registrar.pendingTap == nil)
+  let student = UUID()
+  registrar.receiveNotificationPayload(
+    PushPayloadValues(kind: "bind_accepted", studentID: student.uuidString))
   #expect(registrar.bindingRefreshRevision == 2)
+  #expect(registrar.pendingRoute == nil)
+  #expect(registrar.pendingTap == .bindAccepted(studentID: student))
 }
 
 @MainActor
@@ -64,6 +71,12 @@ import Testing
     PushPayloadValues(kind: "chat_message", conversationID: conversationID.uuidString)
   )
   let staleRoute = PushRouteIntent.chatMessage(conversationID: conversationID)
+  #expect(registrar.pendingRoute == staleRoute)
+  let firstTap = registrar.pendingRouteRevision
+  registrar.receiveNotificationPayload(
+    PushPayloadValues(kind: "chat_message", conversationID: conversationID.uuidString)
+  )
+  #expect(registrar.pendingRouteRevision != firstTap)
   #expect(registrar.pendingRoute == staleRoute)
 
   registrar.receiveNotificationPayload(
@@ -136,4 +149,18 @@ private func pushEventually(
         planID: id.uuidString))
     #expect(registrar.pendingRoute == .chatMessage(conversationID: id))
   }
+}
+
+@MainActor
+@Test func logoutDiscardsUnverifiedChatBeforeNextAccount() {
+  let registrar = PushRegistrar(
+    authorizationStatusProvider: { .allowed }, authorizationRequester: { true },
+    remoteRegistration: {}, accessTokenProvider: { "access" }, tokenUploader: { _, _ in })
+  registrar.authenticatedRootDidAppear(role: .coachedStudent)
+  registrar.receiveNotificationPayload(
+    PushPayloadValues(kind: "chat_message", conversationID: UUID().uuidString))
+  #expect(registrar.pendingRoute != nil)
+  registrar.authenticatedSessionDidEnd()
+  registrar.authenticatedRootDidAppear(role: .coachedStudent)
+  #expect(registrar.pendingRoute == nil)
 }

@@ -68,8 +68,14 @@ public struct StudentSetSyncHost<Content: View>: View {
   }
 }
 
-private struct SetSyncLogoutDialog: View {
-  let session: StudentSetSyncSession
+struct SetSyncLogoutDialog: View {
+  let count: Int
+  let isUnbinding: Bool
+  let isUploading: Bool
+  let upload: () -> Void
+  let logout: () -> Void
+  let cancel: () -> Void
+  var deletingAccount = false
 
   var body: some View {
     ZStack {
@@ -77,15 +83,16 @@ private struct SetSyncLogoutDialog: View {
       VStack(spacing: 0) {
         VStack(spacing: MeetPRSpacing.space3) {
           Text(
-            session.queue.pendingSetCount == 1
+            count == 1
               ? StudentStrings.localized(.setSyncLogoutOne)
               : StudentStrings.replacing(
-                .setSyncLogoutMany, values: ["\(session.queue.pendingSetCount)"])
+                .setSyncLogoutMany, values: ["\(count)"])
           )
           .font(.headline).bold()
           Text(
             StudentStrings.localized(
-              session.isUnbinding ? .unbindSync : .setSyncLogoutBody)
+              deletingAccount
+                ? .accountSecuritySheets005 : isUnbinding ? .unbindSync : .setSyncLogoutBody)
           )
           .font(.subheadline)
           .foregroundStyle(Color.MeetPR.textSecondary)
@@ -93,27 +100,33 @@ private struct SetSyncLogoutDialog: View {
         .multilineTextAlignment(.center)
         .padding(MeetPRSpacing.space6)
         Divider()
-        Button(action: session.uploadThenLogout) {
+        Button(action: upload) {
           HStack(spacing: MeetPRSpacing.space2) {
-            if session.isUploadingForLogout { ProgressView().tint(Color.MeetPR.goldCTA) }
+            if isUploading { ProgressView().tint(Color.MeetPR.goldCTA) }
             Text(
               StudentStrings.localized(
-                session.isUploadingForLogout
+                isUploading
                   ? .setSyncUploading
-                  : (session.isUnbinding ? .unbindUpload : .setSyncLogoutUpload))
+                  : deletingAccount
+                    ? .allDayUpload : (isUnbinding ? .unbindUpload : .setSyncLogoutUpload))
             ).bold()
           }
           .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
         }
         .foregroundStyle(Color.MeetPR.goldCTA)
-        .disabled(session.isUploadingForLogout)
+        .disabled(isUploading)
         Divider()
-        if !session.isUnbinding {
-          Button(StudentStrings.localized(.setSyncLogoutNow), action: session.logOutNow)
-            .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
+        if !isUnbinding {
+          Button(
+            StudentStrings.localized(
+              deletingAccount ? .accountSecuritySheets012 : .setSyncLogoutNow),
+            action: logout
+          )
+          .disabled(deletingAccount && isUploading)
+          .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
           Divider()
         }
-        Button(StudentStrings.localized(.addedCancel), action: session.cancelLogout)
+        Button(StudentStrings.localized(.addedCancel), action: cancel)
           .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.completionControlHeight)
       }
       .foregroundStyle(Color.MeetPR.textPrimary)
@@ -122,5 +135,14 @@ private struct SetSyncLogoutDialog: View {
       .accessibilityAddTraits(.isModal)
     }
     .accessibilityIdentifier("setSync.logout")
+  }
+}
+
+extension SetSyncLogoutDialog {
+  init(session: StudentSetSyncSession) {
+    self.init(
+      count: session.queue.pendingSetCount, isUnbinding: session.isUnbinding,
+      isUploading: session.isUploadingForLogout, upload: session.uploadThenLogout,
+      logout: session.logOutNow, cancel: session.cancelLogout)
   }
 }

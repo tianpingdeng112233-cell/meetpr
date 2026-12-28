@@ -169,6 +169,14 @@ struct MeetPRApp: App {
       )
     }
 
+    private static var selfTrainSeed: SelfTrainSeed? {
+      #if DEMO_USER_STUDENT
+        SelfDemo.launch(ProcessInfo.processInfo.arguments)?.makeSeed()
+      #else
+        nil
+      #endif
+    }
+
     private static func makeDemoRootView(
       studentState: DemoStudentState,
       planStore: InMemoryPlanStore,
@@ -202,7 +210,7 @@ struct MeetPRApp: App {
           seedPoints: studentState.e1rmPoints,
           seedPRs: studentState.prEvents
         ),
-        studentVideoUploads: history?.videoServices ?? .demo(),
+        studentVideoUploads: history?.videoServices ?? .demo(), selfTrainSeed: selfTrainSeed,
         restTimerActivityController: RestTimerLiveActivityController.shared,
         // Demo student: accepted bond + completed profile → the BindGate
         // falls straight through to the 5 tabs; no wizard, no enter-code

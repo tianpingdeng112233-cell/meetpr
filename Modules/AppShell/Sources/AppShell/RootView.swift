@@ -11,12 +11,6 @@ import SwiftUI
 
 @available(iOS 17.0, macOS 14.0, *)
 public struct RootView: View {
-  enum AuthenticatedDestination: Equatable {
-    case login
-    case coach
-    case studentBehindE1RMGate
-  }
-
   @Environment(Session.self) private var session
   @Environment(\.scenePhase) private var scenePhase
   private let coachPlans: any PlanRepository
@@ -32,6 +26,7 @@ public struct RootView: View {
   private let studentE1RM: any E1RMRepository
   private let studentReadiness: any ReadinessRepository
   private let studentVideoUploads: VideoUploadServices?
+  private let selfTrainSeed: SelfTrainSeed?
   private let restTimerActivityController: any RestTimerActivityControlling
   private let studentBind: any BindRepository
   private let studentOnboarding: any OnboardingRepository
@@ -47,6 +42,7 @@ public struct RootView: View {
   private let draftStore: DraftStore
   private let analyticsMode: AnalyticsMode
   let pushRegistrar: PushRegistrar?
+  @State var coachInvitation = false
   @State private var chatSession: ChatSessionController
   private let chatRepository: (any ChatRepository)?
   public init(
@@ -63,6 +59,7 @@ public struct RootView: View {
     studentE1RM: (any E1RMRepository)? = nil,
     studentReadiness: (any ReadinessRepository)? = nil,
     studentVideoUploads: VideoUploadServices? = nil,
+    selfTrainSeed: SelfTrainSeed? = nil,
     restTimerActivityController: (any RestTimerActivityControlling)? = nil,
     studentBind: (any BindRepository)? = nil,
     studentOnboarding: (any OnboardingRepository)? = nil,
@@ -89,6 +86,7 @@ public struct RootView: View {
     self.studentE1RM = studentE1RM ?? RootViewDemoDefaults.e1rm()
     self.studentReadiness = studentReadiness ?? RootViewDemoDefaults.readiness()
     self.studentVideoUploads = studentVideoUploads
+    self.selfTrainSeed = selfTrainSeed
     self.restTimerActivityController =
       restTimerActivityController ?? NoOpRestTimerActivityController()
     self.studentBind = studentBind ?? RootViewDemoDefaults.bind()
@@ -123,6 +121,10 @@ public struct RootView: View {
   public var body: some View {
     routedContent
       .studentAppFeedback(session: session)
+      .onOpenURL(perform: receiveInvitation)
+      .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+        if let url = activity.webpageURL { receiveInvitation(url) }
+      }
       .buttonStyle(PressScaleButtonStyle())
       .analyticsFrictionFeedbackPrompt()
       .modifier(AnalyticsRootModifier(session: session, mode: analyticsMode))
@@ -136,15 +138,15 @@ public struct RootView: View {
           }
         case .background:
           chatSession.noteScenePhase(isActive: false)
-        case .inactive:
-          break
-        @unknown default:
-          break
+        case .inactive: break
+        @unknown default: break
         }
       }
       .onChange(of: session.state) { oldState, newState in
-        guard Self.isAuthenticated(oldState), !Self.isAuthenticated(newState) else { return }
-        pushRegistrar?.authenticatedSessionDidEnd()
+        guard case .authenticated(let previous) = oldState else { return }
+        if case .authenticated(let current) = newState, current.id == previous.id { return }
+        coachInvitation = false
+        resetPushSession(for: newState)
       }
   }
   @ViewBuilder
@@ -154,13 +156,11 @@ public struct RootView: View {
       AuthFlowView(showsSuspensionNotice: Bindable(session).showsSuspensionNotice)
     case .authenticating:
       // Cold start covers this with the launch splash (spec 099); logout shows it bare.
-      ProgressView()
-        .launchBlocking()
+      ProgressView().launchBlocking()
     case .authenticated(let user):
       authenticatedContent(for: user)
     }
   }
-
   @ViewBuilder
   private func authenticatedContent(for user: User) -> some View {
     Group {
@@ -175,33 +175,34 @@ public struct RootView: View {
     }
     .onAppear { registerForPushIfAllowed(role: user.role) }
   }
-  static func authenticatedDestination(for role: UserRole) -> AuthenticatedDestination {
-    guard BuildConfig.allowsAppLogin(for: role) else { return .login }
-    return role == .coach ? .coach : .studentBehindE1RMGate
-  }
   @ViewBuilder
   private func studentEntry(for user: User) -> some View {
-    Group {
-      if user.role == .coachedStudent {
-        bindGatedStudentRoot(for: user, onLogout: { await session.logout() })
-      } else {
-        trainingServices(for: user) { logout in
-          studentRoot(for: user, activeCoach: nil, chat: nil, allowsChat: false, onLogout: logout)
+    SelfTrainGate(
+      user: user, session: session, plans: studentPlans, logs: studentLogs,
+      onboarding: studentOnboarding, account: studentAccount,
+      withdraw: { await session.withdrawPrivacyConsent() },
+      controller: restTimerActivityController, demo: analyticsMode == .disabled,
+      seed: selfTrainSeed, videos: studentVideoUploads, chat: chatRepository,
+      invitation: $coachInvitation, push: pushRegistrar, onLogout: { await session.logout() },
+      coached: { requestLogout in
+        if user.role == .coachedStudent {
+          bindGatedStudentRoot(for: user, onLogout: requestLogout)
+        } else {
+          trainingServices(for: user, onLogout: requestLogout) { logout in
+            studentRoot(for: user, activeCoach: nil, chat: nil, allowsChat: false, onLogout: logout)
+          }
         }
       }
-    }
+    )
     .id(user.id)
   }
-
-  // Restoring a workout queue can upload pending sets. Start it only once the
-  // student can enter the real training UI.
   private func trainingServices<Content: View>(
-    for user: User,
+    for user: User, onLogout: @escaping @MainActor () async -> Void,
     @ViewBuilder content: @escaping (@escaping @MainActor () async -> Void) -> Content
   ) -> some View {
     StudentSetSyncHost(
       studentID: user.id, plans: studentPlans, logs: studentLogs,
-      videos: studentVideoUploads, onLogout: { await session.logout() },
+      videos: studentVideoUploads, onLogout: onLogout,
       content: { logout in
         E1RMCompetitionLiftGate(
           studentID: user.id, plans: studentPlans, logs: studentLogs,
@@ -210,7 +211,6 @@ public struct RootView: View {
       }
     )
   }
-
   @ViewBuilder
   private func coachRoot(for user: User) -> some View {
     if let chatRepository {
@@ -319,7 +319,7 @@ extension RootView {
         .onAppear { studentVideoUploads?.suspendUnboundTraining(studentID: studentId) }
       },
       content: { activeCoach, refreshBinding in
-        trainingServices(for: user) { logout in
+        trainingServices(for: user, onLogout: onLogout) { logout in
           studentChatRoot(
             for: user, activeCoach: activeCoach, refreshBinding: refreshBinding, onLogout: logout)
         }

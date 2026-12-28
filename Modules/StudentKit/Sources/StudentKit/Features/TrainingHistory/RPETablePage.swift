@@ -9,7 +9,16 @@ struct RPETableSnapshot: Sendable {
 }
 
 struct RPETablePage: View {
-  let model: ProgressDataModel
+  private let loadSnapshot: @MainActor () async throws -> RPETableSnapshot
+
+  init(model: ProgressDataModel, hidesEmptyPicker: Bool = false) {
+    self.hidesEmptyPicker = hidesEmptyPicker
+    loadSnapshot = { try await model.rpeTableSnapshot() }
+  }
+
+  init(snapshot: RPETableSnapshot) {
+    loadSnapshot = { snapshot }
+  }
   @State private var snapshot: RPETableSnapshot?
   @State private var family: LiftFamily? = .squat
   @State private var failed = false
@@ -57,7 +66,7 @@ struct RPETablePage: View {
   private func load() async {
     failed = false
     do {
-      let result = try await model.rpeTableSnapshot()
+      let result = try await loadSnapshot()
       if snapshot == nil { family = result.defaultFamily }
       snapshot = result
     } catch { if !error.isTaskCancellation { failed = true } }

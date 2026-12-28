@@ -5,7 +5,12 @@
   import UserNotifications
 
   public enum AppPermission: String, CaseIterable, Sendable {
-    case camera, microphone, photos, notifications
+    case camera, microphone, photos, photoLibrary, notifications
+
+    /// Settings lists one Photos row. Reading back a student's own clips is asked for in place.
+    public static let settingsCases: [AppPermission] = [
+      .camera, .microphone, .photos, .notifications,
+    ]
 
     public var state: PermissionState {
       get async {
@@ -16,8 +21,8 @@
           case .notDetermined: return .undetermined
           default: return .denied
           }
-        case .photos:
-          switch PHPhotoLibrary.authorizationStatus(for: .addOnly) {
+        case .photos, .photoLibrary:
+          switch PHPhotoLibrary.authorizationStatus(for: self == .photos ? .addOnly : .readWrite) {
           case .limited, .authorized: return .allowed
           case .notDetermined: return .undetermined
           default: return .denied
@@ -37,8 +42,9 @@
       switch self {
       case .camera, .microphone:
         return await AVCaptureDevice.requestAccess(for: self == .camera ? .video : .audio)
-      case .photos:
-        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+      case .photos, .photoLibrary:
+        let status = await PHPhotoLibrary.requestAuthorization(
+          for: self == .photos ? .addOnly : .readWrite)
         return status == .authorized || status == .limited
       case .notifications:
         return
@@ -52,7 +58,8 @@
   extension PermissionNotice {
     private var permissions: [AppPermission] {
       switch self {
-      case .record: [.camera, .microphone]
+      case .record, .selfRecord: [.camera, .microphone]
+      case .playback: [.photoLibrary]
       case .chatPhoto: [.camera]
       case .album: [.photos]
       case .upload, .reminder: [.notifications]

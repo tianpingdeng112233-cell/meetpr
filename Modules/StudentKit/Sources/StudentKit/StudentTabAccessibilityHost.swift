@@ -55,11 +55,12 @@ final class StudentTabHostStore {
 }
 
 #if os(iOS)
-  private struct StudentTabAccessibilityHost<Content: View>: UIViewControllerRepresentable {
+  struct StudentTabAccessibilityHost<Content: View>: UIViewControllerRepresentable {
     let id: StudentTab
     let rootView: Content
     let store: StudentTabHostStore
     let accessibilityElementsHidden: Bool
+    var isolatesPresentations = false
 
     func makeCoordinator() -> Coordinator {
       Coordinator(
@@ -82,7 +83,14 @@ final class StudentTabHostStore {
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
       context.coordinator.hostingController.rootView = rootView
       if accessibilityElementsHidden {
-        detach(context.coordinator.hostingController)
+        let host = context.coordinator.hostingController
+        if isolatesPresentations, host.parent === uiViewController {
+          host.view.window?.endEditing(true)
+          if let modal = host.presentedViewController, !modal.isBeingDismissed {
+            host.dismiss(animated: false)
+          }
+        }
+        detach(host)
       } else {
         attach(context.coordinator.hostingController, to: uiViewController)
       }

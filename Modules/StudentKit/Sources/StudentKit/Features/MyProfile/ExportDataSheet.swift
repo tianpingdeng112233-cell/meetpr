@@ -31,7 +31,16 @@ public final class ExportDataViewModel {
     self.now = now
   }
 
-  public func export(studentID: UUID) async {
+  func export(studentID: UUID, selfTrain: SelfTrainStore?) async {
+    do {
+      let rows = try await selfTrain?.exportRows() ?? []
+      await export(studentID: studentID, additionalRows: rows)
+    } catch {
+      state = .failed(StudentStrings.localized(.exportDataSheet001))
+    }
+  }
+
+  public func export(studentID: UUID, additionalRows: [String] = []) async {
     guard state != .generating else { return }
     discardExport()
     state = .generating
@@ -50,7 +59,8 @@ public final class ExportDataViewModel {
       let stamp = TrainingLogCSVExporter.compactDayString(now(), calendar: .current)
       let url = FileManager.default.temporaryDirectory
         .appending(path: "meetpr-training-log-\(stamp).csv")
-      try Data(csv.utf8).write(to: url, options: .atomic)
+      let combined = ([csv] + additionalRows).joined(separator: "\n")
+      try Data(combined.utf8).write(to: url, options: .atomic)
       state = .ready(url)
     } catch {
       state = .failed(StudentStrings.localized(.exportDataSheet001))
@@ -87,6 +97,7 @@ public final class ExportDataViewModel {
 
 @available(iOS 17.0, macOS 14.0, *)
 struct ExportDataSheet: View {
+  @Environment(SelfTrainStore.self) private var selfTrain: SelfTrainStore?
   @Bindable var viewModel: ExportDataViewModel
   let studentID: UUID
 
@@ -101,7 +112,10 @@ struct ExportDataSheet: View {
             .font(.MeetPR.body(size: MeetPRFontMetrics.size11, weight: .medium))
             .foregroundStyle(Color.MeetPR.dangerMuted)
           Button(StudentStrings.localized(.exportDataSheet003)) {
-            Task { await viewModel.export(studentID: studentID) }
+            Task {
+              await viewModel.export(
+                studentID: studentID, selfTrain: selfTrain)
+            }
           }
           .font(.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .semibold))
           .foregroundStyle(Color.MeetPR.goldText)
@@ -132,7 +146,10 @@ struct ExportDataSheet: View {
       #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
       #endif
-      .task { await viewModel.export(studentID: studentID) }
+      .task {
+        await viewModel.export(
+          studentID: studentID, selfTrain: selfTrain)
+      }
     }
   }
 }

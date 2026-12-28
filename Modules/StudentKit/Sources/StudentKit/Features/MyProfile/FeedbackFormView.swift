@@ -10,32 +10,58 @@ struct FeedbackFormView: View {
   @State private var selection: [PhotosPickerItem] = []
   @State private var loadingImages = false
   @State private var imageFailed = false
+  let selfTrain: Bool
   let onSent: () -> Void
 
-  init(prefill: String = "", onSent: @escaping () -> Void) {
-    let model = FeedbackViewModel()
-    model.message = prefill
-    _model = State(initialValue: model)
+  init(
+    selfTrain: Bool = false, missingExercise: String? = nil, prefill: String? = nil,
+    onSent: @escaping () -> Void
+  ) {
+    self.selfTrain = selfTrain
     self.onSent = onSent
+    let draft = FeedbackViewModel()
+    if selfTrain { draft.category = nil }
+    // Only the coached exercise picker prefills, so the topic is already known.
+    if let prefill {
+      draft.category = .catalog
+      draft.message = prefill
+    }
+    if let missingExercise = missingExercise?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !missingExercise.isEmpty
+    {
+      draft.category = .catalog
+      draft.message = selfText("feedback.missing", ["q": missingExercise])
+    }
+    _model = State(initialValue: draft)
   }
 
   var body: some View {
     @Bindable var model = model
     ProfilePage(title: ComplianceStrings.text("feedback")) {
       ProfileSettingsHeading(text: ComplianceStrings.text("type"))
-      Picker(ComplianceStrings.text("type"), selection: $model.category) {
-        ForEach(FeedbackCategory.allCases, id: \.self) { category in
-          Text(ComplianceStrings.text(category.rawValue)).tag(category)
-        }
-      }.pickerStyle(.segmented)
+      if selfTrain {
+        SelfFeedbackCategories(category: $model.category)
+      } else {
+        Picker(ComplianceStrings.text("type"), selection: $model.category) {
+          ForEach(FeedbackCategory.allCases, id: \.self) { category in
+            Text(
+              category == .catalog
+                ? selfText("feedback.catalog") : ComplianceStrings.text(category.rawValue)
+            ).tag(Optional(category))
+          }
+        }.pickerStyle(.segmented)
+      }
       ProfileSettingsHeading(text: ComplianceStrings.text("description"))
       VStack(alignment: .trailing) {
-        TextEditor(text: $model.message).frame(minHeight: 100)
+        TextEditor(text: $model.message).frame(minHeight: selfTrain ? 124 : 100)
           .scrollContentBackground(.hidden)
           .accessibilityLabel(ComplianceStrings.text("description"))
           .overlay(alignment: .topLeading) {
             if model.message.isEmpty {
-              Text(ComplianceStrings.text("placeholder")).foregroundStyle(.secondary)
+              Text(
+                model.category == .catalog
+                  ? selfText("feedback.catalogHint") : ComplianceStrings.text("placeholder")
+              ).foregroundStyle(.secondary)
                 .padding(6).allowsHitTesting(false).accessibilityHidden(true)
             }
           }
@@ -84,16 +110,18 @@ struct FeedbackFormView: View {
     .safeAreaInset(edge: .bottom) {
       let submitting = model.state == .submitting
       let title = ComplianceStrings.text("submit")
-      GoldCTA(
-        submitting ? "" : title, sub: nil, icon: .none,
-        isDisabled: !model.canSubmit || loadingImages, isLoading: submitting
-      ) {
-        Task {
-          await model.submit(using: send)
-          if model.state == .sent {
-            dismiss()
-            onSent()
-          }
+      let disabled = !model.canSubmit || loadingImages
+      Group {
+        if selfTrain {
+          Button(action: submit) {
+            Text(title).font(.headline).frame(maxWidth: .infinity, minHeight: 56)
+              .opacity(submitting ? 0 : 1).selfAction()
+          }.disabled(disabled).opacity(disabled && !submitting ? 0.45 : 1)
+        } else {
+          GoldCTA(
+            submitting ? "" : title, sub: nil, icon: .none,
+            isDisabled: disabled, isLoading: submitting
+          ) { submit() }
         }
       }
       .overlay {
@@ -103,6 +131,16 @@ struct FeedbackFormView: View {
       }
       .accessibilityLabel(title)
       .padding(.horizontal)
+    }
+  }
+
+  private func submit() {
+    Task {
+      await model.submit(using: send)
+      if model.state == .sent {
+        dismiss()
+        onSent()
+      }
     }
   }
 

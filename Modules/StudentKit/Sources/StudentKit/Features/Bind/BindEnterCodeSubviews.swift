@@ -98,17 +98,37 @@ struct BindClearCodeButton: View {
   let action: () -> Void
 
   var body: some View {
-    Button(StudentStrings.localized(.bindEnterCodeSubviews006), action: action)
-      .font(Font.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .semibold))
-      .foregroundStyle(Color.MeetPR.textSecondary)
-      .frame(maxWidth: .infinity)
-      .frame(height: BindEnterCodeMetrics.secondaryButtonHeight)
-      .overlay {
-        RoundedRectangle(cornerRadius: MeetPRRadius.control)
-          .stroke(Color.MeetPR.borderStrong, lineWidth: 1)
-      }
-      .contentShape(.rect)
+    BindSecondaryButton(StudentStrings.localized(.bindEnterCodeSubviews006), action: action)
       .accessibilityIdentifier("bind.enterCode.clear")
+  }
+}
+
+@available(iOS 17.0, macOS 14.0, *)
+struct BindSecondaryButton: View {
+  let title: String
+  let action: () -> Void
+
+  init(_ title: String, action: @escaping () -> Void) {
+    self.title = title
+    self.action = action
+  }
+
+  var body: some View {
+    Button(action: action) {
+      Text(title)
+        .font(Font.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .semibold))
+        .foregroundStyle(Color.MeetPR.textSecondary)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(MeetPRSpacing.space3)
+        .frame(maxWidth: .infinity, minHeight: BindEnterCodeMetrics.secondaryButtonHeight)
+        .overlay {
+          RoundedRectangle(cornerRadius: MeetPRRadius.control)
+            .stroke(Color.MeetPR.borderStrong, lineWidth: 1)
+        }
+        .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
   }
 }
 

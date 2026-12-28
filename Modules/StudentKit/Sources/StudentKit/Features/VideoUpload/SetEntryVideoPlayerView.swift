@@ -152,6 +152,20 @@ private struct SetEntryVideoControlBar: View {
   }
 }
 
+struct SetEntryPlaybackToggle: View {
+  let playback: SetEntryVideoPlayer
+
+  var body: some View {
+    Button(action: playback.togglePlayback) {
+      Image(systemName: playback.state.isPlaying ? "pause.fill" : "play.fill")
+        .frame(width: MeetPRSpacing.minimumHitTarget, height: MeetPRSpacing.minimumHitTarget)
+    }
+    .accessibilityLabel(
+      StudentStrings.localized(
+        playback.state.isPlaying ? .setEntryVideoPause : .setEntryVideoPlay))
+  }
+}
+
 private struct SetEntryVideoControls: View {
   let playback: SetEntryVideoPlayer
   let allowsExpansion: Bool
@@ -159,13 +173,7 @@ private struct SetEntryVideoControls: View {
 
   var body: some View {
     HStack(alignment: .top, spacing: MeetPRSpacing.xs) {
-      Button(action: playback.togglePlayback) {
-        Image(systemName: playback.state.isPlaying ? "pause.fill" : "play.fill")
-          .frame(width: MeetPRSpacing.minimumHitTarget, height: MeetPRSpacing.minimumHitTarget)
-      }
-      .accessibilityLabel(
-        StudentStrings.localized(
-          playback.state.isPlaying ? .setEntryVideoPause : .setEntryVideoPlay))
+      SetEntryPlaybackToggle(playback: playback)
       VStack(spacing: 0) {
         SetEntryVideoProgress(playback: playback)
         HStack {
