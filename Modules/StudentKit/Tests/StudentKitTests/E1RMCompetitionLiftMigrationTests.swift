@@ -257,7 +257,7 @@ import Testing
     planExerciseID: slot.id,
     weightKg: 220,
     date: anchor,
-    reps: 6
+    reps: 7
   )
   let profile = OnboardingProfile(
     userId: studentID,
@@ -359,7 +359,8 @@ import Testing
     now: { anchor.addingTimeInterval(86_400) }
   )
 
-  _ = try await migration.runIfNeeded(studentID: studentID)
+  let result = try await migration.runIfNeeded(studentID: studentID)
+  #expect(result.pointCount == 1)
   let baseline = try await e1rm.fetchWeightBaseline(
     studentId: studentID,
     family: .deadlift

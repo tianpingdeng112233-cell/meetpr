@@ -152,7 +152,9 @@ struct RPEWeightRangeTests {
     #expect(range([], stale) == nil)
     #expect(range([], stale, registered: 133.3) == 112.5...117.5)
     #expect(range([], [point(133.3, rpe: 6, coach: 7)]) == 112.5...117.5)
-    #expect(range([], [point(133.3, family: .deadlift, reps: 6)], family: .deadlift) == nil)
+    #expect(range([], [point(133.3, family: .deadlift, reps: 7)], family: .deadlift) == nil)
+    #expect(
+      range([], [point(133.3, family: .deadlift, reps: 6)], family: .deadlift) == 112.5...117.5)
     #expect(
       range([], [point(133.3, family: .deadlift, reps: 5)], family: .deadlift) == 112.5...117.5)
     #expect(range([], registered: 2) == nil)

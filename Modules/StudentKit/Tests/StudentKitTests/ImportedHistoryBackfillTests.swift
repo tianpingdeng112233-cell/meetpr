@@ -51,7 +51,9 @@ private let backfillNow = Date(timeIntervalSince1970: 1_783_468_800)
     exerciseId: squat.exercise.id
   )
 
-  #expect(first.newImportedPointCount == 2)
+  #expect(first.newImportedPointCount == 3)
+  let pulls = try await e1rm.fetchHistory(studentId: backfillStudentID, family: .deadlift)
+  #expect(pulls.map(\.setLogId) == [deadliftSix.id])
   #expect(second.newImportedPointCount == 0)
   #expect(history.count == 2)
   #expect(history.first?.origin == .imported)
