@@ -142,8 +142,9 @@ struct ComplianceHelpView: View {
   @State private var showReceipt = false
 
   static func topics(for selfTrain: SelfTrainStore?) -> [String] {
-    let common = ["video", "phone", "data"]
-    return selfTrain?.ledger.mode == .independent ? common : ["bind"] + common
+    let common = ["phone", "data"]
+    // Training alone has no coach to connect with, and its videos never leave Photos.
+    return selfTrain?.ledger.mode == .independent ? common : ["bind", "video"] + common
   }
 
   var body: some View {

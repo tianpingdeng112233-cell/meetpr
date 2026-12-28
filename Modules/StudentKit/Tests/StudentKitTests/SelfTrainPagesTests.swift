@@ -355,20 +355,18 @@ extension SelfTrainPagesTests {
     }
   }
 
-  @Test func helpHidesCoachBindingWhileTrainingAlone() async throws {
+  @Test func helpHidesCoachBindingAndUploadsWhileTrainingAlone() async throws {
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let seed = SelfDemo.regular.seed()
     let store = SelfTrainStore(
       student: UUID(), file: folder, api: SelfDemo.client(seed), seed: seed, token: { "demo" })
     defer { store.stop() }
-    func offered() -> Bool {
-      ComplianceHelpView.topics(for: store).contains("bind")
-    }
+    let everything = ["bind", "video", "phone", "data"]
     await store.choose(.independent)
-    #expect(!offered())
+    #expect(ComplianceHelpView.topics(for: store) == ["phone", "data"])
     await store.choose(.coached)
-    #expect(offered())
-    #expect(ComplianceHelpView.topics(for: nil).first == "bind")
+    #expect(ComplianceHelpView.topics(for: store) == everything)
+    #expect(ComplianceHelpView.topics(for: nil) == everything)
   }
 }
