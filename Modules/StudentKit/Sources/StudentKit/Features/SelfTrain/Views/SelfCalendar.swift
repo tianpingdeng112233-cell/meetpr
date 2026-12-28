@@ -112,6 +112,7 @@ private struct SelfCalendarWorkout: View {
   let workout: SelfWorkout
   let last: Bool
   let open: () -> Void
+  @State private var watching: SelfVideoPlaylist?
 
   var body: some View {
     let live = workout.id == store.active?.id
@@ -140,40 +141,69 @@ private struct SelfCalendarWorkout: View {
         }
       }
     }
+    .selfPage(item: $watching) { SelfVideoPage(store: store, playlist: $0) }
     ForEach(workout.exercises.filter { $0.sets.contains { !$0.warmup } }) { move in
       Divider()
       Text(store.ledger.label(move.id)).font(.headline)
-      SelfSetCards(sets: move.sets)
+      SelfSetCards(move: move) { row in
+        watching = SelfVideoPlaylist(workout, selected: row.id)
+      }
     }
   }
 }
 
 struct SelfSetCards: View {
-  let sets: [SelfSet]
+  let move: SelfMove
+  let watch: (SelfSet) -> Void
 
   var body: some View {
     SelfSetFlow {
-      ForEach(sets.filter { !$0.warmup }) { row in
-        let weight = row.weight.map(selfNumber) ?? "—"
-        let reps = row.reps.map(String.init) ?? "—"
-        HStack(spacing: 4) {
-          if row.failed { Image(systemName: "xmark") }
-          Text("\(Text(weight).bold()) × \(reps)")
-          if let rpe = row.rpe {
-            Text("RPE " + selfNumber(rpe)).font(.caption2.bold())
-              .foregroundStyle(Color.MeetPR.goldText)
-          }
+      ForEach(move.sets.filter { !$0.warmup }) { row in
+        if row.filmed {
+          Button {
+            watch(row)
+          } label: {
+            SelfSetCard(row: row)
+              .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                  .strokeBorder(Color.MeetPR.success.opacity(0.55), lineWidth: 1)
+              }
+          }.buttonStyle(.plain)
+            .accessibilityLabel(move.watchLabel(row))
+        } else {
+          SelfSetCard(row: row)
         }
-        .font(.footnote).monospacedDigit()
-        .foregroundStyle(
-          row.failed
-            ? Color.MeetPR.dangerMuted
-            : row.completed == nil ? Color.MeetPR.textMuted : Color.MeetPR.textPrimary
-        )
-        .padding(.horizontal, 9).padding(.vertical, 6)
-        .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 8))
       }
     }
+  }
+}
+
+private struct SelfSetCard: View {
+  let row: SelfSet
+
+  var body: some View {
+    let weight = row.weight.map(selfNumber) ?? "—"
+    let reps = row.reps.map(String.init) ?? "—"
+    HStack(spacing: 4) {
+      if row.failed { Image(systemName: "xmark") }
+      Text("\(Text(weight).bold()) × \(reps)")
+      if let rpe = row.rpe {
+        Text("RPE " + selfNumber(rpe)).font(.caption2.bold())
+          .foregroundStyle(Color.MeetPR.goldText)
+      }
+      if row.filmed {
+        Image(systemName: "video.fill").font(.caption2).foregroundStyle(Color.MeetPR.success)
+          .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+      }
+    }
+    .font(.footnote).monospacedDigit()
+    .foregroundStyle(
+      row.failed
+        ? Color.MeetPR.dangerMuted
+        : row.completed == nil ? Color.MeetPR.textMuted : Color.MeetPR.textPrimary
+    )
+    .padding(.horizontal, 9).padding(.vertical, 6)
+    .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 8))
   }
 }
 

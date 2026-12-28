@@ -148,7 +148,8 @@ func restExpiryPreservesDeletionUndo(removeMove: Bool) async throws {
   func render(_ sets: [SelfSet], width: CGFloat? = nil, size: DynamicTypeSize = .large) throws
     -> CGSize
   {
-    let renderer = ImageRenderer(content: SelfSetCards(sets: sets).dynamicTypeSize(size))
+    let cards = SelfSetCards(move: SelfMove(id: UUID(), sets: sets)) { _ in }
+    let renderer = ImageRenderer(content: cards.dynamicTypeSize(size))
     renderer.proposedSize = ProposedViewSize(width: width, height: nil)
     let image = try #require(renderer.cgImage)
     return CGSize(width: image.width, height: image.height)

@@ -629,7 +629,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "录制训练视频发给教练，或在聊天里拍照。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "录训练视频时一起录下声音。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "把录好的训练视频和带角标的视频存进相册。";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "从相册选择已拍好的训练视频或照片发给教练。";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "回看你拍的训练视频，或从相册选择已拍好的训练视频或照片发给教练。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -664,7 +664,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "录制训练视频发给教练，或在聊天里拍照。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "录训练视频时一起录下声音。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "把录好的训练视频和带角标的视频存进相册。";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "从相册选择已拍好的训练视频或照片发给教练。";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "回看你拍的训练视频，或从相册选择已拍好的训练视频或照片发给教练。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -875,7 +875,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "录制训练视频发给教练，或在聊天里拍照。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "录训练视频时一起录下声音。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "把录好的训练视频和带角标的视频存进相册。";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "从相册选择已拍好的训练视频或照片发给教练。";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "回看你拍的训练视频，或从相册选择已拍好的训练视频或照片发给教练。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -908,7 +908,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "录制训练视频发给教练，或在聊天里拍照。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "录训练视频时一起录下声音。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "把录好的训练视频和带角标的视频存进相册。";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "从相册选择已拍好的训练视频或照片发给教练。";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "回看你拍的训练视频，或从相册选择已拍好的训练视频或照片发给教练。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1057,7 +1057,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "录制训练视频发给教练，或在聊天里拍照。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "录训练视频时一起录下声音。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "把录好的训练视频和带角标的视频存进相册。";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "从相册选择已拍好的训练视频或照片发给教练。";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "回看你拍的训练视频，或从相册选择已拍好的训练视频或照片发给教练。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

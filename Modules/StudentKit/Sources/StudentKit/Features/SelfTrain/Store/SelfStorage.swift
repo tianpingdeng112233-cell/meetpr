@@ -15,11 +15,7 @@ struct SelfStorage: Sendable {
     let manager = FileManager.default
     guard manager.fileExists(atPath: draft.path) else {
       guard manager.fileExists(atPath: directory.path) else { return nil }
-      let files = try manager.contentsOfDirectory(atPath: directory.path)
-      guard !files.contains(where: { $0.hasSuffix(".json") }) else {
-        throw CocoaError(.fileReadCorruptFile)
-      }
-      return nil
+      throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "draft"))
     }
     let decoder = JSONDecoder()
     var state = try decoder.decode(SelfLedger.self, from: Data(contentsOf: draft))
@@ -99,11 +95,14 @@ extension SelfStorage {
       state.everSelf = read(.everSelf)
       state.available = read(.available) ?? false
       state.needsChoice = read(.needsChoice) ?? false
-      state.days = read(.days) ?? []
-      state.entries = read(.entries) ?? []
+      let days: [Row<SelfDayDTO>] = read(.days) ?? []
+      let entries: [Row<SelfPRDTO>] = read(.entries) ?? []
+      state.days = days.compactMap(\.value)
+      state.entries = entries.compactMap(\.value)
       state.dirtyDays = (read(.dirtyDays) ?? Set<UUID>()).intersection(state.days.map(\.id))
       let dirtyEntries: Set<UUID> = read(.dirtyEntries) ?? []
       state.dirtyEntries = dirtyEntries.intersection(state.entries.map(\.id))
+      state.reflectionEdit = read(.reflectionEdit)
       state.active = read(.active)
       state.resumedFrom = read(.resumedFrom)
       state.dirty = read(.dirty) ?? [:]
@@ -111,9 +110,9 @@ extension SelfStorage {
   }
 
   // Codable stores UUID-keyed dictionaries as alternating keys and values.
-  private struct Row: Decodable {
-    let workout: SelfWorkout?
-    init(from decoder: Decoder) { workout = try? SelfWorkout(from: decoder) }
+  private struct Row<Value: Decodable>: Decodable {
+    let value: Value?
+    init(from decoder: Decoder) { value = try? Value(from: decoder) }
   }
 
   fileprivate func rebuild() throws -> SelfLedger {
@@ -121,17 +120,22 @@ extension SelfStorage {
     let backup = directory.appendingPathExtension("backup-" + UUID().uuidString)
     try manager.copyItem(at: directory, to: backup)
     let decoder = JSONDecoder()
-    let data = try Data(contentsOf: draft)
+    let data = manager.fileExists(atPath: draft.path) ? try Data(contentsOf: draft) : Data()
     var state = (try? decoder.decode(Manifest.self, from: data))?.state ?? SelfLedger()
     let files = try manager.contentsOfDirectory(atPath: directory.path)
     for slot in [false, true] {
       let url = path("history", slot)
       guard files.contains(url.lastPathComponent) else { continue }
       let bytes = try Data(contentsOf: url)
-      let rows = try? decoder.decode([Row].self, from: bytes)
-      for workout in rows?.compactMap(\.workout) ?? [] {
+      let rows = try? decoder.decode([Row<SelfWorkout>].self, from: bytes)
+      for workout in rows?.compactMap(\.value) ?? [] {
         state.keepNewest(workout)
       }
+    }
+    if let edit = state.reflectionEdit, edit.revision >= (state.workouts[edit.id]?.revision ?? 0) {
+      state.foldReflection()
+    } else {
+      state.reflectionEdit = nil
     }
     if let original = state.resumedFrom { state.keepNewest(original) }
     if let active = state.active, active.revision >= (state.workouts[active.id]?.revision ?? 0) {
@@ -209,11 +213,22 @@ extension SelfStorage {
 extension SelfLedger {
   // A missing optional snapshot can also pass normal Codable decoding.
   @discardableResult fileprivate mutating func closeOrphan() -> Bool {
+    if active == nil, let original = resumedFrom {
+      keepNewest(original)
+      if dirty[original.id] != nil { dirty[original.id] = original.revision }
+      resumedFrom = nil
+      return true
+    }
     guard var current = active, current.resumeIDs?.isEmpty == false,
       resumedFrom?.id != current.id
     else { return false }
-    if let tick = current.lastTick { current.finish(at: tick) }
-    keepNewest(current)
+    if let tick = current.lastTick {
+      current.finish(at: tick)
+      keepNewest(current)
+    } else {
+      dirty[current.id] = nil
+      cursor = 0
+    }
     active = nil
     resumedFrom = nil
     return true

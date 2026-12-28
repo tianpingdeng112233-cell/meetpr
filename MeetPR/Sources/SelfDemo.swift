@@ -37,8 +37,13 @@
     let incline = UUID()
 
     func seed(_ persona: SelfDemo, today: String?) -> SelfTrainSeed {
+      let resumeVideo =
+        persona == .regular
+        && ProcessInfo.processInfo.arguments.contains(
+          "-self-train-video")
       var state = SelfTrainSeed(
-        namespace: persona.rawValue, mode: persona == .regular ? .independent : .coached,
+        namespace: resumeVideo ? "video" : persona.rawValue,
+        mode: persona == .regular ? .independent : .coached,
         needsChoice: persona == .new, client: { SelfDemo.makeClient($0) })
       func exercise(
         _ id: UUID, _ name: String, _ english: String, _ family: LiftFamily? = nil,
@@ -70,7 +75,7 @@
         state.addDay([deadlift])
         return state
       }
-      return populate(state, today: today, persona: persona)
+      return populate(state, today: today, persona: persona, resumeVideo: resumeVideo)
     }
 
     private func set(
@@ -90,14 +95,26 @@
       return warm
     }
 
-    private func populate(_ seed: SelfTrainSeed, today: String?, persona: SelfDemo) -> SelfTrainSeed
-    {
+    private func clips(in state: inout SelfTrainSeed) -> [Int: String] {
+      let videos = [0: "warm", 2: "second", 3: "third", 6: "missing"]
+      if let url = Bundle.main.url(forResource: "coach-demo-video", withExtension: "mp4") {
+        for key in videos.values { state.videos[key] = .movie(url) }
+      }
+      state.videos["missing"] = .missing
+      return videos
+    }
+
+    private func populate(
+      _ seed: SelfTrainSeed, today: String?, persona: SelfDemo, resumeVideo: Bool
+    ) -> SelfTrainSeed {
       var state = seed
       func log(
         _ day: Int, _ id: UUID, _ weight: Double, _ effort: Double, _ minutes: Int,
         _ extra: UUID? = nil, _ load: Double = 0, _ reps: Int = 8
       ) {
-        let start = SelfTrainSeed.date(today, offset: day - 27) + 43200
+        let filmed = day == 25 && persona == .regular
+        let offset = filmed && resumeVideo ? 0 : day - 27
+        let start = SelfTrainSeed.date(today, offset: offset) + (offset == 0 ? 14400 : 43200)
         let completed = start + Double(minutes * 60)
         let warm = warmups(id, completed)
         let count = id == squat ? 4 : (id == bench ? 5 : 3)
@@ -110,7 +127,9 @@
               exerciseId: extra, note: nil,
               sets: (0..<3).map { _ in set(completed, load, reps, rating) }))
         }
-        state.addWorkout(start: start, end: completed, coached: day <= 11, exercises: moves)
+        let videos = filmed ? clips(in: &state) : [:]
+        state.addWorkout(
+          start: start, end: completed, coached: day <= 11, exercises: moves, videoIDs: videos)
       }
       log(25, deadlift, 170, 8, 52, row, 70)
       log(23, bench, 95, 8, 58, incline, 28, 10)

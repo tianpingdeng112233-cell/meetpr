@@ -51,6 +51,20 @@ struct SelfVideoTarget: Sendable {
 }
 
 extension SelfTrainStore {
+  func withPendingVideos(_ snapshot: SelfWorkout?) -> SelfWorkout? {
+    var copy = snapshot
+    for (target, identifier) in pendingVideos { copy?.attachVideo(identifier, to: target) }
+    return copy
+  }
+
+  func finishPendingVideos() {
+    guard !pendingVideos.isEmpty else { return }
+    undoSource = withPendingVideos(undoSource)
+    restore = withPendingVideos(restore)
+    unsavedEdit = withPendingVideos(unsavedEdit)
+    pendingVideos = []
+  }
+
   func applyPendingVideos(to copy: inout SelfLedger) {
     for (target, identifier) in pendingVideos {
       copy.active?.attachVideo(identifier, to: target)

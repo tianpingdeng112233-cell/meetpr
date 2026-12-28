@@ -46,6 +46,7 @@ import Observation
   var active: SelfWorkout? { ledger.active }
   var editingWorkout: SelfWorkout? { unsavedEdit ?? active }
   var canStart: Bool { active?.checked.isEmpty != false }
+  @ObservationIgnored var seedVideos: [String: SelfTrainSeed.Video] = [:]
   @ObservationIgnored var cameraPresented = false
   @ObservationIgnored var deferredCoach: DeferredCoach?
   @ObservationIgnored var pendingVideos: [(SelfVideoTarget, String)] = []
@@ -181,7 +182,7 @@ import Observation
     do {
       let saved = try await disk.save(
         copy, previous: ledger, persisted: persisted, modeOnly: !loadedDetails)
-      pendingVideos = []
+      finishPendingVideos()
       copy = saved.ledger
       persisted = true
       writeFailed = false
@@ -235,7 +236,7 @@ extension SelfTrainStore {
         value.rest = nil
       }
       guard value != old || unsavedEdit != nil, fitsUploadLimits(value) else { return false }
-      before = old
+      before = withPendingVideos(old)
       // Preserve input for retry, never a failed deletion or check.
       if value.exercises.map(\.id) == old.exercises.map(\.id),
         value.sets.map(\.id) == old.sets.map(\.id),
@@ -263,8 +264,8 @@ extension SelfTrainStore {
       let old = value
       result = value.complete(at: now, all: all)
       guard case .ready = result, fitsUploadLimits(value) else { return false }
-      if value.checked.count > old.checked.count { undo = old }
-      source = state.resumedFrom
+      if value.checked.count > old.checked.count { undo = withPendingVideos(old) }
+      source = withPendingVideos(state.resumedFrom)
       state.save(value)
       state.resumedFrom = nil
       return true

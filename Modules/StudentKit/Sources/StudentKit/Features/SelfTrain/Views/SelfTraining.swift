@@ -10,6 +10,8 @@ struct SelfTraining: View {
   @State private var confirmation: Int?
   @State private var history: SelfMove?
   @State private var filming: SelfCapture?
+  @State private var watching: SelfVideoPlaylist?
+  @State private var retake: SelfCapture?
   @FocusState private var focus: UUID?
 
   var body: some View {
@@ -23,7 +25,8 @@ struct SelfTraining: View {
               SelfNote(store: store, move: move, focus: $focus)
               ForEach(move.sets) { row in
                 SelfSetLine(
-                  store: store, move: move, row: row, cell: $cell, filming: $filming, input: input
+                  store: store, move: move, row: row, cell: $cell, filming: $filming,
+                  watching: $watching, input: input
                 )
                 .id(row.id)
               }
@@ -61,7 +64,7 @@ struct SelfTraining: View {
           RestTimerOverlay(
             session: store.ring, available: true, hidden: cell != nil || focus != nil,
             hasOtherPresentation: confirmation != nil || history != nil || filming != nil
-              || store.picker != nil,
+              || watching != nil || store.picker != nil,
             seconds: store.restSeconds(workout.exercises.first { !$0.collapsed }?.id),
             headerBottom: 0, dockTop: nil)
         }
@@ -99,6 +102,12 @@ struct SelfTraining: View {
       }
     }
     #if os(iOS)
+      .fullScreenCover(item: $watching, onDismiss: playbackDismissed) { playlist in
+        SelfVideoPage(store: store, playlist: playlist) { set in
+          retake = store.capture(set)
+          watching = nil
+        }
+      }
       .fullScreenCover(item: $filming, onDismiss: cameraDismissed) { capture in
         SelfCamera(capture: capture) { identifier in
           store.enqueue { await store.recordVideo(identifier, for: capture.target) }
@@ -107,6 +116,16 @@ struct SelfTraining: View {
         }
       }
     #endif
+  }
+
+  private func playbackDismissed() {
+    guard let retake else { return }
+    self.retake = nil
+    guard store.active?.id == retake.target.workout, !store.stopped else {
+      cameraDismissed()
+      return
+    }
+    filming = retake
   }
 
   private func cameraDismissed() {

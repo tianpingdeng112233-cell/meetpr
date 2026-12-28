@@ -35,8 +35,8 @@ extension SelfTrainStore {
         else { return false }
         workout = new
       }
-      old = editingWorkout
-      source = state.resumedFrom
+      old = withPendingVideos(editingWorkout)
+      source = withPendingVideos(state.resumedFrom)
       if let old { state.discard(old.id) }
       state.resumedFrom = original
       state.save(workout)

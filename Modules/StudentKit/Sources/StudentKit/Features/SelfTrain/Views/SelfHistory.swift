@@ -105,6 +105,7 @@ struct SelfDayDetail: View {
   @Environment(\.dismiss) private var dismiss
   let store: SelfTrainStore
   let day: String
+  @State private var watching: SelfVideoPlaylist?
   var body: some View {
     let list = store.ledger.history.filter { $0.day == day }
     let multiple = list.count > 1
@@ -126,7 +127,9 @@ struct SelfDayDetail: View {
                 Text(summary(workout))
               }.font(.subheadline).foregroundStyle(Color.MeetPR.textSecondary)
               ForEach(workout.performed) { move in
-                SelfHistoryMove(move: move, label: store.ledger.label(move.id))
+                SelfHistoryMove(move: move, label: store.ledger.label(move.id)) { row in
+                  watching = SelfVideoPlaylist(workout, selected: row.id)
+                }
               }
               if workout.reflection != SelfReflection() {
                 SelfReflectionCard(reflection: workout.reflection)
@@ -153,6 +156,7 @@ struct SelfDayDetail: View {
         }.padding(.horizontal, 18).padding(.vertical, 12)
       }
     }.foregroundStyle(Color.MeetPR.textPrimary).background(Color.MeetPR.bgBase.ignoresSafeArea())
+      .selfPage(item: $watching) { SelfVideoPage(store: store, playlist: $0) }
   }
 
   private func summary(_ workout: SelfWorkout) -> String {
@@ -180,26 +184,46 @@ private struct SelfReflectionCard: View {
 struct SelfHistoryMove: View {
   let move: SelfMove
   let label: String
+  var watch: ((SelfSet) -> Void)?
+  @Environment(\.dynamicTypeSize) private var type
+
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(label).font(.headline).padding(.bottom, 6)
       if !move.note.isEmpty { Text(move.note).font(.subheadline).padding(.bottom, 8) }
       ForEach(move.checked) { row in
-        SelfFlexibleRow(spacing: 10) {
+        HStack(spacing: 6) {
           Group {
             if row.failed {
               Image(systemName: "xmark").accessibilityLabel(selfText("reward.failed", ["n": "1"]))
             } else {
               Text(move.number(row))
             }
-          }.font(.footnote).frame(minWidth: 24, alignment: .leading)
+          }.font(.footnote).frame(width: type.isAccessibilitySize ? 48 : 28, alignment: .leading)
           Text(
             (row.weight.map { selfNumber($0) + " kg" } ?? selfText("workout.bodyweight"))
               + " × " + String(row.reps ?? 0)
           ).font(.MeetPR.mono(size: 15, weight: .bold))
-          Spacer(minLength: 0)
-          if let rpe = row.rpe { Text("RPE " + selfNumber(rpe)).font(.MeetPR.mono(size: 14)) }
-        }.frame(minHeight: 33)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          Text(row.rpe.map { "RPE " + selfNumber($0) } ?? "")
+            .font(.MeetPR.mono(size: 14))
+            .frame(width: type.isAccessibilitySize ? 90 : 68, alignment: .trailing)
+          Group {
+            if let watch, row.filmed {
+              Button {
+                watch(row)
+              } label: {
+                Image(systemName: "video.fill").foregroundStyle(Color.MeetPR.success)
+                  .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                  .frame(width: 44, height: 38)
+                  .background(Color.MeetPR.successTint, in: .rect(cornerRadius: 10))
+                  .frame(height: 44).contentShape(.rect)
+              }.accessibilityLabel(move.watchLabel(row))
+            } else if watch != nil {
+              Color.clear.frame(height: 44)
+            }
+          }.frame(width: 44)
+        }.frame(minHeight: watch == nil ? 33 : 44)
           .foregroundStyle(row.failed ? Color.MeetPR.dangerMuted : Color.MeetPR.textPrimary)
       }
     }.padding(18).selfPanel()

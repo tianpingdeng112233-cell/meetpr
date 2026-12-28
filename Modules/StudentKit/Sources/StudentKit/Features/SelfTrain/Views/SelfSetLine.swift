@@ -8,12 +8,27 @@ struct SelfCapture: Identifiable {
   let badge: VideoBadgeInfo
 }
 
+extension SelfTrainStore {
+  func capture(_ set: UUID) -> SelfCapture? {
+    guard !stopped, let workout = editingWorkout,
+      let move = workout.exercises.first(where: { $0.sets.contains { $0.id == set } }),
+      let row = move.sets.first(where: { $0.id == set })
+    else { return nil }
+    cameraPresented = true
+    return SelfCapture(
+      target: SelfVideoTarget(student: student, workout: workout, set: set),
+      badge: VideoBadgeInfo(
+        exerciseName: ledger.label(move.id), weightKg: row.weight, reps: row.reps))
+  }
+}
+
 struct SelfSetLine: View {
   let store: SelfTrainStore
   let move: SelfMove
   let row: SelfSet
   @Binding var cell: SelfCell?
   @Binding var filming: SelfCapture?
+  @Binding var watching: SelfVideoPlaylist?
   let input: String?
   @State private var swipe = AllDaySwipeDelete.TapState.idle
   @State private var close = 0
@@ -31,10 +46,7 @@ struct SelfSetLine: View {
         SelfCheck(row: row, number: move.number(row))
           .frame(width: 44, height: 44).contentShape(.rect)
       }.padding(.horizontal, -5)
-        .accessibilityLabel(
-          row.warmup
-            ? selfText("workout.warmupSet") : selfText("workout.setN", ["n": move.number(row)])
-        )
+        .accessibilityLabel(move.setTitle(row))
         .accessibilityAddTraits(row.completed != nil ? .isSelected : [])
       let layout =
         type.isAccessibilitySize
@@ -60,21 +72,22 @@ struct SelfSetLine: View {
           return
         }
         cell = nil
-        guard let workout = store.active else { return }
-        store.cameraPresented = true
-        filming = SelfCapture(
-          target: SelfVideoTarget(student: store.student, workout: workout, set: row.id),
-          badge: VideoBadgeInfo(
-            exerciseName: store.ledger.label(move.id),
-            weightKg: row.weight, reps: row.reps))
+        guard let workout = store.editingWorkout else { return }
+        if row.filmed {
+          watching = SelfVideoPlaylist(workout, selected: row.id)
+        } else {
+          filming = store.capture(row.id)
+        }
       } label: {
         Image(systemName: "video").font(.title2)
+          .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
           .foregroundStyle(row.filmed ? Color.MeetPR.success : Color.MeetPR.setCameraIcon)
           .frame(width: 62, height: 42)
           .background(
             row.filmed ? Color.MeetPR.successTint : Color.MeetPR.setCameraBase,
             in: .rect(cornerRadius: 10))
-      }.accessibilityLabel(selfText("workout.camera"))
+      }.frame(minHeight: 44).accessibilityLabel(
+        row.filmed ? move.watchLabel(row) : selfText("workout.camera"))
     }.padding(.horizontal, 14).padding(.vertical, type.isAccessibilitySize ? 16 : 7)
       .background(Color.MeetPR.surfaceCard)
       .modifier(

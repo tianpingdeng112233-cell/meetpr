@@ -1,4 +1,4 @@
 "NSCameraUsageDescription" = "录制训练视频发给教练，或在聊天里拍照。";
 "NSMicrophoneUsageDescription" = "录训练视频时一起录下声音。";
 "NSPhotoLibraryAddUsageDescription" = "把录好的训练视频和带角标的视频存进相册。";
-"NSPhotoLibraryUsageDescription" = "从相册选择已拍好的训练视频或照片发给教练。";
+"NSPhotoLibraryUsageDescription" = "回看你拍的训练视频，或从相册选择已拍好的训练视频或照片发给教练。";

@@ -257,9 +257,12 @@ extension SelfTrainRepairTests {
 extension SelfTrainRepairTests {
   @Test func emptyDirectoryAllowsFirstPublish() async throws {
     defer { try? FileManager.default.removeItem(at: file) }
-    try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
-    let store = SelfTrainStore(launching: UUID(), file: file, api: .shared, token: { "test" })
+    let account = file.appending(path: "account")
+    try FileManager.default.createDirectory(at: account, withIntermediateDirectories: true)
+    let store = SelfTrainStore(launching: UUID(), file: account, api: .shared, token: { "test" })
     defer { store.stop() }
+    #expect(await store.loadDetails())
+    #expect(store.ledger.history.isEmpty)
     #expect(await store.commit { $0.available = true })
   }
 

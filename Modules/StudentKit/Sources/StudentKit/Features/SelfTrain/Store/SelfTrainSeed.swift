@@ -4,6 +4,11 @@ import Networking
 
 /// In-memory bootstrap supplied by the host. StudentKit never selects a persona.
 public struct SelfTrainSeed: Sendable {
+  public enum Video: Sendable {
+    case movie(URL)
+    case missing
+  }
+  public var videos: [String: Video] = [:]
   var ledger = SelfLedger()
   private let namespace: String
   private let client: @Sendable (SelfProfileDTO) -> APIClient
@@ -34,9 +39,13 @@ public struct SelfTrainSeed: Sendable {
   }
 
   public mutating func addWorkout(
-    start: Date, end: Date, coached: Bool, exercises: [SelfExerciseDTO]
+    start: Date, end: Date, coached: Bool, exercises: [SelfExerciseDTO],
+    videoIDs: [Int: String] = [:]
   ) {
     var workout = SelfWorkout(start: start, exercises: exercises.map(SelfMove.init))
+    for (index, row) in workout.sets.enumerated() {
+      if let identifier = videoIDs[index] { workout.edit(row.id) { $0.videoAssetID = identifier } }
+    }
     workout.finish(at: end)
     workout.coached = coached
     if coached {
@@ -53,9 +62,11 @@ public struct SelfTrainSeed: Sendable {
     let storage = SelfStorage(directory: file)
     let snapshot = Result { try storage.load() }
     let initial = (try? snapshot.get()) ?? ledger
-    return SelfTrainStore(
+    let store = SelfTrainStore(
       student: student, storage: storage, api: client(initial.profile), controller: controller,
       snapshot: snapshot, seed: ledger, token: { "demo" })
+    store.seedVideos = videos
+    return store
   }
 }
 

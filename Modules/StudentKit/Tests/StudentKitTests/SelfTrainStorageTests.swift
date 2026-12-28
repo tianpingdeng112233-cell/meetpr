@@ -7,11 +7,11 @@ import Testing
 
 @MainActor final class SelfTrainStorageTests {
   private let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  private let manager = FileManager.default
-  private var folder: URL { root.appending(path: "account") }
-  private var storage: SelfStorage { SelfStorage(directory: folder) }
-  private var draft: URL { folder.appending(path: "draft.json") }
-  private lazy var seed = SelfDemo.regular.seed()
+  let manager = FileManager.default
+  var folder: URL { root.appending(path: "account") }
+  var storage: SelfStorage { SelfStorage(directory: folder) }
+  var draft: URL { folder.appending(path: "draft.json") }
+  lazy var seed = SelfDemo.regular.seed()
 
   deinit { try? FileManager.default.removeItem(at: root) }
 
@@ -158,24 +158,24 @@ extension SelfTrainStorageTests {
 }
 
 extension SelfTrainStorageTests {
-  private func write() throws {
+  func write() throws {
     seed.cursor = 91
     try storage.write(&seed, replacing: nil)
   }
 
-  private func damage(_ key: String) throws {
+  func damage(_ key: String) throws {
     var json = try #require(
       JSONSerialization.jsonObject(with: Data(contentsOf: draft)) as? [String: Any])
     json[key] = "bad"
     try JSONSerialization.data(withJSONObject: json).write(to: draft)
   }
 
-  private func offline() -> SelfTrainStore {
+  func offline() -> SelfTrainStore {
     SelfTrainStore(
       launching: UUID(), file: folder, api: .shared, token: { throw URLError(.timedOut) })
   }
 
-  private func recover() async throws -> SelfLedger {
+  func recover() async throws -> SelfLedger {
     let files = try manager.contentsOfDirectory(atPath: folder.path)
     let before = try files.map { try Data(contentsOf: folder.appending(path: $0)) }
     let store = offline()
@@ -212,7 +212,7 @@ extension SelfTrainStorageTests {
     #expect(saved.dirty.isEmpty && saved.dirtyDays.isEmpty && saved.deletions[id] == nil)
   }
 
-  private func verifyPull(deletes: Set<UUID> = []) async throws {
+  func verifyPull(deletes: Set<UUID> = []) async throws {
     let page = try SelfTrainContractTests().sample("twoWorkouts")
     let expected = try MeetPRCodec.decoder.decode(SelfPageDTO.self, from: page)
     let counter = SelfPullCounter()
@@ -326,10 +326,11 @@ extension SelfTrainStorageTests {
     #expect(store.ledger.mode == .independent && store.ledger.workouts == seed.workouts)
   }
 
-  @Test(arguments: ["foreground", "finish", "stop"])
+  @Test(arguments: ["foreground", "finish", "stop", "undoDelete", "undoFinish"])
   func localVideoRetriesAfterWriteFailure(next: String) async throws {
     let row = SelfSet(reps: 3, completed: .now, videoAssetID: "old")
-    seed.save(SelfWorkout(start: .now, exercises: [SelfMove(id: UUID(), sets: [row])]))
+    let rows = next.hasPrefix("undo") ? [row, SelfSet(reps: 4)] : [row]
+    seed.save(SelfWorkout(start: .now, exercises: [SelfMove(id: UUID(), sets: rows)]))
     try write()
     let store = offline()
     defer { store.stop() }
@@ -340,7 +341,15 @@ extension SelfTrainStorageTests {
     await store.recordVideo("new", for: target)
     #expect(store.storageError)
     try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
-    if next == "finish" {
+    if next.hasPrefix("undo") {
+      if next == "undoFinish" {
+        #expect(await store.finish(all: true) == .ready(1))
+      } else {
+        await store.update(undo: "delete") { $0.exercises[0].sets.removeLast() }
+      }
+      await store.undo()
+      #expect(store.active?.sets.count == 2)
+    } else if next == "finish" {
       #expect(await store.finish(all: true) == .ready(0))
     } else {
       if next == "stop" {

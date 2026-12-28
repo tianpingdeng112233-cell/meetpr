@@ -29,6 +29,13 @@ final class SetEntryVideoPlayer {
     startMonitoring()
   }
 
+  /// A local player item has no attachment, upload or remote retry source.
+  func load(item: AVPlayerItem) {
+    stop()
+    player = AVPlayer(playerItem: item)
+    startMonitoring()
+  }
+
   /// Where a rendering surface lives; the expansion state picks which one shows the video.
   enum SurfaceRole: Sendable { case inline, expanded }
 
@@ -85,6 +92,8 @@ final class SetEntryVideoPlayer {
     }
     state.togglePlayback()
     if state.isPlaying {
+      // Photos items at EOF ignore play until the asynchronous rewind completes.
+      if attachmentID == nil && isSeeking { return }
       player.playImmediately(atRate: Float(state.speed.rawValue))
     } else {
       player.pause()
@@ -107,6 +116,9 @@ final class SetEntryVideoPlayer {
       await player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
       guard let self, generation == seekGeneration else { return }
       isSeeking = false
+      if attachmentID == nil && state.isPlaying {
+        player.playImmediately(atRate: Float(state.speed.rawValue))
+      }
     }
   }
 
