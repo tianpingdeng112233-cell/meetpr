@@ -50,7 +50,7 @@ extension APIClient {
 }
 
 public enum TrainingIntro: String, CaseIterable, Sendable {
-  case dates = "student_week_dates"
+  case dates = "student_date_calendar"
   case history = "student_history_picker"
 }
 

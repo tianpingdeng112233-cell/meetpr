@@ -80,41 +80,94 @@ enum TrainingDatePlacement: Equatable, Sendable {
 }
 
 extension TrainingSequencePage {
-  func placement(of id: UUID, to date: Date, window: TrainingDateWindow?) -> TrainingDatePlacement {
-    let ordered = days
-    guard let window, let source = ordered.first(where: { $0.id == id }),
-      source.state != .completed, date != source.day.date, date >= window.from
-    else { return .unavailable }
-    let home = TrainingSequenceLayout.monday(containing: source.day.date)
-    guard date >= TrainingSequenceLayout.adding(days: -7, to: home),
-      date < TrainingSequenceLayout.adding(days: 14, to: home),
-      !ordered.contains(where: { $0.state == .completed && $0.day.date == date })
-    else { return .unavailable }
-
-    let occupied = Set(ordered.filter { $0.id != id }.map { $0.day.date })
-    var free = date
-    while occupied.contains(free) {
-      free = TrainingSequenceLayout.adding(days: 1, to: free)
-    }
-    let movable = ordered.filter { $0.state != .completed }
-    let dates = movable.map { $0.id == id ? free : $0.day.date }.sorted()
-    var changes: [UUID: Date] = [:]
-    for (item, target) in zip(movable, dates) where item.day.date != target {
-      if let end = window.end, target > end { return .beyondPlan }
-      changes[item.id] = target
-    }
-    return changes.isEmpty ? .unavailable : .move(changes)
+  func calendarSource(on date: Date) -> TrainingSequenceDay? {
+    let visible = calendarCells.compactMap(\.trainingDay).filter { $0.state != .completed }
+    return visible.first { $0.day.date == date } ?? visible.first(where: \.isSelected)
+      ?? visible.first ?? days.first { $0.state != .completed }
   }
 
-  func dropDates(for id: UUID, window: TrainingDateWindow?) -> [Date] {
-    guard window != nil, let source = days.first(where: { $0.id == id && $0.state != .completed })
-    else { return [] }
-    let home = TrainingSequenceLayout.monday(containing: source.day.date)
-    return (-7..<14).compactMap { offset in
-      let date = TrainingSequenceLayout.adding(days: offset, to: home)
-      guard case .move = placement(of: id, to: date, window: window) else { return nil }
-      return date
+  func calendarWeeks(for source: Date, start: Date, today: Date) -> [Date] {
+    let selected = TrainingSequenceLayout.monday(containing: source)
+    let shown = monday ?? selected
+    let first = min(
+      selected,
+      max(
+        TrainingSequenceLayout.monday(containing: start),
+        TrainingSequenceLayout.adding(days: -21, to: shown)))
+    let last = max(
+      selected, TrainingSequenceLayout.adding(days: 28, to: shown),
+      TrainingSequenceLayout.adding(days: 21, to: TrainingSequenceLayout.monday(containing: today)))
+    let span = TrainingSequenceLayout.distance(from: first, to: last)
+    return stride(from: 0, through: span, by: 7).map {
+      TrainingSequenceLayout.adding(days: $0, to: first)
     }
+  }
+
+  func hasMovableDay(window: TrainingDateWindow, today: Date) -> Bool {
+    calendarCells.contains { cell in
+      guard let day = cell.trainingDay, day.state != .completed else { return false }
+      return calendarWeeks(for: cell.date, start: window.from, today: today).contains { week in
+        (0..<7).contains { offset in
+          let date = TrainingSequenceLayout.adding(days: offset, to: week)
+          if case .move = placement(of: day.id, to: date, window: window) { return true }
+          return false
+        }
+      }
+    }
+  }
+
+  func placement(
+    of id: UUID, to date: Date, window: TrainingDateWindow?, shiftRest: Bool = false,
+    baseline: [UUID: Date] = [:]
+  ) -> TrainingDatePlacement {
+    func effective(_ item: TrainingSequenceDay) -> Date { baseline[item.id] ?? item.day.date }
+    let ordered = days
+    let movable = ordered.filter { $0.state != .completed }
+    let completed = Set(ordered.filter { $0.state == .completed }.map { $0.day.date })
+    guard let window, let index = movable.firstIndex(where: { $0.id == id }),
+      date != effective(movable[index]), date >= window.from, !completed.contains(date),
+      index == 0 || date > effective(movable[index - 1])
+    else { return .unavailable }
+    if let end = window.end, date > end { return .beyondPlan }
+
+    let delta = TrainingSequenceLayout.distance(from: effective(movable[index]), to: date)
+    let shift = shiftRest && delta > 0
+    var changes = [id: date]
+    var previous = date
+    for item in movable.dropFirst(index + 1) {
+      if !shift && effective(item) > previous { break }
+      let requested = TrainingSequenceLayout.adding(days: shift ? delta : 0, to: effective(item))
+      let target = nextFreeDate(requested, after: previous, completed: completed)
+      if let end = window.end, target > end { return .beyondPlan }
+      changes[item.id] = target
+      previous = target
+    }
+    return .move(changes)
+  }
+
+  /// The effective coach schedule may have to skip a completed workout.
+  var resetDates: [UUID: Date] {
+    let ordered = days
+    let completed = Set(ordered.filter { $0.state == .completed }.map { $0.day.date })
+    var previous: Date?
+    var moves = [UUID: Date]()
+    for item in ordered where item.state != .completed {
+      let target = nextFreeDate(
+        item.day.coachDate ?? item.day.date, after: previous, completed: completed)
+      if target != item.day.date { moves[item.id] = target }
+      previous = target
+    }
+    return moves
+  }
+
+  private func nextFreeDate(_ requested: Date, after previous: Date?, completed: Set<Date>) -> Date
+  {
+    var target = max(
+      requested, previous.map { TrainingSequenceLayout.adding(days: 1, to: $0) } ?? requested)
+    while completed.contains(target) {
+      target = TrainingSequenceLayout.adding(days: 1, to: target)
+    }
+    return target
   }
 }
 
@@ -123,6 +176,10 @@ enum TrainingSequenceLayout {
     let calendar = PlanCalendarDayIdentity.utcCalendar
     let offset = (calendar.component(.weekday, from: date) + 5) % 7
     return adding(days: -offset, to: calendar.startOfDay(for: date))
+  }
+
+  static func distance(from start: Date, to end: Date) -> Int {
+    PlanCalendarDayIdentity.utcCalendar.dateComponents([.day], from: start, to: end).day ?? 0
   }
 
   static func adding(days: Int, to date: Date) -> Date {

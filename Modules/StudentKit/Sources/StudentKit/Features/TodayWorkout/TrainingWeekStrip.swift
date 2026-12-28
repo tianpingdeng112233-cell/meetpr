@@ -2,18 +2,12 @@ import CoreModels
 import DesignSystem
 import SwiftUI
 
-struct WeekDateDragging: PreferenceKey {
-  static let defaultValue = false
-  static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
-}
-
 struct TrainingWeekStrip: View {
   let page: TrainingSequencePage
   @Binding var position: TrainingWeekPosition
   var today: Date = WorkoutDatePolicy.gymDayToday()
 
   var openSetCount: (StudentPlanDay) -> Int = { _ in 0 }
-  @State private var drag = WeekDateDrag()
   var editing: WeekDateEditing?
   var onTurn: () -> Void = {}
   var previousPlan: (() -> Void)?
@@ -23,11 +17,11 @@ struct TrainingWeekStrip: View {
     if page.monday != nil {
       HStack(spacing: MeetPRSpacing.zero) {
         TrainingWeekArrow(
-          forward: false, drag: drag,
+          forward: false,
           enabled: page.adjacentMonday(forward: false) != nil || previousPlan != nil,
           turn: turnPage)
         TrainingWeekCalendarRow(
-          cells: page.calendarCells, drag: drag, today: today, editing: editing,
+          cells: page.calendarCells, today: today, editing: editing,
           vacated: page.vacatedCoachDates, onSelect: { position.selectedDayID = $0 },
           onSwipe: turnPage
         )
@@ -39,26 +33,9 @@ struct TrainingWeekStrip: View {
               return (item.id, openSetCount(item.day))
             }))
         TrainingWeekArrow(
-          forward: true, drag: drag,
+          forward: true,
           enabled: page.adjacentMonday(forward: true) != nil || nextPlan != nil,
           turn: turnPage)
-      }
-      .preference(key: WeekDateDragging.self, value: drag.source != nil)
-      .coordinateSpace(name: WeekDateDrag.space)
-      .onGeometryChange(for: CGSize.self) {
-        $0.size
-      } action: {
-        drag.size = $0
-      }
-      .overlay(alignment: .topLeading) {
-        if let source = drag.source {
-          WeekDateDisc(number: PlanCalendarDayIdentity.utcCalendar.component(.day, from: source))
-            .frame(width: 46, height: 46)
-            .shadow(color: Color.MeetPR.gold900.opacity(0.4), radius: 10, y: 8)
-            .position(drag.point)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
       }
       .padding(.horizontal, -MeetPRSpacing.pageHorizontal)
       .padding(.vertical, MeetPRSpacing.space2)
@@ -66,7 +43,7 @@ struct TrainingWeekStrip: View {
   }
 
   private func turnPage(forward: Bool) {
-    guard drag.source == nil else { return }
+    guard editing?.session.calendar == nil else { return }
     guard let monday = page.adjacentMonday(forward: forward) else {
       (forward ? nextPlan : previousPlan)?()
       return
@@ -79,40 +56,22 @@ struct TrainingWeekStrip: View {
 
 private struct TrainingWeekArrow: View {
   let forward: Bool
-  let drag: WeekDateDrag
   let enabled: Bool
   let turn: (Bool) -> Void
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    let direction = forward ? 1 : -1
-    let hot = drag.canTurn(direction)
-    let charging = drag.charging == direction
-    let active = drag.source == nil ? enabled : hot
     Button {
       turn(forward)
     } label: {
       Image(systemName: forward ? "chevron.right" : "chevron.left")
         .font(.MeetPR.system(size: MeetPRFontMetrics.size17, weight: .bold))
-        .foregroundStyle(
-          hot ? Color.MeetPR.gold900 : (active ? Color.MeetPR.textPrimary : Color.MeetPR.textDim)
-        )
-        .background {
-          if hot {
-            Circle()
-              .fill(charging ? Color.MeetPR.gold300 : Color.MeetPR.gold200)
-              .overlay { Circle().stroke(Color.MeetPR.gold500, lineWidth: charging ? 2 : 1) }
-              .frame(width: 34, height: 34)
-              .scaleEffect(charging && !reduceMotion ? 1.14 : 1)
-              .animation(charging ? .linear(duration: 0.45) : nil, value: charging)
-          }
-        }
+        .foregroundStyle(enabled ? Color.MeetPR.textPrimary : Color.MeetPR.textDim)
         .offset(y: 10)
         .frame(width: MeetPRSpacing.point40, height: MeetPRSpacing.point64)
         .contentShape(.rect)
     }
     .buttonStyle(PressScaleButtonStyle())
-    .disabled(!active)
+    .disabled(!enabled)
     .accessibilityLabel(
       StudentStrings.localized(forward ? .trainingWeekNext : .trainingWeekPrevious))
   }
