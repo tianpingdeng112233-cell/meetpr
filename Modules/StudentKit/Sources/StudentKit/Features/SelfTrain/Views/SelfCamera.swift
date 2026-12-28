@@ -113,7 +113,7 @@ import os
         Button(selfText("workout.cancel"), role: .cancel) {}
       }
       .task {
-        guard await PermissionNotice.record.authorize(using: prompt) != nil else {
+        guard await PermissionNotice.selfRecord.authorize(using: prompt) != nil else {
           dismiss()
           return
         }

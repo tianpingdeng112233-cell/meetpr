@@ -19,14 +19,9 @@ struct SelfRecord: Sendable {
     return points
   }
 
+  /// The one place that decides which exercises count towards PRs and e1RM.
   static func lift(_ exercise: Exercise) -> LiftFamily? {
-    guard exercise.createdByCoachID == nil, exercise.isCompetitionLift else { return nil }
-    switch (exercise.mainLiftFamily, exercise.competitionStance) {
-    case (.squat, nil): return .squat
-    case (.bench, nil): return .bench
-    case (.deadlift, .conventional): return .deadlift
-    default: return nil
-    }
+    resolveCompetitionFamily(exercise: exercise, onboarding: nil)
   }
 }
 

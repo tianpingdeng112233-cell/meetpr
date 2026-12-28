@@ -10,6 +10,7 @@ struct SelfVideoPage: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   #if os(iOS)
     @State private var audio = SelfVideoAudio()
+    @State private var prompt = PermissionNoticePrompt()
   #endif
 
   var body: some View {
@@ -31,7 +32,7 @@ struct SelfVideoPage: View {
       SelfVideoStage(
         clip: playlist.current, seed: store.seedVideos[playlist.current.asset],
         retake: retake, step: step, previous: playlist.destination(-1),
-        next: playlist.destination(1), began: began
+        next: playlist.destination(1), authorize: authorize, began: began
       ).id(playlist.current.id)
     }
     .buttonStyle(.plain).foregroundStyle(.white)
@@ -40,11 +41,24 @@ struct SelfVideoPage: View {
     .accessibilityAction(.escape) { dismiss() }
     .transaction { if reduceMotion { $0.disablesAnimations = true } }
     #if os(iOS)
+      .permissionNotices(prompt)
       .onDisappear { audio.end() }
     #endif
   }
 
   private func step(_ offset: Int) { playlist.step(offset) }
+
+  /// Explains Photos access before the system asks. "Not now" goes back to where the student was.
+  private func authorize() async -> Bool {
+    #if os(iOS)
+      guard store.seedVideos[playlist.current.asset] == nil else { return true }
+      guard await PermissionNotice.playback.authorize(using: prompt) != nil else {
+        dismiss()
+        return false
+      }
+    #endif
+    return true
+  }
 
   // Leave other apps' music alone until there is something to play.
   private func began() {
@@ -61,6 +75,7 @@ private struct SelfVideoStage: View {
   let step: (Int) -> Void
   let previous: String?
   let next: String?
+  let authorize: () async -> Bool
   let began: () -> Void
   @State private var playback = SetEntryVideoPlayer()
   @State private var failure: SelfVideoFailure?
@@ -103,6 +118,7 @@ private struct SelfVideoStage: View {
       failure = nil
       playback.stop()
       autoplay = true
+      guard await authorize(), !Task.isCancelled else { return }
       do {
         let item = try await SelfAlbum.playerItem(clip.asset, seed: seed)
         guard !Task.isCancelled else { return }

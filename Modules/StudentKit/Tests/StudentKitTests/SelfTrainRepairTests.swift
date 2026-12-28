@@ -119,6 +119,42 @@ extension SelfTrainRepairTests {
 }
 
 extension SelfTrainRepairTests {
+  @Test func sumoPullIsAPROnlyWhenItBeatsTheRecordAcrossStances() {
+    func pull(_ stance: CompetitionStance) -> Exercise {
+      Exercise(
+        id: UUID(), name: stance.rawValue, exerciseType: .mainLift, mainLiftFamily: .deadlift,
+        isCompetitionLift: true, competitionStance: stance, muscleGroups: [], equipment: [],
+        createdAt: .now)
+    }
+    let conventional = pull(.conventional)
+    let sumo = pull(.sumo)
+    func workout(_ day: String, _ lifts: [(Exercise, Double)]) -> SelfWorkout {
+      let start = SelfClock.date(day) + 36000
+      let moves = lifts.enumerated().map { index, lift in
+        SelfMove(
+          id: lift.0.id,
+          sets: [SelfSet(weight: lift.1, reps: 1, completed: start + Double(index * 60))])
+      }
+      var workout = SelfWorkout(start: start, exercises: moves)
+      workout.finish(at: start + 600)
+      return workout
+    }
+    func award(_ weight: Double, prior: Double?, first: Double = 150) -> Double? {
+      var ledger = SelfDemo.new.seed()
+      ledger.catalog = [conventional.id: conventional, sumo.id: sumo]
+      ledger.entries = []
+      if let prior { ledger.save(workout("2026-12-20", [(conventional, prior)])) }
+      let now = workout("2026-12-25", [(conventional, first), (sumo, weight)])
+      return ledger.personalBest(now.exercises[1], in: now)
+    }
+    #expect(award(185, prior: 200) == nil)
+    #expect(award(205, prior: 200) == 205)
+    #expect(award(205, prior: 200, first: 210) == nil)
+    #expect(award(205, prior: nil) == nil)
+  }
+}
+
+extension SelfTrainRepairTests {
   @Test func estimateUsesTickOrderInsteadOfDisplayOrder() throws {
     var ledger = SelfDemo.new.seed()
     let time = SelfClock.date("2026-12-25") + 36000

@@ -19,7 +19,15 @@ extension SelfLedger {
   func personalBest(_ move: SelfMove, in workout: SelfWorkout) -> Double? {
     guard let exercise = catalog[move.id], exercise.mainLiftFamily != nil else { return nil }
     let lift = SelfRecord.lift(exercise)
-    let previous = history.filter { $0.id != workout.id }.flatMap { $0.records(for: move.id) }
+    // Stances share one record, so a sumo pull is measured against the conventional best.
+    let ids =
+      lift.map { lift in catalog.values.filter { SelfRecord.lift($0) == lift }.map(\.id) }
+      ?? [move.id]
+    let previous = history.filter { $0.id != workout.id }.flatMap { past in
+      ids.flatMap { past.records(for: $0) }
+    }
+    // Another stance in this workout can already hold the record, but never starts one.
+    let others = ids.filter { $0 != move.id }.flatMap { workout.records(for: $0) }
     let edits = entries.filter { $0.lift == lift }.map {
       SelfRecord(timestamp: $0.recordedAt, weight: $0.weightKg, manual: true)
     }
@@ -34,7 +42,9 @@ extension SelfLedger {
         index += 1
       }
       // The first workout alone does not establish a prior personal best to beat.
-      if let threshold = current, row.weight > threshold {
+      if let threshold = current, row.weight > threshold,
+        !others.contains(where: { $0.timestamp <= row.timestamp && $0.weight >= row.weight })
+      {
         award = max(award ?? 0, row.weight)
         current = row.weight
       }
@@ -54,7 +64,7 @@ extension SelfLedger {
     for workout in (history ?? self.history).reversed() {
       for move in workout.exercises {
         guard let exercise = catalog[move.id],
-          let family = resolveCompetitionFamily(exercise: exercise, onboarding: nil)
+          let family = SelfRecord.lift(exercise)
         else { continue }
         for row in move.working {
           if let value = SelfEstimates.estimate(row, family: family) {

@@ -174,6 +174,14 @@ public struct BindGateView<
     }
   }
 
+  private var trainAlone: (() -> Void)? {
+    guard let selfTrain, selfTrain.ledger.available else { return nil }
+    return {
+      showsBindingPage = false
+      selfTrain.enqueue { await selfTrain.choose(.independent) }
+    }
+  }
+
   private var bindingPage: some View {
     NavigationStack {
       Group {
@@ -184,7 +192,7 @@ public struct BindGateView<
               studentId: studentId, bind: bind, stash: stash,
               isOnboardingComplete: isOnboardingComplete, prefillDisplayName: prefill,
               prefillCode: stash.peek(studentId: studentId)?.code),
-            notice: notice, onBack: { showsBindingPage = false },
+            notice: notice, onBack: { showsBindingPage = false }, onTrainAlone: trainAlone,
             onSubmitted: { outcome in
               showsBindingPage = false
               await viewModel.handleSubmitted(outcome)

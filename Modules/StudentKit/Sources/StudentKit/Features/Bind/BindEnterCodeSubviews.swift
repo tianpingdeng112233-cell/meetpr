@@ -98,7 +98,23 @@ struct BindClearCodeButton: View {
   let action: () -> Void
 
   var body: some View {
-    Button(StudentStrings.localized(.bindEnterCodeSubviews006), action: action)
+    BindSecondaryButton(StudentStrings.localized(.bindEnterCodeSubviews006), action: action)
+      .accessibilityIdentifier("bind.enterCode.clear")
+  }
+}
+
+@available(iOS 17.0, macOS 14.0, *)
+struct BindSecondaryButton: View {
+  let title: String
+  let action: () -> Void
+
+  init(_ title: String, action: @escaping () -> Void) {
+    self.title = title
+    self.action = action
+  }
+
+  var body: some View {
+    Button(title, action: action)
       .font(Font.MeetPR.body(size: MeetPRFontMetrics.size14, weight: .semibold))
       .foregroundStyle(Color.MeetPR.textSecondary)
       .frame(maxWidth: .infinity)
@@ -108,7 +124,6 @@ struct BindClearCodeButton: View {
           .stroke(Color.MeetPR.borderStrong, lineWidth: 1)
       }
       .contentShape(.rect)
-      .accessibilityIdentifier("bind.enterCode.clear")
   }
 }
 

@@ -5,7 +5,7 @@ public enum PermissionState: Sendable {
 }
 
 public enum PermissionNotice: String, Sendable {
-  case record, chatPhoto, album, upload, reminder
+  case record, selfRecord, playback, chatPhoto, album, upload, reminder
 
   public enum Decision: Sendable {
     case sheet, proceed, denied

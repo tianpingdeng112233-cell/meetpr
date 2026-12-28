@@ -92,26 +92,25 @@ import Testing
     #expect(next.ledger.dirty[done.id] == done.revision)
   }
 
-  @Test func recordLiftIgnoresLocalizedNamesAndRejectsVariants() {
+  @Test func recordLiftFollowsCompetitionStancesInsteadOfNames() {
     func identify(
       _ name: String, _ family: LiftFamily, _ stance: CompetitionStance? = nil,
-      competition: Bool = true, coach: UUID? = nil
+      competition: Bool = true
     ) -> LiftFamily? {
       SelfRecord.lift(
         Exercise(
           id: UUID(), name: name, exerciseType: .mainLift, mainLiftFamily: family,
           isCompetitionLift: competition, competitionStance: stance,
-          muscleGroups: [], equipment: [], createdByCoachID: coach, createdAt: .now))
+          muscleGroups: [], equipment: [], createdByCoachID: nil, createdAt: .now))
     }
     #expect(identify("競技深蹲", .squat) == .squat)
     #expect(identify("Competition Bench", .bench) == .bench)
     #expect(identify("Conventional Deadlift", .deadlift, .conventional) == .deadlift)
-    #expect(identify("竞技深蹲", .squat, .lowBar) == nil)
-    #expect(identify("竞技卧推", .bench, .highBar) == nil)
-    #expect(identify("传统硬拉", .deadlift, .sumo) == nil)
-    #expect(identify("传统硬拉", .deadlift) == nil)
-    #expect(identify("竞技深蹲", .squat, competition: false) == nil)
-    #expect(identify("竞技卧推", .bench, coach: UUID()) == nil)
+    #expect(identify("相扑硬拉", .deadlift, .sumo) == .deadlift)
+    #expect(identify("低杠位深蹲", .squat, .lowBar, competition: false) == .squat)
+    #expect(identify("高杠位深蹲", .squat, .highBar, competition: false) == .squat)
+    #expect(identify("高杠位暂停深蹲", .squat, competition: false) == nil)
+    #expect(identify("相扑暂停硬拉", .deadlift, competition: false) == nil)
   }
 }
 

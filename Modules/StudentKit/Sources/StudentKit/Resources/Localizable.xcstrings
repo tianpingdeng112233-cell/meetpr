@@ -39450,6 +39450,29 @@
         }
       }
     },
+    "student.selfTrain.mode.noCoach": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No coach, I train on my own"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有教练，我自己练"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有教練，我自己練"
+          }
+        }
+      }
+    },
     "student.selfTrain.mode.question": {
       "extractionState": "manual",
       "localizations": {

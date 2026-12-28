@@ -80,7 +80,7 @@ struct SelfTrendData: Sendable {
       for workout in history {
         for move in workout.exercises {
           guard let exercise = ledger.catalog[move.id],
-            let lift = resolveCompetitionFamily(exercise: exercise, onboarding: nil)
+            let lift = SelfRecord.lift(exercise)
           else { continue }
           for row in move.working where !row.failed {
             guard let reps = row.reps, let weight = row.weight,

@@ -89,6 +89,22 @@ func coachedReloadPreservesOpenRingSettings(first: Bool) throws {
   #expect(try SelfTrainRecovery(store: legacy).inspect().findAll(ViewType.Button.self).isEmpty)
 }
 
+@MainActor @Test func invitePageOffersTrainingAloneOnlyWhenGivenAnAction() throws {
+  func page(_ alone: (() -> Void)?) -> EnterCodeView {
+    EnterCodeView(
+      viewModel: EnterCodeViewModel(
+        studentId: UUID(), bind: ScriptedBindRepository(), stash: StashSpy(),
+        isOnboardingComplete: { true }),
+      notice: nil, onTrainAlone: alone, onSubmitted: { _ in })
+  }
+  var taps = 0
+  try page { taps += 1 }.inspect().find(button: selfText("mode.noCoach")).tap()
+  #expect(taps == 1)
+  #expect(throws: (any Error).self) {
+    try page(nil).inspect().find(button: selfText("mode.noCoach"))
+  }
+}
+
 @MainActor @Test(arguments: [true, false])
 func onlyCurrentInvitationOverridesSavedMode(invited: Bool) async throws {
   let student = BindFixtures.studentId
