@@ -16,7 +16,9 @@ import StudentKit
 @MainActor
 public final class PushRegistrar: StudentPushRouting {
   public private(set) var pendingRouteRevision = 0
-  public private(set) var pendingRoute: PushRouteIntent?
+  public private(set) var pendingTap: PushRouteIntent?
+  // Binding acceptance belongs to the gate, never to a tab.
+  public var pendingRoute: PushRouteIntent? { pendingTap == .bindAccepted ? nil : pendingTap }
   public private(set) var bindingRefreshRevision = 0
 
   @ObservationIgnored private let authorizationStatusProvider:
@@ -76,6 +78,7 @@ public final class PushRegistrar: StudentPushRouting {
   public func authenticatedSessionDidEnd() {
     activationTask?.cancel()
     activationTask = nil
+    pendingTap = nil
     stateMachine.endAuthenticatedSession()
   }
 
@@ -97,23 +100,20 @@ public final class PushRegistrar: StudentPushRouting {
 
   public func receiveNotificationPayload(_ payload: PushPayloadValues) {
     guard let route = PushPayloadParser.route(from: payload) else { return }
-    if route == .bindAccepted {
-      bindingRefreshRevision &+= 1
-      return
-    }
     switch route {
     case .missedTraining, .prCongrats, .videoPending, .bindRequest, .planShift:
       guard BuildConfig.coachAppEnabled else { return }
     case .chatMessage, .bindAccepted, .planShifted, .planShiftUndone, .planUpdated, .planPublished:
       break
     }
-    pendingRoute = route
+    if route == .bindAccepted { bindingRefreshRevision &+= 1 }
+    pendingTap = route
     pendingRouteRevision &+= 1
   }
 
   public func consumePendingRoute(_ route: PushRouteIntent) {
-    guard pendingRoute == route else { return }
-    pendingRoute = nil
+    guard pendingTap == route else { return }
+    pendingTap = nil
   }
 
   private func scheduleActivation() {

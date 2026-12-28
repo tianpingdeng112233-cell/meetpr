@@ -103,12 +103,16 @@ struct SelfReward: View {
         }.font(.footnote)
         Text(summary(stats)).font(.MeetPR.mono(size: 13, weight: .medium))
         Button {
+          store.cancelChatPush()
           store.reviewing = true
         } label: {
           Text(selfText("reward.report")).bold().padding(.horizontal, 34).frame(minHeight: 52)
             .selfAction()
         }
-        Button(selfText("reward.done")) { store.rewardID = nil }
+        Button(selfText("reward.done")) {
+          store.cancelChatPush()
+          store.rewardID = nil
+        }
       }.padding(.horizontal, 20).multilineTextAlignment(.center)
         .padding(.vertical, 28)
     }

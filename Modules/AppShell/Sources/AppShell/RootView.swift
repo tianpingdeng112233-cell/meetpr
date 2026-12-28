@@ -143,9 +143,10 @@ public struct RootView: View {
         }
       }
       .onChange(of: session.state) { oldState, newState in
-        guard Self.isAuthenticated(oldState), !Self.isAuthenticated(newState) else { return }
+        guard case .authenticated(let previous) = oldState else { return }
+        if case .authenticated(let current) = newState, current.id == previous.id { return }
         coachInvitation = false
-        pushRegistrar?.authenticatedSessionDidEnd()
+        resetPushSession(for: newState)
       }
   }
   @ViewBuilder
@@ -182,8 +183,7 @@ public struct RootView: View {
       withdraw: { await session.withdrawPrivacyConsent() },
       controller: restTimerActivityController, demo: analyticsMode == .disabled,
       seed: selfTrainSeed, videos: studentVideoUploads, chat: chatRepository,
-      invitation: $coachInvitation, pendingInvite: pendingBindStore.peek(studentId: user.id) != nil,
-      push: pushRegistrar, onLogout: { await session.logout() },
+      invitation: $coachInvitation, push: pushRegistrar, onLogout: { await session.logout() },
       coached: { requestLogout in
         if user.role == .coachedStudent {
           bindGatedStudentRoot(for: user, onLogout: requestLogout)

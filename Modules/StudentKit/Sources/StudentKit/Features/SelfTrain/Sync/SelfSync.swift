@@ -12,6 +12,7 @@ enum SelfWrite: Equatable {
 
 extension SelfTrainStore {
   func choose(_ mode: SelfModeDTO) async {
+    cancelChatPush()
     if mode == .independent, !(await loadDetails()) { return }
     modeVersion += 1
     coachIntent = false
@@ -30,6 +31,7 @@ extension SelfTrainStore {
   }
 
   func goToCoach() async {
+    cancelChatPush()
     coachIntent = true
     if ledger.mode != .coached || choice { await choose(.coached) }
   }

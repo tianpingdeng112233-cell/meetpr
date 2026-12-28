@@ -116,6 +116,7 @@ private struct SelfNavigation: View {
           }.accessibilityLabel(selfText(live ? (paused ? "tab.resume" : "tab.pause") : "tab.start"))
         }
         Button {
+          store.cancelChatPush()
           tab = item
         } label: {
           VStack(spacing: 4) {

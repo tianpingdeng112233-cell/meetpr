@@ -66,6 +66,7 @@ extension SelfTrainStore {
   }
 
   func closeReview(_ id: UUID) {
+    cancelChatPush()
     enqueue {
       guard self.rewardID == id, !self.storageError else { return }
       self.rewardID = nil

@@ -50,10 +50,15 @@ import Observation
       || !ledger.dirtyEntries.isEmpty
   }
   var canStart: Bool { active?.checked.isEmpty != false }
-  var picker: SelfPickerRequest?
+  var chatPush: SelfChatPush?
+  var picker: SelfPickerRequest? {
+    didSet { if picker != oldValue { cancelChatPush() } }
+  }
   var loadingCatalog = false
   var addedMoveID: UUID?
-  var showWorkout = false
+  var showWorkout = false {
+    didSet { if showWorkout != oldValue { cancelChatPush() } }
+  }
   var rewardID: UUID?
   var reviewing = false
   var toast: String?
@@ -186,6 +191,9 @@ import Observation
       }
       if copy.reflectionEdit?.revision != ledger.reflectionEdit?.revision { homeCache = nil }
       if copy.activeID != unsavedEdit?.id { unsavedEdit = nil }
+      if copy.active?.rest == nil, unsavedEdit?.rest == ledger.active?.rest {
+        unsavedEdit?.rest = nil
+      }
       ledger = copy
       if let index = saved.index { latestMoves = index }
       return true
@@ -335,6 +343,9 @@ extension SelfTrainStore {
       if let current = state.active, current.id != restore.id { state.discard(current.id) }
       if let completed = state.workout(restore.id) { restore.reflection = completed.reflection }
       state.resumedFrom = undoSource
+      if restore.pausedAt == nil, let rest = restore.rest, rest.end <= .now {
+        restore.rest = nil
+      }
       state.save(restore)
       return true
     }
@@ -371,6 +382,7 @@ extension SelfTrainStore {
 
   func stop() {
     stopped = true
+    cancelChatPush()
     cancelExit()
     coachedSession = nil
     onAccountDeleted = nil

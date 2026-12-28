@@ -54,6 +54,7 @@ final class RestRingSession {
   }
 
   func configure(student: UUID, preferences: any StudentRestTimerSettingsStoring) {
+    guard configuredStudent != student || !editingSettings else { return }
     let read = { preferences.ringSettings(for: student) }
     let current = read()
     configure(student: student, settings: current, reload: true) { value in
@@ -63,7 +64,12 @@ final class RestRingSession {
     savedSettings = current
   }
 
+  private var editingSettings: Bool {
+    presentation == .firstSettings || presentation == .settings
+  }
+
   func refreshSettings() {
+    guard !editingSettings else { return }
     guard let current = readSettings?(), current != savedSettings else { return }
     savedSettings = current
     settings = current
@@ -79,7 +85,7 @@ final class RestRingSession {
     persist: @escaping (RestRingSettings) -> Void
   ) {
     guard configuredStudent != student else {
-      if reload {
+      if reload && !editingSettings {
         self.settings = settings
         self.persist = persist
         applyAlertSettings()
@@ -96,7 +102,7 @@ final class RestRingSession {
 
   func updatePresentationContext(isTrainable: Bool, hasOtherPresentation: Bool) {
     guard isTrainable, !hasOtherPresentation else {
-      if presentation == .firstSettings { presentation = nil }
+      if presentation == .firstSettings { dismiss() }
       return
     }
     refreshSettings()
@@ -135,8 +141,7 @@ final class RestRingSession {
   }
 
   func dismiss() {
-    if presentation == .firstSettings || presentation == .settings {
-      refreshSettings()
+    if editingSettings {
       saveSettings()
       applyAlertSettings()
     }
@@ -250,7 +255,7 @@ final class RestRingSession {
 
   func completeToday() {
     end(reason: "workout_end")
-    presentation = nil
+    dismiss()
   }
 
   func setForeground(_ active: Bool) {

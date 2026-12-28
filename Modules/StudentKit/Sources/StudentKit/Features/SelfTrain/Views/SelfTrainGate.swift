@@ -5,7 +5,7 @@ import RepositoryContracts
 import SwiftUI
 
 @MainActor public protocol StudentPushRouting: AnyObject {
-  var pendingRoute: PushRouteIntent? { get }
+  var pendingTap: PushRouteIntent? { get }
   var pendingRouteRevision: Int { get }
   func consumePendingRoute(_ route: PushRouteIntent)
 }
@@ -22,7 +22,6 @@ import SwiftUI
   private let videos: VideoUploadServices?
   private let push: (any StudentPushRouting)?
   private let chat: (any ChatRepository)?
-  private let pendingInvite: Bool
   private let user: User
   private let services: SelfProfileServices
   private let logs: any StudentTrainingLogRepository
@@ -37,7 +36,7 @@ import SwiftUI
     controller: any RestTimerActivityControlling,
     demo: Bool, seed: SelfTrainSeed? = nil, videos: VideoUploadServices?,
     chat: (any ChatRepository)? = nil,
-    invitation: Binding<Bool>, pendingInvite: Bool, push: (any StudentPushRouting)?,
+    invitation: Binding<Bool>, push: (any StudentPushRouting)?,
     onLogout: @escaping @MainActor () async -> Void,
     @ViewBuilder coached: @escaping (@escaping @MainActor () async -> Void) -> Coached
   ) {
@@ -51,7 +50,6 @@ import SwiftUI
     self.onLogout = onLogout
     self.coached = coached
     self._invitation = invitation
-    self.pendingInvite = pendingInvite
     self.push = push
     self.chat = chat
     _holder = State(
@@ -103,13 +101,9 @@ import SwiftUI
             await TrainingReminderServices.live.scheduler.clear()
             await onLogout()
           }
-          if pendingInvite || invitation
-            || PendingUploadFailure.shared.claim(for: store.student)
-          {
-            await store.goToCoach()
-            invitation = false
-          }
-          await store.refresh(launch: true)
+          let invited = invitation
+          invitation = false
+          await store.launch(invited: invited)
         }
         .onChange(of: invitation) { _, value in
           if value {
@@ -123,14 +117,17 @@ import SwiftUI
         // Inbox verification must never hold up local recovery or the edit queue.
         .task(id: push?.pendingRouteRevision) {
           guard let push else { return }
-          await store.routePush(push) { id in
-            guard let chat, let conversations = try? await chat.fetchConversations() else {
-              return false
-            }
-            return conversations.contains { $0.id == id }
+          await store.routePush(push) { [chat] id in
+            guard let chat else { return false }
+            return try await chat.fetchConversations().contains { $0.id == id }
           }
         }
+        .task(id: store.waitingChatRevision) {
+          guard store.waitingChatRevision != nil else { return }
+          await store.monitorChatRecovery(UploadNetworkMonitor())
+        }
         .onChange(of: phase) { _, value in
+          if value == .active { Task { await store.retryChatPush() } }
           if value == .active && wasBackgrounded {
             wasBackgrounded = false
             Task { await store.refresh(foreground: true) }
@@ -197,28 +194,11 @@ struct SelfRingTrigger: Equatable {
 }
 
 extension SelfTrainStore {
-  func routePush(
-    _ pending: any StudentPushRouting, verifyChat: (UUID) async -> Bool = { _ in false }
-  ) async {
-    guard let route = pending.pendingRoute else { return }
-    let revision = pending.pendingRouteRevision
-    let matches: Bool
-    switch route {
-    case .planShifted(let id, _), .planShiftUndone(let id, _), .planUpdated(let id, _),
-      .planPublished(let id, _):
-      matches = id == student
-    case .chatMessage(let id):
-      matches = await verifyChat(id)
-    default: return
+  func launch(invited: Bool) async {
+    if invited || PendingUploadFailure.shared.claim(for: student) {
+      await goToCoach()
     }
-    guard !stopped, !Task.isCancelled, pending.pendingRouteRevision == revision,
-      pending.pendingRoute == route
-    else { return }
-    guard matches else {
-      pending.consumePendingRoute(route)
-      return
-    }
-    await goToCoach()
+    await refresh(launch: true)
   }
 
   var unsentSets: Int {
@@ -280,6 +260,15 @@ extension SelfTrainStore {
 
   func persistRing(_ end: Date?, for trigger: SelfRingTrigger?) async {
     guard let trigger else { return }
+    if end == nil, let rest = restState, rest.end <= .now {
+      // Expiry is local clock maintenance, not an edit to the workout or its outbox.
+      await transact { state in
+        guard trigger == currentTrigger, rest == restState else { return false }
+        state.active?.rest = nil
+        return true
+      }
+      return
+    }
     await update { workout in
       guard workout.pausedAt == nil, trigger == currentTrigger,
         let rest = workout.rest, end != rest.end

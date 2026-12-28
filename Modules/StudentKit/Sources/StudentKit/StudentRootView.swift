@@ -44,7 +44,8 @@ public struct StudentRootView: View {
   private let restTimerActivityController: any RestTimerActivityControlling
   @Binding private var pushRoute: PushRouteIntent?
   private var visiblePush: PushRouteIntent? {
-    selfTrain?.coachVisible == false ? nil : pushRoute
+    guard let selfTrain else { return pushRoute }
+    return selfTrain.visibleRoute(pushRoute)
   }
   private var visibleFailure: UploadFailureDestination? {
     selfTrain?.coachVisible == false ? nil : PendingUploadFailure.shared.target
@@ -499,7 +500,10 @@ extension StudentRootView {
     }
     .onChange(of: selectedTab, initial: true) { oldTab, newTab in
       guard invitation == nil else { return }
-      if oldTab != newTab { trainingPlanRefreshTrigger.handleTabSelection(newTab) }
+      if oldTab != newTab {
+        if selfTrain?.coachVisible == true { selfTrain?.cancelChatPush() }
+        trainingPlanRefreshTrigger.handleTabSelection(newTab)
+      }
       switch newTab {
       case .coach:
         break

@@ -49,6 +49,7 @@ public final class BindGateViewModel {
   let firstRun: BindFirstRunExperience
 
   private let defaults: UserDefaults
+  private(set) var isLoggingOut = false
   public private(set) var isUnbinding = false
   /// Binding being self-ended now; a refresh before the POST reply must stay silent.
   private var unbindingRequestID: UUID?
@@ -130,6 +131,13 @@ extension BindGateViewModel {
     offlineRecovery?.remember(nil)
     stash.clear(studentId: studentId)
     await apply(.needsCode(prefillDisplayName: nil, notice: nil), generation: fetchGeneration)
+  }
+
+  func requestLogout(_ perform: @MainActor () async -> Void) async {
+    guard !isLoggingOut else { return }
+    isLoggingOut = true
+    defer { isLoggingOut = false }
+    await perform()
   }
 
   public func load() async {

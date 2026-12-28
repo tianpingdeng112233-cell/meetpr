@@ -47,6 +47,13 @@ struct SelfLedger: Codable, Sendable {
   var deletions: [UUID: Int] = [:]
   var cursor = 0
   var completeAll = false
+  /// Students who never trained on their own keep the coached error page as it was.
+  /// The history itself may not be loaded here, so rely on the manifest.
+  var hasSelfTraining: Bool {
+    available
+      && (modePending || active != nil || !days.isEmpty || !entries.isEmpty || cursor > 0
+        || !dirty.isEmpty)
+  }
   func revision(of id: UUID) -> Int? {
     workout(id)?.revision ?? dirty[id] ?? deletions[id]
   }

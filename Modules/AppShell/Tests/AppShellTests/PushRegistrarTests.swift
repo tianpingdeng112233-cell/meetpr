@@ -12,7 +12,10 @@ import Testing
   )
   registrar.receiveNotificationPayload(PushPayloadValues(kind: "bind_accepted"))
   #expect(registrar.bindingRefreshRevision == 1)
+  #expect(registrar.pendingTap == .bindAccepted)
   #expect(registrar.pendingRoute == nil)
+  registrar.consumePendingRoute(.bindAccepted)
+  #expect(registrar.pendingTap == nil)
   registrar.receiveNotificationPayload(PushPayloadValues(kind: "bind_accepted"))
   #expect(registrar.bindingRefreshRevision == 2)
 }
@@ -142,4 +145,18 @@ private func pushEventually(
         planID: id.uuidString))
     #expect(registrar.pendingRoute == .chatMessage(conversationID: id))
   }
+}
+
+@MainActor
+@Test func logoutDiscardsUnverifiedChatBeforeNextAccount() {
+  let registrar = PushRegistrar(
+    authorizationStatusProvider: { .allowed }, authorizationRequester: { true },
+    remoteRegistration: {}, accessTokenProvider: { "access" }, tokenUploader: { _, _ in })
+  registrar.authenticatedRootDidAppear(role: .coachedStudent)
+  registrar.receiveNotificationPayload(
+    PushPayloadValues(kind: "chat_message", conversationID: UUID().uuidString))
+  #expect(registrar.pendingRoute != nil)
+  registrar.authenticatedSessionDidEnd()
+  registrar.authenticatedRootDidAppear(role: .coachedStudent)
+  #expect(registrar.pendingRoute == nil)
 }

@@ -27,6 +27,7 @@ public struct BindGateView<
   @State private var completionNotice: String?
   @State private var showsBindingPage = false
   @State private var viewModel: BindGateViewModel
+  @Environment(SelfTrainStore.self) private var selfTrain: SelfTrainStore?
   @Environment(\.scenePhase) private var scenePhase
 
   private let studentId: UUID
@@ -167,6 +168,9 @@ public struct BindGateView<
       .environment(\.refreshBindFirstRun, { await viewModel.refreshFirstRun() })
     case .failed:
       withLogoutCorner(failedView)
+        .task(id: selfTrain?.verifiedChatRevision) {
+          await selfTrain?.retryFailedBindingForChat(viewModel)
+        }
     }
   }
 
@@ -204,7 +208,7 @@ public struct BindGateView<
   private func withLogoutCorner<Wrapped: View>(_ wrapped: Wrapped) -> some View {
     wrapped.overlay(alignment: .topTrailing) {
       if let onLogout {
-        GateLogoutButton(onLogout: onLogout)
+        GateLogoutButton(viewModel: viewModel, onLogout: onLogout)
       }
     }
   }
@@ -232,6 +236,7 @@ public struct BindGateView<
       PrimaryButton(StudentStrings.localized(.bindGateView003)) {
         Task { await viewModel.load() }
       }
+      if let selfTrain { SelfTrainRecovery(store: selfTrain) }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .padding(MeetPRSpacing.base)
@@ -255,23 +260,22 @@ private struct PendingPoll: Equatable {
 
 @available(iOS 17.0, macOS 14.0, *)
 private struct GateLogoutButton: View {
+  let viewModel: BindGateViewModel
   let onLogout: @MainActor () async -> Void
-  @State private var isLoggingOut = false
 
   var body: some View {
     Button {
-      isLoggingOut = true
-      Task { await onLogout() }
+      Task { await viewModel.requestLogout(onLogout) }
     } label: {
       Label(
-        isLoggingOut
+        viewModel.isLoggingOut
           ? StudentStrings.localized(.bindGateView005) : StudentStrings.localized(.bindGateView006),
         systemImage: "rectangle.portrait.and.arrow.right"
       )
       .font(Font.MeetPR.footnote)
     }
     .foregroundStyle(Color.MeetPR.textSecondary)
-    .disabled(isLoggingOut)
+    .disabled(viewModel.isLoggingOut)
     .padding(.horizontal, MeetPRSpacing.base)
     .padding(.top, MeetPRSpacing.sm)
     .accessibilityLabel(StudentStrings.localized(.bindGateView007))

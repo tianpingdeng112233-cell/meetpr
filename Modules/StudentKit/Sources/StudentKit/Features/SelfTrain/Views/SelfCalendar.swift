@@ -143,27 +143,80 @@ private struct SelfCalendarWorkout: View {
     ForEach(workout.exercises.filter { $0.sets.contains { !$0.warmup } }) { move in
       Divider()
       Text(store.ledger.label(move.id)).font(.headline)
-      LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 6)], alignment: .leading) {
-        ForEach(move.sets.filter { !$0.warmup }) { row in
-          HStack(spacing: 4) {
-            if row.failed { Image(systemName: "xmark") }
-            Text((row.weight.map(selfNumber) ?? "—") + " × " + (row.reps.map(String.init) ?? "—"))
-            if let rpe = row.rpe {
-              Text("RPE " + selfNumber(rpe)).font(.caption2).foregroundStyle(Color.MeetPR.goldText)
-            }
-          }.font(.subheadline.bold()).monospacedDigit()
-            .foregroundStyle(
-              row.failed
-                ? Color.MeetPR.dangerMuted
-                : row.completed == nil ? Color.MeetPR.textMuted : Color.MeetPR.textPrimary
-            )
-            .padding(8).background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 8))
+      SelfSetCards(sets: move.sets)
+    }
+  }
+}
+
+struct SelfSetCards: View {
+  let sets: [SelfSet]
+
+  var body: some View {
+    SelfSetFlow {
+      ForEach(sets.filter { !$0.warmup }) { row in
+        let weight = row.weight.map(selfNumber) ?? "—"
+        let reps = row.reps.map(String.init) ?? "—"
+        HStack(spacing: 4) {
+          if row.failed { Image(systemName: "xmark") }
+          Text("\(Text(weight).bold()) × \(reps)")
+          if let rpe = row.rpe {
+            Text("RPE " + selfNumber(rpe)).font(.caption2.bold())
+              .foregroundStyle(Color.MeetPR.goldText)
+          }
         }
+        .font(.footnote).monospacedDigit()
+        .foregroundStyle(
+          row.failed
+            ? Color.MeetPR.dangerMuted
+            : row.completed == nil ? Color.MeetPR.textMuted : Color.MeetPR.textPrimary
+        )
+        .padding(.horizontal, 9).padding(.vertical, 6)
+        .background(Color.MeetPR.surfaceCard, in: .rect(cornerRadius: 8))
       }
     }
   }
+}
 
-  @ScaledMetric private var minimum: CGFloat = 110
+private struct SelfSetFlow: Layout {
+  private let spacing: CGFloat = 6
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    arrange(subviews, width: proposal.width ?? .infinity)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    _ = arrange(subviews, width: bounds.width, origin: bounds.origin)
+  }
+
+  private func arrange(_ subviews: Subviews, width: CGFloat, origin: CGPoint? = nil) -> CGSize {
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+    var height: CGFloat = 0
+    var widest: CGFloat = 0
+    for card in subviews {
+      let ideal = card.sizeThatFits(.unspecified)
+      let cardWidth = min(width, ceil(ideal.width))
+      if x > 0, x + cardWidth > width {
+        x = 0
+        y += height + spacing
+        height = 0
+      }
+      // Only a card wider than the entire row gets a constrained text proposal.
+      let proposal = ProposedViewSize(width: cardWidth, height: nil)
+      let size = ideal.width > width ? card.sizeThatFits(proposal) : ideal
+      if let origin {
+        card.place(
+          at: CGPoint(x: origin.x + x, y: origin.y + y), anchor: .topLeading,
+          proposal: proposal)
+      }
+      height = max(height, ceil(size.height))
+      widest = max(widest, x + cardWidth)
+      x += cardWidth + spacing
+    }
+    return CGSize(width: width.isFinite ? width : widest, height: y + height)
+  }
 }
 
 extension SelfWorkout {

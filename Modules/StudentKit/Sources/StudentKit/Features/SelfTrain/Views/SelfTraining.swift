@@ -85,6 +85,8 @@ struct SelfTraining: View {
         scrollID = value.id
       }
     }
+    .onChange(of: history != nil) { store.cancelChatPush() }
+    .onChange(of: filming != nil) { store.cancelChatPush() }
     .sheet(item: $history) { move in SelfExerciseHistory(store: store, id: move.id) }
     .overlay {
       if let confirmation {

@@ -9,6 +9,7 @@ struct SelfModeRow: View {
   var body: some View {
     if let store, store.ledger.available {
       Button {
+        store.cancelChatPush()
         presented = true
       } label: {
         HStack {
@@ -46,6 +47,19 @@ struct SelfModeRow: View {
 
 extension SelfModeDTO {
   fileprivate var label: String { selfText(self == .coached ? "mode.nameCoach" : "mode.nameSelf") }
+}
+
+struct SelfTrainRecovery: View {
+  let store: SelfTrainStore
+
+  var body: some View {
+    if store.ledger.hasSelfTraining {
+      Button(SelfModeDTO.independent.label) {
+        store.enqueue { await store.choose(.independent) }
+      }
+      .frame(minHeight: 44)
+    }
+  }
 }
 
 struct SelfChoice: View {

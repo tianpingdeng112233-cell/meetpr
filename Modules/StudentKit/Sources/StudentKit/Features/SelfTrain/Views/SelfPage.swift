@@ -2,14 +2,25 @@ import CoreModels
 import DesignSystem
 import SwiftUI
 
+private struct SelfPageNavigation: ViewModifier {
+  @Environment(SelfTrainStore.self) private var store: SelfTrainStore?
+  let presented: Bool
+
+  func body(content: Content) -> some View {
+    content.onChange(of: presented) { store?.cancelChatPush() }
+  }
+}
+
 extension View {
   @ViewBuilder func selfPage<Page: View>(
     presented: Binding<Bool>, @ViewBuilder content: @escaping () -> Page
   ) -> some View {
     #if os(iOS)
       fullScreenCover(isPresented: presented, content: content)
+        .modifier(SelfPageNavigation(presented: presented.wrappedValue))
     #else
       sheet(isPresented: presented, content: content)
+        .modifier(SelfPageNavigation(presented: presented.wrappedValue))
     #endif
   }
 
@@ -18,8 +29,10 @@ extension View {
   ) -> some View {
     #if os(iOS)
       fullScreenCover(item: item, content: content)
+        .modifier(SelfPageNavigation(presented: item.wrappedValue != nil))
     #else
       sheet(item: item, content: content)
+        .modifier(SelfPageNavigation(presented: item.wrappedValue != nil))
     #endif
   }
 

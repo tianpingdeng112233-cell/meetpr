@@ -72,7 +72,9 @@ struct SelfProfile: View {
         }.padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 20)
       }.background(Color.MeetPR.bgBase.ignoresSafeArea()).selfHideBar()
         .buttonStyle(.plain)
+        .onDisappear { store.cancelChatPush() }
     }
+    .onChange(of: export != nil) { store.cancelChatPush() }
     .selfPage(presented: $glossary) { SelfGlossary() }
     .selfPage(item: $prPage) { SelfTrendPage(store: store, kind: .record, focus: $0.focus) }
     .selfPage(presented: Binding(get: { meets != nil }, set: { if !$0 { meets = nil } })) {
@@ -200,6 +202,8 @@ struct SelfFeedback: View {
         }
       }
     }.presentationDetents([.large]).presentationDragIndicator(.visible)
+      .onAppear { store?.cancelChatPush() }
+      .onDisappear { store?.cancelChatPush() }
   }
 }
 
