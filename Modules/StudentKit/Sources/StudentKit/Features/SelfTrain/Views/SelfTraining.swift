@@ -341,7 +341,7 @@ private struct SelfExerciseHistory: View {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 12) {
           ForEach(store.ledger.previous(id), id: \.0.id) { workout, move in
-            Text(workout.day + (workout.coached ? " · " + selfText("history.coachTag") : ""))
+            Text(workout.day)
             SelfHistoryMove(move: move, label: store.ledger.label(id))
           }
         }.padding()
