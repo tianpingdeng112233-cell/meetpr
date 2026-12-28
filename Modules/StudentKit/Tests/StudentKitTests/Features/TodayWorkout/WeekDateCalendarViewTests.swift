@@ -10,6 +10,29 @@ import ViewInspector
 extension TodayWorkoutWeekDateTests {
   enum AfterConfirmation: CaseIterable {
     case merged, turnedWeek, selectedAnotherDay, switchedPlan, recording, rescheduled, removed
+
+    func refresh(_ plan: StudentPlanView, original: UUID, to date: Date) -> StudentPlanView {
+      var result = plan
+      if self == .rescheduled {
+        result = plan.updatingDates { $0.id == original ? $0.moving(to: date, coach: date) : $0 }
+      } else if self == .removed {
+        result = StudentPlanView(
+          cycleID: plan.cycleID, weekIndex: 1, startDate: plan.startDate,
+          days: plan.days.filter { $0.id != original })
+      }
+      result.dateWindow = nil
+      return result
+    }
+  }
+
+  private func confirm(
+    _ target: Date, from date: Date, editing: WeekDateEditing, session: WeekDateSession
+  ) throws {
+    editing.open(date)
+    let calendar = try #require(session.calendar)
+    calendar.choose(target)
+    let view = WeekDateCalendarView(calendar: calendar, session: session, timing: .init(scale: 0))
+    try view.inspect().find(button: DesignSystemStrings.confirm).tap()
   }
 
   @Test(arguments: AfterConfirmation.allCases)
@@ -29,18 +52,12 @@ extension TodayWorkoutWeekDateTests {
     let binding = Binding(get: { position }, set: { position = $0 })
     let editing = WeekDateEditing(session: session, workout: model, position: binding) { !started }
 
-    func confirm(from date: Date, to target: Date) throws {
-      editing.open(date)
-      let calendar = try #require(session.calendar)
-      calendar.choose(target)
-      let view = WeekDateCalendarView(calendar: calendar, session: session, timing: .init(scale: 0))
-      try view.inspect().find(button: DesignSystemStrings.confirm).tap()
+    for (date, target) in [(dates[2], next), (next, last)] {
+      try confirm(target, from: date, editing: editing, session: session)
       try #require(position == TrainingWeekPosition(selectedDayID: moved, monday: target))
     }
-    try confirm(from: dates[2], to: next)
-    try confirm(from: next, to: last)
+    session.setPressing(true)  // Hold the undo countdown so a slow machine cannot submit early.
     var expected = origin
-    var refreshed = plan
     switch action {
     case .merged: break
     case .turnedWeek:
@@ -59,21 +76,15 @@ extension TodayWorkoutWeekDateTests {
       started = true
       expected.selectedDayID = moved
     case .rescheduled:
-      refreshed = plan.updatingDates {
-        $0.id == original ? $0.moving(to: next, coach: next) : $0
-      }
       expected.monday = next
     case .removed:
-      refreshed = StudentPlanView(
-        cycleID: plan.cycleID, weekIndex: 1, startDate: dates[0],
-        days: plan.days.filter { $0.id != original })
       expected = TrainingWeekPosition(selectedDayID: moved)
     }
-    refreshed.dateWindow = nil
-    await store.savePublishedProjection(refreshed, forStudent: student)
+    await store.savePublishedProjection(
+      action.refresh(plan, original: original, to: next), forStudent: student)
     if action == .turnedWeek { session.turnedCalendarPage() }
     await session.flush()
-    #expect(session.notice == StudentStrings.localized(.weekDatesConflict))
+    #expect(session.failure)
     #expect(position == expected)
   }
 

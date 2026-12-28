@@ -155,25 +155,29 @@ final class WeekDateSession {
             workout?.applyPlanProjection(result.applying(to: plan))
           }
         } catch {
-          try? persist(batches.filter { $0.id != batch.id })
-          if case APIError.httpStatus(409, _) = error {
-            show(.weekDatesConflict, error: true)
-            if let workout, workout.canReloadWeekDates(for: batch.planID) {
-              await workout.enterTraining(preservingSelectionFor: batch.planID)
-            } else if let refreshed = try? await plans.refreshCurrentPlan(studentID: studentID) {
-              workout?.applyPlanProjection(refreshed)
-            }
-          } else {
-            show(.weekDatesFailure, error: true)
-          }
-          if let rollback, rollback.id == batch.id {
-            self.rollback = nil
-            rollback.apply(to: workout, planID: batch.planID)
-          }
+          await reject(batch, error)
           continue
         }
       }
       await deliver(batch)
+    }
+  }
+
+  private func reject(_ batch: WeekDateBatch, _ error: any Error) async {
+    try? persist(batches.filter { $0.id != batch.id })
+    if case APIError.httpStatus(409, _) = error {
+      show(.weekDatesConflict, error: true)
+      if let workout, workout.canReloadWeekDates(for: batch.planID) {
+        await workout.enterTraining(preservingSelectionFor: batch.planID)
+      } else if let refreshed = try? await plans.refreshCurrentPlan(studentID: studentID) {
+        workout?.applyPlanProjection(refreshed)
+      }
+    } else {
+      show(.weekDatesFailure, error: true)
+    }
+    if let rollback, rollback.id == batch.id {
+      self.rollback = nil
+      rollback.apply(to: workout, planID: batch.planID)
     }
   }
 
@@ -313,34 +317,6 @@ final class WeekDateSession {
     self.undoID = nil
     defer { rollback = nil }
     return rollback?.origin
-  }
-}
-
-extension TodayWorkoutViewModel {
-  @discardableResult
-  func moveTrainingDay(
-    _ id: UUID, to target: Date, position: TrainingWeekPosition = TrainingWeekPosition(),
-    allowSelection: Bool = true
-  ) -> TrainingWeekPosition? {
-    moveTrainingDay(
-      WeekDateChoice(sourceID: id, target: target), position: position,
-      allowSelection: allowSelection)
-  }
-
-  func moveTrainingDay(
-    _ choice: WeekDateChoice, position: TrainingWeekPosition, allowSelection: Bool
-  ) -> TrainingWeekPosition? {
-    let id = choice.sourceID
-    guard !isPreviewingPlan, !browsingPastPlan, let planProjection, let weekDates else {
-      return nil
-    }
-    weekDates.workout = self
-    guard weekDates.move(choice, in: planProjection, position: position),
-      let held = weekDates.preview(planProjection).days.first(where: { $0.id == id })
-    else { return nil }
-    return TrainingWeekPosition(
-      selectedDayID: allowSelection && canBrowsePlan ? id : position.selectedDayID,
-      monday: TrainingSequenceLayout.monday(containing: held.date))
   }
 }
 

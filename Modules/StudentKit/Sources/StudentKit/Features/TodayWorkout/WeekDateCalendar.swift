@@ -219,3 +219,31 @@ extension WeekDateSession {
     }
   }
 }
+
+extension TodayWorkoutViewModel {
+  @discardableResult
+  func moveTrainingDay(
+    _ id: UUID, to target: Date, position: TrainingWeekPosition = TrainingWeekPosition(),
+    allowSelection: Bool = true
+  ) -> TrainingWeekPosition? {
+    moveTrainingDay(
+      WeekDateChoice(sourceID: id, target: target), position: position,
+      allowSelection: allowSelection)
+  }
+
+  func moveTrainingDay(
+    _ choice: WeekDateChoice, position: TrainingWeekPosition, allowSelection: Bool
+  ) -> TrainingWeekPosition? {
+    let id = choice.sourceID
+    guard !isPreviewingPlan, !browsingPastPlan, let planProjection, let weekDates else {
+      return nil
+    }
+    weekDates.workout = self
+    guard weekDates.move(choice, in: planProjection, position: position),
+      let held = weekDates.preview(planProjection).days.first(where: { $0.id == id })
+    else { return nil }
+    return TrainingWeekPosition(
+      selectedDayID: allowSelection && canBrowsePlan ? id : position.selectedDayID,
+      monday: TrainingSequenceLayout.monday(containing: held.date))
+  }
+}
