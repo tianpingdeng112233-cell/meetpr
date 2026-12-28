@@ -135,6 +135,35 @@ extension UpdateNoteTests {
 }
 
 extension UpdateNoteSessionTests {
+  @Test func switchingAccountsSharesTheLaunchButNotTheReceipt() async throws {
+    let firstID = UUID()
+    let secondID = UUID()
+    let defaults = try #require(UserDefaults(suiteName: firstID.uuidString))
+    defer { defaults.removePersistentDomain(forName: firstID.uuidString) }
+    let launch = UpdateLaunch()
+    let first = UpdateNotesSession(
+      studentID: firstID, repository: NotesServer(), defaults: defaults, launch: launch)
+    await first.prepare()
+    first.consider(eligible: true, bound: true, planPresented: false)
+    #expect(first.isPresented)
+    await first.acknowledge()
+
+    let server = NotesServer()
+    let second = UpdateNotesSession(
+      studentID: secondID, repository: server, defaults: defaults, launch: launch)
+    await second.prepare()
+    second.consider(eligible: true, bound: true, planPresented: false)
+    #expect(!second.isPresented)
+    #expect(await server.writes.isEmpty)
+
+    let next = UpdateNotesSession(
+      studentID: secondID, repository: server, defaults: defaults, launch: UpdateLaunch())
+    await next.prepare()
+    next.consider(eligible: true, bound: true, planPresented: false)
+    #expect(next.isPresented)
+    #expect(await server.writes.isEmpty)
+  }
+
   @Test func newAccountIsSilentlyAcknowledgedEvenWithoutTrainingTab() async throws {
     let student = UUID()
     let defaults = try #require(UserDefaults(suiteName: student.uuidString))
@@ -210,6 +239,31 @@ extension UpdateNoteSessionTests {
 }
 
 extension UpdateNoteSessionTests {
+  @Test(arguments: [false, true])
+  func pendingDeletionCancelsOnlyTheMatchingSavedSet(anotherSet: Bool) async throws {
+    let student = UUID()
+    let defaults = try #require(UserDefaults(suiteName: student.uuidString))
+    defer { defaults.removePersistentDomain(forName: student.uuidString) }
+    let storage = MemorySetSyncStorage()
+    let queue = try SetSyncQueue(studentID: student, storage: storage) { _ in .deleted }
+    let day = UUID()
+    let row = SetSyncQueueTests.draft()
+    try queue.enqueue(dayID: day, trainingDate: .now, draft: row, loggedDate: "2020-01-01")
+    if anotherSet {
+      try queue.enqueue(
+        dayID: day, trainingDate: .now, draft: SetSyncQueueTests.draft(), loggedDate: "2020-01-01")
+    }
+    try queue.enqueue(dayID: day, trainingDate: .now, draft: row, deleting: true)
+
+    let server = NotesServer(history: false)
+    let session = UpdateNotesSession(
+      studentID: student, repository: server, defaults: defaults, launch: UpdateLaunch())
+    await session.prepare(storage: storage)
+    session.consider(eligible: true, bound: true, planPresented: false)
+    #expect(session.isPresented == anotherSet)
+    #expect(await server.writes == (anotherSet ? [] : [1]))
+  }
+
   @Test func pendingRecordPreventsSilentAcknowledgement() async throws {
     let student = UUID()
     let defaults = try #require(UserDefaults(suiteName: student.uuidString))
@@ -226,10 +280,15 @@ extension UpdateNoteSessionTests {
     await session.prepare(storage: storage)
     session.consider(eligible: true, bound: true, planPresented: false)
     #expect(session.pages.count == 3)
-    session.unbind()
+    session.dismiss()
     await session.acknowledge()
     #expect(session.pages.isEmpty)
     #expect(await server.writes.isEmpty)
+    let reopened = UpdateNotesSession(
+      studentID: student, repository: server, defaults: defaults, launch: UpdateLaunch())
+    await reopened.prepare(storage: storage)
+    reopened.consider(eligible: true, bound: true, planPresented: false)
+    #expect(reopened.isPresented)
   }
 }
 

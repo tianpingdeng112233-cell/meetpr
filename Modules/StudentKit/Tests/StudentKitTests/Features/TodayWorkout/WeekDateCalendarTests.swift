@@ -5,6 +5,38 @@ import Testing
 @testable import StudentKit
 
 extension TodayWorkoutWeekDateTests {
+  @Test func dateUndoDefersOnlyUpdateNotesUntilTheWindowCloses() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let datesSession = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let updates = UpdateNotesSession(
+      studentID: student, repository: nil, defaults: .standard, launch: UpdateLaunch(), demo: true)
+    await updates.prepare()
+    func opportunity() -> TodayWorkoutView.NoticeOpportunity {
+      .init(
+        eligible: true, coached: true, updatesReady: updates.ready, revision: nil,
+        bound: true, noPlan: false, inProgress: false, canUndoDate: datesSession.canUndo)
+    }
+
+    try #require(datesSession.move(plan.days[1].id, to: dates[3], in: plan))
+    let duringUndo = opportunity()
+    await duringUndo.present(plans: nil, updates: updates)
+    #expect(!updates.isPresented)
+
+    let notices = PlanNoticeSession(demo: .first)
+    notices.connect(studentID: student, request: nil)
+    await duringUndo.present(plans: notices, updates: nil)
+    #expect(notices.presented != nil)
+
+    await datesSession.flush()
+    let afterUndo = opportunity()
+    #expect(afterUndo != duringUndo)
+    await afterUndo.present(plans: nil, updates: updates)
+    #expect(updates.isPresented)
+  }
+}
+
+extension TodayWorkoutWeekDateTests {
   @Test func calendarPreviewsWithoutSavingAndMergesFromVisibleDates() async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))

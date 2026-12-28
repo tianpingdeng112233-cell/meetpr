@@ -96,11 +96,11 @@ final class UpdateNotesSession {
   ) async throws -> Bool {
     if let data = try storage?.read(account: studentID, name: "sets") {
       let records = try JSONDecoder().decode([PendingSetRecord].self, from: data)
-      if records.contains(where: {
-        $0.studentID == studentID && $0.isPending && !$0.deleting && !$0.rejected
-          && $0.loggedDate < today
-      }) {
-        return true
+      var latest: [PendingSetRecord] = []
+      for record in records.reversed() where record.studentID == studentID && record.isPending {
+        guard !latest.contains(where: { $0.sameSlot(as: record) }) else { continue }
+        if !record.deleting, !record.rejected, record.loggedDate < today { return true }
+        latest.append(record)
       }
     }
     guard let selfTrain else { return false }
@@ -115,7 +115,7 @@ final class UpdateNotesSession {
     } || (ledger.active.map { $0.day < today && !$0.checked.isEmpty } ?? false)
   }
 
-  func unbind() { pages = [] }
+  func dismiss() { pages = [] }
 
   func consider(
     eligible: Bool, bound: Bool, planPresented: Bool, planReserved: Bool = false,

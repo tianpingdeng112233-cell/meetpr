@@ -235,7 +235,8 @@ public struct StudentRootView: View {
 
 extension StudentRootView {
   private var showsUpdates: Bool {
-    invitation == nil && selfTrain?.coachVisible != false && updates?.isPresented == true
+    selectedTab == .training && invitation == nil && selfTrain?.coachVisible != false
+      && updates?.isPresented == true
   }
 
   public var body: some View {
@@ -274,7 +275,7 @@ extension StudentRootView {
         if invitation == nil { warmupSync.start(network: UploadNetworkMonitor()) }
       }
       .onChange(of: invitation != nil, initial: true) { _, unbound in
-        if unbound { updates?.unbind() }
+        if unbound { updates?.dismiss() }
       }
       .onDisappear { warmupSync.stop() }
       .task(id: profileCoach?.coachID) {
@@ -485,7 +486,10 @@ extension StudentRootView {
     }
     .onChange(of: selectedTab) { _, tab in
       workoutKeypad.cancel()
-      if tab != .training { weekDates.commit() }
+      if tab != .training {
+        updates?.dismiss()
+        weekDates.commit()
+      }
     }
     .task {
       await weightEntry.load()

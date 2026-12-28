@@ -246,13 +246,7 @@ public struct TodayWorkoutView: View {
         if !Task.isCancelled { planNotices.clearToast() }
       }
       .task(id: noticeOpportunity) {
-        let opportunity = noticeOpportunity
-        let reserved = await planNotices?.presentIfNeeded(eligible: opportunity.eligible) == true
-        guard !Task.isCancelled else { return }
-        updates?.consider(
-          eligible: opportunity.eligible && !opportunity.inProgress,
-          bound: opportunity.bound, planPresented: planNotices?.presented != nil,
-          planReserved: reserved && !opportunity.noPlan, coached: opportunity.coached)
+        await noticeOpportunity.present(plans: planNotices, updates: updates)
       }
       .sheet(isPresented: $showsTargetEditor, onDismiss: workoutModalDidDismiss) {
         if let meetResults { TargetMeetEditorSheet(store: meetResults) }
@@ -970,7 +964,7 @@ public struct TodayWorkoutView: View {
     }
   }
 
-  private struct NoticeOpportunity: Equatable {
+  struct NoticeOpportunity: Equatable {
     let eligible: Bool
     let coached: Bool
     let updatesReady: Bool
@@ -978,6 +972,17 @@ public struct TodayWorkoutView: View {
     let bound: Bool
     let noPlan: Bool
     let inProgress: Bool
+    let canUndoDate: Bool
+
+    @MainActor
+    func present(plans: PlanNoticeSession?, updates: UpdateNotesSession?) async {
+      let reserved = await plans?.presentIfNeeded(eligible: eligible) == true
+      guard !Task.isCancelled else { return }
+      updates?.consider(
+        eligible: eligible && !inProgress && !canUndoDate,
+        bound: bound, planPresented: plans?.presented != nil,
+        planReserved: reserved && !noPlan, coached: coached)
+    }
   }
 
   private var noticeOpportunity: NoticeOpportunity {
@@ -989,7 +994,8 @@ public struct TodayWorkoutView: View {
       inProgress: viewModel.currentDay?.completedAt == nil
         && viewModel.currentDrafts?.contains(where: {
           $0.hasSavedRecord && !$0.assumed && $0.filledBy == nil
-        }) == true)
+        }) == true,
+      canUndoDate: weekDates?.canUndo == true)
   }
 
   private var canPresentTrainingNotice: Bool {
