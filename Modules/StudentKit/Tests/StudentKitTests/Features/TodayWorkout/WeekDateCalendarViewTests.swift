@@ -8,6 +8,137 @@ import ViewInspector
 @testable import StudentKit
 
 extension TodayWorkoutWeekDateTests {
+  enum AfterConfirmation: CaseIterable {
+    case merged, turnedWeek, selectedAnotherDay, switchedPlan, recording, rescheduled, removed
+  }
+
+  @Test(arguments: AfterConfirmation.allCases)
+  func conflictAfterTwoConfirmations(action: AfterConfirmation) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = TestStudentPlanStore(seed: [student: plan])
+    let plans = InMemoryStudentPlanRepository(store: store)
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    let original = plan.days[2].id
+    let moved = plan.days[1].id
+    let origin = TrainingWeekPosition(selectedDayID: original, monday: dates[0])
+    var position = origin
+    var started = false
+    let next = TrainingSequenceLayout.adding(days: 7, to: dates[0])
+    let last = TrainingSequenceLayout.adding(days: 14, to: dates[0])
+    let binding = Binding(get: { position }, set: { position = $0 })
+    let editing = WeekDateEditing(session: session, workout: model, position: binding) { !started }
+
+    func confirm(from date: Date, to target: Date) throws {
+      editing.open(date)
+      let calendar = try #require(session.calendar)
+      calendar.choose(target)
+      let view = WeekDateCalendarView(calendar: calendar, session: session, timing: .init(scale: 0))
+      try view.inspect().find(button: DesignSystemStrings.confirm).tap()
+      try #require(position == TrainingWeekPosition(selectedDayID: moved, monday: target))
+    }
+    try confirm(from: dates[2], to: next)
+    try confirm(from: next, to: last)
+    var expected = origin
+    var refreshed = plan
+    switch action {
+    case .merged: break
+    case .turnedWeek:
+      position.monday = next
+      expected = position
+    case .selectedAnotherDay:
+      position.selectedDayID = original
+      expected = position
+    case .switchedPlan:
+      let other = StudentPlanView(
+        cycleID: UUID(), weekIndex: 1, startDate: dates[0], days: plan.days)
+      await model.load(dayID: moved, studentID: student, preloadedPlan: other)
+      try #require(model.displayedPlan?.cycleID == other.cycleID)
+      expected = position
+    case .recording:
+      started = true
+      expected.selectedDayID = moved
+    case .rescheduled:
+      refreshed = plan.updatingDates {
+        $0.id == original ? $0.moving(to: next, coach: next) : $0
+      }
+      expected.monday = next
+    case .removed:
+      refreshed = StudentPlanView(
+        cycleID: plan.cycleID, weekIndex: 1, startDate: dates[0],
+        days: plan.days.filter { $0.id != original })
+      expected = TrainingWeekPosition(selectedDayID: moved)
+    }
+    refreshed.dateWindow = nil
+    await store.savePublishedProjection(refreshed, forStudent: student)
+    if action == .turnedWeek { session.turnedCalendarPage() }
+    await session.flush()
+    #expect(session.notice == StudentStrings.localized(.weekDatesConflict))
+    #expect(position == expected)
+  }
+
+  @Test func coldRetryFailureHasNoWeekToRestore() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore())
+    let next = TrainingSequenceLayout.adding(days: 7, to: dates[0])
+    var position = TrainingWeekPosition(selectedDayID: plan.days[2].id, monday: dates[0])
+    do {
+      let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+      let model = workout(session)
+      model.openDateCalendar(on: dates[2], position: position) { position = $0 }
+      session.calendar?.choose(next)
+      session.confirmCalendar()
+    }
+    let restored = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(restored)
+    restored.workout = model
+    try #require(model.displayedPlan?.days[1].date == next)
+    await restored.flush()
+    #expect(restored.failure && model.displayedPlan == plan)
+    #expect(position == TrainingWeekPosition(selectedDayID: plan.days[1].id, monday: next))
+  }
+
+  @Test(arguments: [false, true])
+  func reenteringTrainingPreservesOpenCalendar(explicitCoachDate: Bool) async throws {
+    var current = StudentDemoSeed.makePlanView(
+      today: dates[3], selectedCalendar: PlanCalendarDayIdentity.utcCalendar)
+    current.dateWindow = .init(from: dates[0], to: nil)
+    let store = TestStudentPlanStore(seed: [student: current])
+    let plans = InMemoryStudentPlanRepository(store: store)
+    let session = WeekDateSession(studentID: student, plans: plans, directory: directory)
+    let model = workout(session)
+    let source = current.days[2]
+    await model.load(dayID: source.id, studentID: student)
+    let editing = WeekDateEditing(session: session) { date in
+      model.openDateCalendar(on: date, position: .init(selectedDayID: source.id)) { _ in
+        Issue.record("Refreshing must not confirm an edit")
+      }
+    }
+    let cell = Text("23").modifier(WeekDateCellInteraction(date: source.date, editing: editing))
+    let gesture = try cell.inspect().find(text: "23").simultaneousGesture(LongPressGesture.self)
+    try gesture.callOnEnded(value: true)
+    let calendar = try #require(session.calendar)
+    calendar.choose(dates[3])
+    let preview = calendar.moves
+    try #require(!preview.isEmpty)
+
+    var updated = current.updatingDates { day in
+      guard explicitCoachDate, day.id == source.id else { return day }
+      return StudentPlanDay(
+        id: day.id, weekNumber: day.weekNumber, dayOfWeek: day.dayOfWeek,
+        sortOrder: day.sortOrder, date: day.date, coachDate: day.date, exercises: day.exercises)
+    }
+    updated.dateWindow = .init(
+      from: dates[0], to: TrainingSequenceLayout.adding(days: 28, to: dates[0]))
+    await store.savePublishedProjection(updated, forStudent: student)
+    await model.enterTraining()
+    try #require(model.displayedPlan == updated)
+    session.validateCalendar()
+    #expect(session.calendar === calendar)
+    #expect(session.calendar?.moves == preview)
+    #expect(session.notice == nil)
+  }
+
   @Test func longPressThenChooseToggleAndConfirmBeforeAnimationFinishes() throws {
     let account = UUID()
     defer {

@@ -50,7 +50,7 @@ final class WeekDateSession {
   private let file: URL
   private var batches: [WeekDateBatch]
   private var undoID: UUID?
-  private var undoPosition: TrainingWeekPosition?
+  @ObservationIgnored private var rollback: WeekDateRollback?
   private var undoable: WeekDateBatch? { batches.first { $0.id == undoID } }
 
   @ObservationIgnored private(set) var writes = WeekDateWrites()
@@ -105,7 +105,10 @@ final class WeekDateSession {
     }
   }
 
-  func turnedCalendarPage() { commit() }
+  func turnedCalendarPage() {
+    rollback?.restore = nil
+    commit()
+  }
 
   func blockedByNextPlan() {
     show(.weekDatesNextPlan, error: true)
@@ -122,7 +125,6 @@ final class WeekDateSession {
     countdown?.cancel()
     deadline = nil
     undoID = nil
-    undoPosition = nil
     guard running == nil, !batches.isEmpty else { return }
     running = Task {
       await drain()
@@ -143,6 +145,7 @@ final class WeekDateSession {
       if !batch.saved {
         do {
           let result = try await submit(batch, using: repository)
+          if rollback?.id == batch.id { rollback = nil }
           guard let index = batches.firstIndex(where: { $0.id == batch.id }) else { continue }
           var next = batches
           writes.record(result, for: batch.planID)
@@ -162,6 +165,10 @@ final class WeekDateSession {
             }
           } else {
             show(.weekDatesFailure, error: true)
+          }
+          if let rollback, rollback.id == batch.id {
+            self.rollback = nil
+            rollback.apply(to: workout, planID: batch.planID)
           }
           continue
         }
@@ -280,7 +287,11 @@ final class WeekDateSession {
       shiftedDays: WeekDateText.uniformShift(days: page.days, changes: changes), restored: restored)
     do {
       try persist(batches.filter { $0.id != undoID } + [batch])
-      if undoID == nil { undoPosition = position }
+      let origin = undoID == nil ? position : rollback?.origin ?? position
+      rollback = WeekDateRollback(
+        id: batch.id, origin: origin,
+        originalDate: plan.days.first { $0.id == origin.selectedDayID }?.date,
+        restore: calendar?.didMove)
       undoID = batch.id
       remaining = .seconds(5)
       failure = false
@@ -300,8 +311,8 @@ final class WeekDateSession {
     countdown?.cancel()
     deadline = nil
     self.undoID = nil
-    defer { undoPosition = nil }
-    return undoPosition
+    defer { rollback = nil }
+    return rollback?.origin
   }
 }
 
@@ -371,7 +382,8 @@ extension WeekDateSession {
     let original = calendar.page.days
     if current.count != original.count
       || zip(current, original).contains(where: {
-        $0.id != $1.id || $0.date != $1.day.date || $0.coachDate != $1.day.coachDate
+        $0.id != $1.id || $0.date != $1.day.date
+          || ($0.coachDate ?? $0.date) != ($1.day.coachDate ?? $1.day.date)
       })
     {
       cancelCalendar()

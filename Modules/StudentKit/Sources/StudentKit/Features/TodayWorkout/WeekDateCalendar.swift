@@ -2,6 +2,31 @@ import CoreModels
 import Foundation
 import Observation
 
+/// Only a live edit has a week to return to. Never persist it with the date batch.
+@MainActor struct WeekDateRollback {
+  let id: UUID
+  let origin: TrainingWeekPosition
+  let originalDate: Date?
+  var restore: ((TrainingWeekPosition) -> Void)?
+
+  func apply(to workout: TodayWorkoutViewModel?, planID: UUID) {
+    guard let restore, let workout, !workout.browsingPastPlan, !workout.isPreviewingPlan,
+      let plan = workout.displayedPlan, plan.cycleID == planID
+    else { return }
+    guard let selected = origin.selectedDayID else { return restore(origin) }
+    guard let day = plan.days.first(where: { $0.id == selected }) else {
+      let page = TrainingSequenceLayout.page(
+        days: plan.days, selectedDayID: nil, defaultDayID: workout.defaultDayID)
+      return restore(TrainingWeekPosition(selectedDayID: page.currentSelection))
+    }
+    var position = origin
+    if day.date != originalDate {
+      position.monday = TrainingSequenceLayout.monday(containing: day.date)
+    }
+    restore(position)
+  }
+}
+
 /// One provisional edit. Reset changes the baseline for subsequent picks, never the saved plan.
 struct WeekDateChoice: Sendable {
   let sourceID: UUID
