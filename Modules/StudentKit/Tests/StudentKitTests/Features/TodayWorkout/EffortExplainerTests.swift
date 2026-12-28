@@ -1,7 +1,66 @@
 import Foundation
+import SwiftUI
 import Testing
+import ViewInspector
 
 @testable import StudentKit
+
+@MainActor
+struct EffortExplainerPresentationTests {
+  @Test(arguments: [ActualEffortMode.rpe, .rir])
+  func inlineHelpDefersUpdateNotesUntilDismissed(kind: ActualEffortMode) async throws {
+    let presentation = EffortExplainerButton.Presentation()
+    let help = EffortExplainerButton(kind: kind, isInlineHeader: true, presentation: presentation)
+    let sheet = help.trainingPresentationBlocked(false).trainingPresentationBlocked(false)
+    let updates = UpdateNotesSession(
+      studentID: UUID(), repository: nil, defaults: .standard, launch: UpdateLaunch(), demo: true)
+    #expect(try !isBlocked(sheet))
+    try help.inspect().find(ViewType.Button.self).tap()
+    try #require(presentation.isPresented)
+    await updates.prepare()
+    updates.consider(eligible: try !isBlocked(sheet), bound: true, planPresented: false)
+    #expect(!updates.isPresented)
+
+    #if os(iOS)
+      let cover = try help.inspect().find(ViewType.Button.self).fullScreenCover()
+    #else
+      let cover = try help.inspect().find(ViewType.Button.self).sheet()
+    #endif
+    presentation.isPresented = false
+    #expect(try isBlocked(sheet))
+    try cover.dismiss()
+    updates.consider(eligible: try !isBlocked(sheet), bound: true, planPresented: false)
+    #expect(updates.isPresented)
+  }
+
+  @Test func idleHelpDoesNotClearARowOrSheetDialog() throws {
+    let help = EffortExplainerButton(kind: .rpe, isInlineHeader: true)
+    let row = help.trainingPresentationBlocked(true)
+    #expect(try isBlocked(row.trainingPresentationBlocked(false)))
+    let idleRow = help.trainingPresentationBlocked(false)
+    #expect(try isBlocked(idleRow.trainingPresentationBlocked(true)))
+  }
+
+  @Test(arguments: [true, false])
+  func otherHelpButtonsKeepTheirOwnPresentation(accessory: Bool) throws {
+    let presentation = EffortExplainerButton.Presentation()
+    let help = EffortExplainerButton(
+      kind: .rir, isAccessoryHeader: accessory, presentation: presentation)
+    try help.inspect().find(ViewType.Button.self).tap()
+    #expect(presentation.isPresented)
+    #expect(try !isBlocked(help))
+  }
+
+  private func isBlocked(_ view: some View) throws -> Bool {
+    var result = false
+    let probe = view.backgroundPreferenceValue(TrainingPresentationBlockedKey.self) { blocked in
+      result = blocked
+      return Color.clear
+    }
+    _ = try #require(ImageRenderer(content: probe).cgImage)
+    return result
+  }
+}
 
 @Suite struct EffortExplainerTests {
   @Test func cardsMatchApprovedCopyWithoutCrossReferencingTheOtherScale() {

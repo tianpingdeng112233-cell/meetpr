@@ -5,9 +5,11 @@ import Testing
 @testable import StudentKit
 
 extension TodayWorkoutWeekDateTests {
-  @Test func dateUndoDefersOnlyUpdateNotesUntilTheWindowCloses() async throws {
+  @Test(arguments: [true, false])
+  func dateChangeDefersOnlyUpdateNotesThroughSaveAndVisibleFailure(conflict: Bool) async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
-    let plans = InMemoryStudentPlanRepository(store: TestStudentPlanStore(seed: [student: plan]))
+    let store = TestStudentPlanStore(seed: conflict ? [:] : [student: plan])
+    let plans = InMemoryStudentPlanRepository(store: store)
     let datesSession = WeekDateSession(studentID: student, plans: plans, directory: directory)
     let updates = UpdateNotesSession(
       studentID: student, repository: nil, defaults: .standard, launch: UpdateLaunch(), demo: true)
@@ -15,24 +17,59 @@ extension TodayWorkoutWeekDateTests {
     func opportunity() -> TodayWorkoutView.NoticeOpportunity {
       .init(
         eligible: true, coached: true, updatesReady: updates.ready, revision: nil,
-        bound: true, noPlan: false, inProgress: false, canUndoDate: datesSession.canUndo)
+        bound: true, noPlan: false, inProgress: false,
+        dateBlocksUpdates: TodayWorkoutView.NoticeOpportunity.dateBlocksUpdates(
+          datesSession, plan: plan))
+    }
+
+    func expectOnlyPlanAllowed(_ current: TodayWorkoutView.NoticeOpportunity) async {
+      await current.present(plans: nil, updates: updates)
+      #expect(!updates.isPresented)
+      let notices = PlanNoticeSession(demo: .first)
+      notices.connect(studentID: student, request: nil)
+      await current.present(plans: notices, updates: nil)
+      #expect(notices.presented != nil)
     }
 
     try #require(datesSession.move(plan.days[1].id, to: dates[3], in: plan))
-    let duringUndo = opportunity()
-    await duringUndo.present(plans: nil, updates: updates)
-    #expect(!updates.isPresented)
-
-    let notices = PlanNoticeSession(demo: .first)
-    notices.connect(studentID: student, request: nil)
-    await duringUndo.present(plans: notices, updates: nil)
-    #expect(notices.presented != nil)
-
+    await expectOnlyPlanAllowed(opportunity())
+    datesSession.commit()
+    try #require(!datesSession.canUndo && datesSession.isSaving(planID: plan.cycleID))
+    let saving = opportunity()
+    await expectOnlyPlanAllowed(saving)
     await datesSession.flush()
-    let afterUndo = opportunity()
-    #expect(afterUndo != duringUndo)
-    await afterUndo.present(plans: nil, updates: updates)
+    try #require(datesSession.failure == conflict && datesSession.notice != nil)
+    if conflict {
+      let warning = opportunity()
+      await expectOnlyPlanAllowed(warning)
+      try await waitUntilOnMain(timeoutMilliseconds: 6_000) { datesSession.notice == nil }
+      #expect(opportunity() != warning)
+    }
+    let idle = opportunity()
+    #expect(idle != saving)
+    await idle.present(plans: nil, updates: updates)
     #expect(updates.isPresented)
+  }
+
+  @Test func previewingNextPlanStillDefersUpdateNotesWhileCurrentDatesSave() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let fixture = HandoffWorkoutFixture()
+    let current = StudentPlanView(
+      cycleID: fixture.current.cycleID, dateWindow: plan.dateWindow,
+      handoff: fixture.current.handoff, weekIndex: 1, startDate: dates[0], days: plan.days)
+    let store = TestStudentPlanStore(seed: [student: current])
+    let session = WeekDateSession(
+      studentID: student, plans: InMemoryStudentPlanRepository(store: store), directory: directory)
+    func blockedOnPreview() -> Bool {
+      TodayWorkoutView.NoticeOpportunity.dateBlocksUpdates(session, plan: fixture.upcoming)
+    }
+
+    try #require(session.move(current.days[1].id, to: dates[3], in: current))
+    session.commit()
+    try #require(session.isSaving(planID: current.cycleID))
+    #expect(blockedOnPreview())
+    await session.flush()
+    #expect(!blockedOnPreview())
   }
 }
 

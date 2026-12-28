@@ -972,14 +972,24 @@ public struct TodayWorkoutView: View {
     let bound: Bool
     let noPlan: Bool
     let inProgress: Bool
-    let canUndoDate: Bool
+    let dateBlocksUpdates: Bool
+
+    @MainActor
+    static func dateBlocksUpdates(_ session: WeekDateSession?, plan: StudentPlanView?) -> Bool {
+      guard let session else { return false }
+      if session.canUndo || (session.failure && session.notice != nil) { return true }
+      guard let plan else { return false }
+      if session.isSaving(planID: plan.cycleID) { return true }
+      // Turning the page commits the previous plan before loading the adjacent one.
+      return plan.handoff?.plans.contains { session.isSaving(planID: $0.id) } == true
+    }
 
     @MainActor
     func present(plans: PlanNoticeSession?, updates: UpdateNotesSession?) async {
       let reserved = await plans?.presentIfNeeded(eligible: eligible) == true
       guard !Task.isCancelled else { return }
       updates?.consider(
-        eligible: eligible && !inProgress && !canUndoDate,
+        eligible: eligible && !inProgress && !dateBlocksUpdates,
         bound: bound, planPresented: plans?.presented != nil,
         planReserved: reserved && !noPlan, coached: coached)
     }
@@ -995,7 +1005,8 @@ public struct TodayWorkoutView: View {
         && viewModel.currentDrafts?.contains(where: {
           $0.hasSavedRecord && !$0.assumed && $0.filledBy == nil
         }) == true,
-      canUndoDate: weekDates?.canUndo == true)
+      dateBlocksUpdates: NoticeOpportunity.dateBlocksUpdates(
+        weekDates, plan: viewModel.planProjection))
   }
 
   private var canPresentTrainingNotice: Bool {

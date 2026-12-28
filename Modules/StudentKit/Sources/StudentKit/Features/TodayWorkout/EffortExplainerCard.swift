@@ -7,12 +7,27 @@ struct EffortExplainerButton: View {
   var isAccessoryHeader = false
   var isInlineHeader = false
   @Environment(\.colorScheme) private var colorScheme
-  @State private var isPresented = false
+  @State var presentation = Presentation()
+
+  @MainActor @Observable
+  final class Presentation {
+    var isPresented = false
+    // SwiftUI can reset the binding before the cover finishes dismissing.
+    private(set) var awaitingDismissal = false
+
+    func present() {
+      awaitingDismissal = true
+      isPresented = true
+    }
+
+    func didDismiss() {
+      awaitingDismissal = false
+    }
+  }
 
   var body: some View {
-    Button {
-      isPresented = true
-    } label: {
+    @Bindable var presentation = presentation
+    Button(action: presentation.present) {
       EffortHelpIcon(isAccessoryHeader: isAccessoryHeader || isInlineHeader)
         .offset(y: isAccessoryHeader && !isInlineHeader ? -MeetPRSpacing.space2 : 0)
         .frame(
@@ -28,14 +43,15 @@ struct EffortExplainerButton: View {
     .buttonStyle(.plain)
     .accessibilityLabel(EffortExplainer.content(for: kind).helpLabel)
     .accessibilityIdentifier("effortExplainer.help.\(kind.rawValue)")
+    .trainingPresentationBlocked(isInlineHeader && presentation.awaitingDismissal)
     #if os(iOS)
-      .fullScreenCover(isPresented: $isPresented) {
+      .fullScreenCover(isPresented: $presentation.isPresented, onDismiss: presentation.didDismiss) {
         EffortExplainerCard(kind: kind)
         .preferredColorScheme(colorScheme)
         .presentationBackground(.clear)
       }
     #else
-      .sheet(isPresented: $isPresented) {
+      .sheet(isPresented: $presentation.isPresented, onDismiss: presentation.didDismiss) {
         EffortExplainerCard(kind: kind)
         .preferredColorScheme(colorScheme)
         .presentationBackground(.clear)
