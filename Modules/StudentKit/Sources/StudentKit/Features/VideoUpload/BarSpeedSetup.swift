@@ -124,7 +124,7 @@
       var confirmed = circle
       confirmed.time = frameTime
       let request = source.request(
-        trim: range, circle: confirmed, diameter: Double(custom ? diameter : 45) / 100)
+        circle: confirmed, diameter: Double(custom ? diameter : 45) / 100)
       task = Task {
         await analysis.analyze(request)
         guard !Task.isCancelled, let result = analysis.result else { return }

@@ -8,7 +8,7 @@ import Testing
 @testable import StudentKit
 
 @MainActor @Test(.enabled(if: BarSpeedAccess.enabled))
-func barSpeedReceiptFailureKeepsBothFilesUntilRetry() async throws {
+func barSpeedLinkWaitsForDurableReceipt() async throws {
   let harness = VideoUploadHarness()
   defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
   let remote = harness.service.remoteAttachmentID
@@ -27,18 +27,28 @@ func barSpeedReceiptFailureKeepsBothFilesUntilRetry() async throws {
   try Data([1]).write(to: original)
   try Data([2]).write(to: rendition)
   let measurement = try await barSpeedReading(student: video.studentID, draft: video.setLogID)
-  BarSpeedSet.remember(measurement.set, for: video)
-  defer { BarSpeedSet.remember(nil, for: video) }
+  defer {
+    try? FileManager.default.removeItem(
+      at: URL.applicationSupportDirectory.appending(path: "BarSpeed/\(video.studentID)"))
+  }
+  try await BarSpeedStore.shared.save(measurement, video: id)
   await #expect(throws: CocoaError.self) {
     _ = try await manager.complete(video, remoteID: remote, etags: [])
   }
+  #if MEETPR_VBT
+    await manager.speedWork?.value
+  #endif
+  #expect(await BarSpeedStore.shared.load(student: video.studentID, video: remote) == nil)
   #expect(await !manager.needsReplacement(attachmentID: id))
   #expect(try Data(contentsOf: rendition) == Data([2]))
   #expect(try Data(contentsOf: original) == Data([1]))
   await harness.service.setCompleteError(VideoUploadCompleteConflict(status: .ready))
   _ = try await manager.complete(video, remoteID: remote, etags: [])
   #expect(await repository.fetch(id: id)?.status == .uploaded)
-  #expect(try await manager.playbackSource(attachmentID: id)?.url == original)
+  #expect(try await manager.playbackSource(attachmentID: id)?.url == rendition)
+  let linked = await manager.barSpeedReplay(student: video.studentID, video: remote)
+  #expect(linked?.record == measurement)
+  #expect(!FileManager.default.fileExists(atPath: original.path))
 }
 
 private actor ReceiptFailure: VideoAttachmentRepository {
@@ -60,33 +70,6 @@ private actor ReceiptFailure: VideoAttachmentRepository {
   func persistUploadedPart(
     _ part: VideoUploadedPart, recordID: UUID, expectedUploadGeneration: Int
   ) -> VideoAttachment? { nil }
-}
-
-@Test(.enabled(if: BarSpeedAccess.enabled))
-func barSpeedMetadataWriteFailureCannotBlockReplacement() async throws {
-  let harness = VideoUploadHarness()
-  let owner = UUID()
-  let folder = URL.applicationSupportDirectory.appending(path: "BarSpeed/\(owner)")
-  defer {
-    try? FileManager.default.removeItem(at: harness.filesDirectory)
-    try? FileManager.default.removeItem(at: folder)
-  }
-  let measurement = try await barSpeedReading(student: owner, draft: UUID())
-  let pending = try await harness.manager.retainForSet(
-    sourceURL: harness.sourceURL, draftID: measurement.set.setID, studentID: owner,
-    trainingDate: .now)
-  let original = try #require(await harness.manager.retainedSourceURL(recordID: pending.id))
-  try FileManager.default.removeItem(at: original)
-  try await BarSpeedStore.shared.save(measurement, video: pending.id)
-  // An interrupted metadata rename left its destination occupied.
-  let stale = folder.appending(path: "\(measurement.set.setID).\(pending.id).json.replacing")
-  try Data([1]).write(to: stale)
-  try await harness.manager.replaceMissingSource(
-    attachmentID: pending.id, sourceURL: harness.sourceURL)
-  _ = try await harness.manager.bindPending(recordID: pending.id, setLogID: UUID())
-  await harness.manager.activeUploads[pending.id]?.value
-  #expect(try await harness.repository.fetch(id: pending.id)?.status == .uploaded)
-  #expect(await BarSpeedStore.shared.load(student: owner, video: pending.id) == nil)
 }
 
 @MainActor @Test(.enabled(if: BarSpeedAccess.enabled))
@@ -125,43 +108,14 @@ func barSpeedAlbumExportInterruptedWhileUploading() async throws {
     sourceURL: upload, draftID: record.set.setID, studentID: owner, trainingDate: .now,
     speed: submission, resolveSetLogID: { UUID() })
   let video = try #require(await harness.manager.attachments(studentID: owner).first)
-  defer { BarSpeedSet.remember(nil, for: video) }
   await harness.manager.activeUploads[video.id]?.value
   #expect(try await harness.repository.fetch(id: video.id)?.status == .uploaded)
   #expect(try await album.value)
+  #expect(await harness.manager.barSpeedReplay(video)?.record.id == record.id)
 }
 
 @MainActor @Test(.enabled(if: BarSpeedAccess.enabled))
-func barSpeedOfflineHistoryPlaysDeliveredLocalMovie() async throws {
-  let harness = VideoUploadHarness()
-  let owner = UUID()
-  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
-  let measurement = try await barSpeedReading(student: owner, draft: UUID())
-  let submission = VideoSubmission(studentID: owner, target: nil, speedSet: measurement.set)
-  let model = VideoAttachmentViewModel(manager: harness.manager)
-  let canonical = UUID()
-  await model.attach(
-    sourceURL: harness.sourceURL, draftID: measurement.set.setID, studentID: owner,
-    trainingDate: .now, speed: submission, resolveSetLogID: { canonical })
-  let video = try #require(await harness.manager.attachments(studentID: owner).first)
-  defer { BarSpeedSet.remember(nil, for: video) }
-  await harness.manager.activeUploads[video.id]?.value
-  await harness.manager.cleanRetainedVideos(studentID: owner)
-  // No replay repository, and the upload rendition has already been removed.
-  let history = CompletedVideoReplayModel(
-    services: .init(manager: harness.manager), feedback: nil)
-  await history.load(studentID: owner)
-  let selected = try #require(history.historyVideo(setLogID: canonical))
-  let source = try await history.source(for: selected)
-  #expect(source.url.isFileURL)
-  #expect(try Data(contentsOf: source.url) == Data([1]))
-  let replay = try #require(await history.speedReplay(for: selected))
-  let original = try #require(replay.source?.original)
-  #expect(original.standardizedFileURL.path == source.url.standardizedFileURL.path)
-}
-
-@MainActor @Test(.enabled(if: BarSpeedAccess.enabled))
-func barSpeedFailedResultWriteStillOffersSameDayMeasurement() async throws {
+func barSpeedFailedResultWriteStillDeliversOrdinaryPlayback() async throws {
   let harness = VideoUploadHarness()
   let owner = UUID()
   let folder = URL.applicationSupportDirectory.appending(path: "BarSpeed/\(owner)")
@@ -188,41 +142,11 @@ func barSpeedFailedResultWriteStillOffersSameDayMeasurement() async throws {
   #expect(model.speedSaveFailed)
   #expect(model.lastErrorMessage == nil)
   let video = try #require(await harness.manager.attachments(studentID: owner).first)
-  defer { BarSpeedSet.remember(nil, for: video) }
   await harness.manager.activeUploads[video.id]?.value
   let delivered = try #require(try await harness.repository.fetch(id: video.id))
   #expect(delivered.status == .uploaded)
-  let replay = try #require(await harness.manager.barSpeedReplay(delivered))
-  #expect(replay.record == nil)
-  let retry = try #require(replay.source)
-  #expect(retry.set.setID == canonical)
-  #expect(FileManager.default.fileExists(atPath: retry.original.path))
-  try await replay.save(measurement)
-  let remote = try #require(delivered.remoteAttachmentID)
-  #expect(await BarSpeedStore.shared.load(student: owner, video: remote)?.set.setID == canonical)
-}
-
-@MainActor @Test(.enabled(if: BarSpeedAccess.enabled))
-func barSpeedMeasuredMovieSurvivesLostPendingMarker() async throws {
-  let harness = VideoUploadHarness()
-  let owner = UUID()
-  defer {
-    try? FileManager.default.removeItem(at: harness.filesDirectory)
-    try? FileManager.default.removeItem(
-      at: URL.applicationSupportDirectory.appending(path: "BarSpeed/\(owner)"))
-  }
-  let draft = UUID()
-  let measurement = try await barSpeedReading(student: owner, draft: draft)
-  let pending = try await harness.manager.retainForSet(
-    sourceURL: harness.sourceURL, draftID: draft, studentID: owner, trainingDate: .now)
-  try await BarSpeedStore.shared.save(measurement, video: pending.id)
-  #expect(BarSpeedSet.pending(for: pending) == nil)
-  _ = try await harness.manager.bindPending(recordID: pending.id, setLogID: UUID())
-  await harness.manager.activeUploads[pending.id]?.value
-  let delivered = try #require(try await harness.repository.fetch(id: pending.id))
-  #expect(delivered.status == .uploaded)
-  let original = try #require(await harness.manager.retainedSourceURL(recordID: pending.id))
-  #expect(delivered.localFileName == original.lastPathComponent)
+  #expect(await harness.manager.barSpeedReplay(delivered) == nil)
+  #expect(try await harness.manager.playbackSource(attachmentID: video.id)?.url.isFileURL == true)
 }
 
 @Test func barSpeedRetakeRetriesOneFailedInvalidation() async throws {

@@ -441,9 +441,10 @@ public struct TodayWorkoutView: View {
       VideoMissingFileHost(
         model: videoViewModel, enabled: editing == nil,
         speedContext: { video in
-          guard
-            let row = viewModel.currentDrafts?.first(where: { $0.loggedSetID == video.setLogID })
-          else { return nil }
+          let draft =
+            videoViewModel.matchingDraft(for: video, in: viewModel)
+            ?? viewModel.currentDrafts?.first(where: { $0.loggedSetID == video.setLogID })
+          guard let row = draft else { return nil }
           return BarSpeedReplacement(
             video: video, set: viewModel.barSpeedSet(row, student: studentID), badge: row.videoBadge
           )

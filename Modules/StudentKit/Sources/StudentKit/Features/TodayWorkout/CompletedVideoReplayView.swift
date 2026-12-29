@@ -94,10 +94,10 @@ struct CompletedVideoReplayView: View {
     }
     .task { await load() }
     #if MEETPR_VBT
-      .modifier(
-        BarSpeedRefresh(replay: $speedReplay, key: request.id.uuidString) {
-          await model.speedReplay(for: request.video)
-        })
+      .task(id: request.id) {
+        let result = await model.speedReplay(for: request.video)
+        if !Task.isCancelled { speedReplay = result }
+      }
     #endif
     .onChange(of: playback.hasError) { _, failed in
       guard failed, !automaticallyRetried else { return }

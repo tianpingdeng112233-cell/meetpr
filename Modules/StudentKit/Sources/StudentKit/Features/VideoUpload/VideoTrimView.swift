@@ -123,10 +123,13 @@
         .allowsHitTesting(!measuring && !replaying)
         .accessibilityHidden(measuring || replaying)
         .overlay {
-          if let set = session.submission?.speedSet, let speedBadge {
-            if measuring {
+          if let speedBadge {
+            if measuring,
+              let source = session.submission?.speedSource(
+                original: session.sourceURL, selection: selection, badge: speedBadge)
+            {
               BarSpeedSetup(
-                source: .init(set: set, original: session.sourceURL, selection: selection),
+                source: source,
                 cancel: { measuring = false },
                 measured: {
                   measurement = $0
@@ -140,9 +143,7 @@
             }
           }
         }
-        .onChange(of: selection) {
-          measurement = nil
-        }
+        .onChange(of: selection) { measurement = nil }
       #endif
       .modifier(TopSafeAreaFallback())
       .interactiveDismissDisabled(isExporting || measuring || replaying)

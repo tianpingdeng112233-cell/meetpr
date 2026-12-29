@@ -10,19 +10,8 @@ enum BarSpeedAccess {
     static let enabled = false
   #endif
 
-  enum Entry {
-    case editor
-    case replay(today: Bool, original: Bool, measured: Bool)
-  }
-
-  static func allows(
-    enabled: Bool, family: LiftFamily?, accessory: Bool, entry: Entry
-  ) -> Bool {
-    guard enabled, family != nil, !accessory else { return false }
-    switch entry {
-    case .editor: return true
-    case .replay(let today, let original, let measured): return measured || (today && original)
-    }
+  static func allowsEditor(enabled: Bool, family: LiftFamily?, accessory: Bool) -> Bool {
+    enabled && family != nil && !accessory
   }
 }
 
@@ -34,9 +23,7 @@ extension TodayWorkoutViewModel {
       let family = exercise.mainLiftFamily,
       exercise.equipment.isEmpty || exercise.equipment.contains(.barbell)
         || exercise.equipment.contains(.specialtyBar),
-      BarSpeedAccess.allows(
-        enabled: true, family: family, accessory: draft.isAccessory,
-        entry: .editor)
+      BarSpeedAccess.allowsEditor(enabled: true, family: family, accessory: draft.isAccessory)
     else { return nil }
     var ids = currentDay?.exercises.map(\.id) ?? []
     for row in currentDrafts ?? [] where row.isStudentAdded && !ids.contains(row.planExerciseID) {
@@ -51,47 +38,23 @@ extension TodayWorkoutViewModel {
   }
 }
 
-struct BarSpeedCurrentSet: Equatable, Sendable {
-  let student: UUID
-  let id: UUID
-  let exercise: UUID?
-  let weight: Decimal?
-  let reps: Int?
-
-  init(_ set: BarSpeedSet) {
-    student = set.studentID
-    id = set.setID
-    exercise = set.exerciseID
-    weight = set.weight
-    reps = set.reps
-  }
-
-  init(student: UUID, id: UUID, badge: VideoBadgeInfo) {
-    self.student = student
-    self.id = id
-    exercise = nil
-    weight = badge.weightKg.map { Decimal($0) }
-    reps = badge.reps
-  }
-
-  func applying(to pending: BarSpeedSet, video: VideoAttachment) -> BarSpeedSet? {
-    guard student == video.studentID, student == pending.studentID,
-      id == (video.pendingDraftID ?? video.setLogID),
-      exercise == nil || exercise == pending.exerciseID
-    else { return nil }
-    var set = pending
-    set.setID = id
-    set.weight = weight
-    set.reps = reps
-    return set
+extension VideoSubmission {
+  func speedSource(original: URL, selection: VideoTrimSelection, badge: VideoBadgeInfo)
+    -> BarSpeedSource?
+  {
+    // The submission can outlive a change to the row. Read the editor's current values.
+    guard var set = speedSet else { return nil }
+    set.weight = badge.weightKg.map { Decimal($0) }
+    set.reps = badge.reps
+    return BarSpeedSource(set: set, original: original, selection: selection)
   }
 }
 
 struct BarSpeedSource: Sendable {
-  func request(trim: ClosedRange<Double>, circle: PlateCircle, diameter: Double) -> BarSpeedRequest
-  {
+  func request(circle: PlateCircle, diameter: Double) -> BarSpeedRequest {
     .init(
-      original: original, trim: trim, circle: circle, diameterMeters: diameter,
+      original: original, trim: selection.startSeconds...selection.endSeconds,
+      circle: circle, diameterMeters: diameter,
       expectedReps: set.reps, family: set.family)
   }
 
@@ -113,114 +76,80 @@ struct BarSpeedSource: Sendable {
 
 struct BarSpeedReplay: Sendable {
   let video: UUID
-  let record: BarSpeedRecord?
-  private let candidate: BarSpeedSource?
-  private let isToday: @Sendable () -> Bool
-  let manager: VideoUploadManager?
+  let record: BarSpeedRecord
+}
 
-  init(
-    video: UUID, record: BarSpeedRecord?, source: BarSpeedSource?,
-    manager: VideoUploadManager? = nil, isToday: @escaping @Sendable () -> Bool = { true }
-  ) {
-    self.video = video
-    self.record = record
-    candidate = source
-    self.manager = manager
-    self.isToday = isToday
-  }
+struct BarSpeedReplacement {
+  let submission: VideoSubmission
+  let badge: VideoBadgeInfo
 
-  var source: BarSpeedSource? {
-    guard let candidate, isToday(),
-      FileManager.default.isReadableFile(atPath: candidate.original.path)
+  init?(video: VideoAttachment, set: BarSpeedSet?, badge: VideoBadgeInfo?) {
+    guard BarSpeedAccess.enabled, let set, let badge,
+      video.studentID == set.studentID, (video.pendingDraftID ?? video.setLogID) == set.setID
     else { return nil }
-    return candidate
+    submission = VideoSubmission(studentID: video.studentID, target: nil, speedSet: set)
+    self.badge = badge
   }
+}
 
-  func save(_ measurement: BarSpeedRecord) async throws {
-    let store = BarSpeedStore.shared
-    try await store.save(measurement, video: video)
-    if let manager, let attachment = try? await manager.repository.fetch(id: video),
-      attachment.pendingDraftID == nil
-    {
-      try await store.bind(attachment)
-      guard let remote = attachment.remoteAttachmentID, attachment.status == .uploaded
-      else { return }
-      try await store.link(student: attachment.studentID, video: video, remote: remote)
-    }
+extension VideoAttachmentViewModel {
+  func speedHandoff(_ submission: VideoSubmission?) -> BarSpeedHandoff? {
+    #if MEETPR_VBT
+      guard let measurement = submission?.speedRecord else { return nil }
+      return BarSpeedHandoff(measurement: measurement) { [weak self] in
+        self?.speedSaveFailed = true
+      }
+    #else
+      return nil
+    #endif
   }
+}
+
+struct BarSpeedHandoff: Sendable {
+  let measurement: BarSpeedRecord
+  let failed: @MainActor @Sendable () -> Void
 }
 
 extension VideoUploadManager {
-  func barSpeedReplay(
-    _ video: VideoAttachment, current: BarSpeedCurrentSet? = nil
-  ) async -> BarSpeedReplay? {
-    let enabled = BarSpeedAccess.enabled
-    guard enabled else { return nil }
-    let store = BarSpeedStore.shared
+  func barSpeedReplay(student: UUID, video: UUID) async -> BarSpeedReplay? {
     #if MEETPR_VBT
       await speedWork?.value
+      guard let record = await BarSpeedStore.shared.load(student: student, video: video) else {
+        return nil
+      }
+      return BarSpeedReplay(video: video, record: record)
+    #else
+      return nil
     #endif
-    let record = await store.load(student: video.studentID, video: video.id)
-    var pending = BarSpeedSet.pending(for: video)
-    if let current, let saved = pending { pending = current.applying(to: saved, video: video) }
-    let original = retainedSourceURL(recordID: video.id)
-    guard
-      BarSpeedAccess.allows(
-        enabled: enabled, family: record?.set.family ?? pending?.family, accessory: false,
-        entry: .replay(
-          today: Calendar.current.isDate(video.recordedAt, inSameDayAs: now()),
-          original: original != nil,
-          measured: record != nil))
-    else { return nil }
-    var source: BarSpeedSource?
-    if record == nil, let pending, let original {
-      // A set that has not synced yet has no recorded duration, only the movie.
-      var duration = video.durationSeconds
-      if duration <= 0 {
-        duration = (try? await AVURLAsset(url: original).load(.duration).seconds) ?? 0
-      }
-      if duration > 0 {
-        source = .init(
-          set: pending, original: original,
-          selection: .init(sourceDurationSeconds: duration, maxDurationSeconds: duration))
-      }
-    }
-    return .init(video: video.id, record: record, source: source, manager: self) { [now] in
-      Calendar.current.isDate(video.recordedAt, inSameDayAs: now())
-    }
-  }
-}
-
-extension BarSpeedSet {
-  // Only needed while the original is eligible for measurement. Never store a movie here.
-  private static func key(_ video: VideoAttachment) -> String {
-    "meetpr.vbt.pending.\(video.studentID).\(video.id)"
   }
 
-  static func pending(for video: VideoAttachment) -> Self? {
-    guard let data = UserDefaults.standard.data(forKey: key(video)) else { return nil }
-    return try? JSONDecoder().decode(Self.self, from: data)
-  }
-
-  static func remember(_ set: Self?, for video: VideoAttachment) {
-    UserDefaults.standard.set(set.flatMap { try? JSONEncoder().encode($0) }, forKey: key(video))
+  func barSpeedReplay(_ video: VideoAttachment) async -> BarSpeedReplay? {
+    await barSpeedReplay(student: video.studentID, video: video.id)
   }
 
   #if MEETPR_VBT
-    // A separate hint preserves measured footage if the draft marker is lost.
-    static func hasReading(_ video: VideoAttachment) -> Bool {
-      UserDefaults.standard.bool(forKey: "meetpr.vbt.measured.\(video.studentID).\(video.id)")
+    // Queue disk writes in attachment order. Only replay waits for the tail.
+    func scheduleSpeedWork(_ operation: @escaping @Sendable (BarSpeedStore) async throws -> Void) {
+      let previous = speedWork
+      speedWork = Task {
+        await previous?.value
+        try? await operation(.shared)
+      }
     }
 
-    static func markReading(student: UUID, video: UUID, present: Bool) {
-      UserDefaults.standard.set(
-        present ? true : nil, forKey: "meetpr.vbt.measured.\(student).\(video)")
-    }
-
-    static func retainsOriginal(_ video: VideoAttachment, now: Date) -> Bool {
-      hasReading(video)
-        || (Calendar.current.isDate(video.recordedAt, inSameDayAs: now)
-          && pending(for: video) != nil)
+    func updateSpeed(_ handoff: BarSpeedHandoff?, for video: VideoAttachment, replacing: Bool) {
+      guard replacing || handoff != nil else { return }
+      scheduleSpeedWork { store in
+        if replacing { await store.invalidate(student: video.studentID, video: video.id) }
+        guard let handoff, handoff.measurement.set.studentID == video.studentID,
+          !replacing || handoff.measurement.set.setID == (video.pendingDraftID ?? video.setLogID)
+        else { return }
+        do {
+          try await store.save(handoff.measurement, video: video.id)
+        } catch {
+          await handoff.failed()
+        }
+      }
     }
   #endif
 }

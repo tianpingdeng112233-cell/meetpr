@@ -19,7 +19,6 @@ struct SetEntryVideoPlayerView: View {
   var onReviewShown: (() -> Void)?
   let retry: () -> Void
   @State private var albumExport = VideoBadgeAlbumExport()
-  @State private var measuredVideo: UUID?
   @State private var savedVideo: UUID?
   @State private var badgeExpanded = true
   @State private var size = CGSize.zero
@@ -35,8 +34,7 @@ struct SetEntryVideoPlayerView: View {
             ? CompletedVideoPlayerHeader(
               close: { onClose?() }, onReview: onReview, saveButton: saveButton,
               reviewReady: playback.attachmentID != nil && !playback.hasError,
-              onReviewShown: onReviewShown) : nil,
-          onMeasured: { measuredVideo = speedReplay?.video }
+              onReviewShown: onReviewShown) : nil
         )
         .modifier(VideoBadgeExportFeedback(job: albumExport))
       } else if readOnly || (playback.state.isExpanded && !isInline) {
@@ -94,9 +92,7 @@ struct SetEntryVideoPlayerView: View {
     guard let badge, badge.hasContent,
       let asset = playback.player?.currentItem?.asset as? AVURLAsset
     else { return nil }
-    let measured = speedReplay.flatMap { replay in
-      replay.record != nil || replay.video == measuredVideo ? replay.video : nil
-    }
+    let measured = speedReplay?.record.id
     return VideoBadgeSaveButton(
       isExporting: albumExport.isExporting,
       savedLabel: measured != nil && savedVideo == measured ? SpeedCopy.saved.text : nil

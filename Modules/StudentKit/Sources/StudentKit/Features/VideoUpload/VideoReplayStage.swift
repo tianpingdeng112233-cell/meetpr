@@ -13,21 +13,15 @@ struct VideoReplayStage: View {
   var speedReplay: BarSpeedReplay?
   var completedHeader: CompletedVideoPlayerHeader?
   var preview: BarSpeedRecord?
-  var onMeasured: (() -> Void)?
   var albumSaved: Binding<Bool>?
-  @State private var measured: (video: UUID, record: BarSpeedRecord)?
-  @State private var measuring = false
-  @State private var activeSource: BarSpeedSource?
   @State private var detail = false
   @State private var previewDetail = false
-  @State private var failed = false
   @State private var size = CGSize.zero
   @State private var expanded = true
   @Environment(\.scenePhase) private var phase
 
   private var record: BarSpeedRecord? {
-    if let measured, measured.video == speedReplay?.video { return measured.record }
-    return preview ?? speedReplay?.record
+    preview ?? speedReplay?.record
   }
 
   var body: some View {
@@ -122,61 +116,22 @@ struct VideoReplayStage: View {
     }
     #if MEETPR_VBT
       .overlay(alignment: .bottomTrailing) {
-        if playback.player != nil, errorMessage == nil {
-          if record != nil {
-            SpeedDetailButton(
-              filled: badge?.rpe != nil,
-              ended: playback.state.duration > 0
-                && playback.state.position >= playback.state.duration,
-              action: {
-                playback.pause()
-                if preview == nil { detail = true } else { previewDetail = true }
-              }
-            )
-            .dynamicTypeSize(...DynamicTypeSize.large)
-            .padding(.horizontal, 14).padding(.bottom, 78)
-          } else if speedReplay?.source != nil {
-            SpeedEntry(measured: false) {
+        if playback.player != nil, errorMessage == nil, record != nil {
+          SpeedDetailButton(
+            filled: badge?.rpe != nil,
+            ended: playback.state.duration > 0
+              && playback.state.position >= playback.state.duration,
+            action: {
               playback.pause()
-              guard let source = speedReplay?.source else { return }
-              activeSource = source
-              measuring = true
+              if preview == nil { detail = true } else { previewDetail = true }
             }
-            .dynamicTypeSize(...DynamicTypeSize.large)
-            .padding(.horizontal, 14).padding(.bottom, 78)
-          }
+          )
+          .dynamicTypeSize(...DynamicTypeSize.large)
+          .padding(.horizontal, 14).padding(.bottom, 78)
         }
       }
       .dynamicTypeSize(...(record == nil ? DynamicTypeSize.accessibility5 : .xxxLarge))
       .onChange(of: record?.id, initial: true) { _, id in playback.tracksBarSpeed = id != nil }
-        #if os(iOS)
-          .fullScreenCover(isPresented: $measuring) {
-            if let speedReplay, let source = activeSource {
-              BarSpeedSetup(
-                source: source, cancel: { measuring = false },
-                measured: { measurement in
-                  Task {
-                    do {
-                      try await speedReplay.save(measurement)
-                      measured = (speedReplay.video, measurement)
-                      onMeasured?()
-                      measuring = false
-                      playback.seek(to: 0)
-                      if !playback.state.isPlaying { playback.togglePlayback() }
-                    } catch {
-                      measuring = false
-                      failed = true
-                    }
-                  }
-                }
-              )
-              .presentationBackground(.clear)
-            }
-          }
-          .alert(SpeedCopy.saveFailed.text, isPresented: $failed) {
-            Button(SpeedCopy.okay.text) {}
-          }
-        #endif
         #if os(iOS)
           .fullScreenCover(isPresented: $detail) { SpeedPlaceholder { detail = false } }
         #else

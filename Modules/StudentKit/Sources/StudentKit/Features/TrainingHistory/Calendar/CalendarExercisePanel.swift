@@ -93,7 +93,7 @@ private struct CalendarSetLine: View {
                   exerciseName: name,
                   weightKg: row.weight.map { NSDecimalNumber(decimal: $0).doubleValue },
                   reps: row.reps, rpe: row.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
-                  setOrdinal: row.index + 1), setLogID: row.logID)
+                  setOrdinal: row.index + 1))
             } label: {
               Image(systemName: "video.fill")
                 .foregroundStyle(CalendarStyle.success)

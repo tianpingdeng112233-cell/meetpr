@@ -10,7 +10,6 @@ final class CompletedVideoReplayModel {
     let video: CompletedSetVideo
     let badge: VideoBadgeInfo
     var duringTraining = false
-    var setLogID: UUID?
   }
 
   private(set) var videos: [StudentVideo] = []
@@ -19,7 +18,9 @@ final class CompletedVideoReplayModel {
   @ObservationIgnored private var deletedReplayVideoIDs: Set<UUID> = []
   var selected: Request?
   let feedback: FeedbackInboxViewModel?
-  private var owner: UUID?
+  #if MEETPR_VBT
+    private var owner: UUID?
+  #endif
   private let services: VideoUploadServices
   let allowsRetry: Bool
   @ObservationIgnored nonisolated(unsafe) private var observer: Task<Void, Never>?
@@ -35,7 +36,9 @@ final class CompletedVideoReplayModel {
   var local: [VideoAttachment] { Array(attachments.values) }
 
   func load(studentID: UUID) async {
-    owner = studentID
+    #if MEETPR_VBT
+      owner = studentID
+    #endif
     if observer == nil {
       let events = await services.manager.events()
       if let stored = try? await services.manager.repository.fetchAll(studentID: studentID) {
@@ -73,12 +76,8 @@ final class CompletedVideoReplayModel {
     return latest
   }
 
-  func open(
-    _ video: CompletedSetVideo, badge: VideoBadgeInfo, duringTraining: Bool = false,
-    setLogID: UUID? = nil
-  ) {
-    selected = Request(
-      video: video, badge: badge, duringTraining: duringTraining, setLogID: setLogID)
+  func open(_ video: CompletedSetVideo, badge: VideoBadgeInfo, duringTraining: Bool = false) {
+    selected = Request(video: video, badge: badge, duringTraining: duringTraining)
   }
 
   func review(for video: CompletedSetVideo) -> CoachFeedback? {
@@ -91,20 +90,15 @@ final class CompletedVideoReplayModel {
   }
 
   func speedReplay(for video: CompletedSetVideo) async -> BarSpeedReplay? {
-    guard BarSpeedAccess.enabled else { return nil }
-    switch video {
-    case .local(let id):
-      guard let attachment = attachments[id] else { return nil }
-      var current: BarSpeedCurrentSet?
-      if let selected, selected.video == video, let owner, let setID = selected.setLogID {
-        current = .init(student: owner, id: setID, badge: selected.badge)
+    #if MEETPR_VBT
+      guard let owner else { return nil }
+      switch video {
+      case .local(let id), .remote(let id):
+        return await services.manager.barSpeedReplay(student: owner, video: id)
       }
-      return await services.manager.barSpeedReplay(attachment, current: current)
-    case .remote(let id):
-      guard let owner, let result = await BarSpeedStore.shared.load(student: owner, video: id)
-      else { return nil }
-      return .init(video: id, record: result, source: nil)
-    }
+    #else
+      return nil
+    #endif
   }
 
   func source(for video: CompletedSetVideo) async throws -> VideoAttachmentPlaybackSource {

@@ -9,25 +9,12 @@ import ViewInspector
 @testable import StudentKit
 
 @Test func barSpeedEntry() {
-  func visible(
-    _ family: LiftFamily? = .squat, enabled: Bool = true,
-    today: Bool = true, original: Bool = true, measured: Bool = false
-  ) -> Bool {
-    BarSpeedAccess.allows(
-      enabled: enabled, family: family, accessory: false,
-      entry: .replay(today: today, original: original, measured: measured))
+  for family in [LiftFamily.squat, .bench, .deadlift] {
+    #expect(BarSpeedAccess.allowsEditor(enabled: true, family: family, accessory: false))
+    #expect(!BarSpeedAccess.allowsEditor(enabled: false, family: family, accessory: false))
+    #expect(!BarSpeedAccess.allowsEditor(enabled: true, family: family, accessory: true))
   }
-  #expect(visible())
-  #expect(visible(.bench))
-  #expect(visible(.deadlift))
-  #expect(!visible(nil))
-  #expect(
-    !BarSpeedAccess.allows(
-      enabled: true, family: .squat, accessory: true, entry: .editor))
-  #expect(!visible(enabled: false, measured: true))
-  #expect(!visible(today: false))
-  #expect(!visible(original: false))
-  #expect(visible(today: false, original: false, measured: true))
+  #expect(!BarSpeedAccess.allowsEditor(enabled: true, family: nil, accessory: false))
 }
 
 let barSpeedSample = BarSpeedRequest(
@@ -109,7 +96,7 @@ let barSpeedSample = BarSpeedRequest(
     localFileName: "clip.mp4", recordedAt: yesterday, trainingDate: yesterday,
     uploadedAt: yesterday)
   try await harness.repository.save(attachment)
-  let movie = await harness.manager.sourceFileURL(recordID: video, pathExtension: "mov")
+  let movie = await harness.manager.fileURL(for: attachment)
   try Data([1]).write(to: movie)
   await harness.manager.cleanRetainedVideos(studentID: owner)
   #expect(await harness.manager.retainedSourceURL(recordID: video) == nil)
@@ -222,4 +209,65 @@ let barSpeedSample = BarSpeedRequest(
       badge: feedback ? badge : nil, refreshURL: { _ in barSpeedSample.original })
     _ = try player.inspect().find(button: "1x")
   }
+}
+
+@MainActor @Test func barSpeedFailedTrimDropsMeasurement() async throws {
+  struct Failing: VideoTrimExporting {
+    func export(sourceURL: URL, selection: VideoTrimSelection) async throws -> URL {
+      throw CocoaError(.fileWriteUnknown)
+    }
+  }
+  let output = try await SampleBarSpeedEngine(step: .zero).analyze(barSpeedSample) { _ in }
+  let record = BarSpeedRecord(
+    set: .init(
+      studentID: UUID(), setID: UUID(), exerciseID: UUID(), family: .squat, weight: 100,
+      reps: 5, order: 1),
+    request: barSpeedSample, result: output)
+  let submission = VideoSubmission(studentID: UUID(), target: nil)
+  let session = VideoTrimSession(
+    sourceURL: URL.temporaryDirectory.appending(path: UUID().uuidString),
+    maxDurationSeconds: 120, submission: submission, onSave: { _ in }, onCancel: {}, onFailure: {})
+  await session.exportTrim(
+    selection: .init(sourceDurationSeconds: 1, maxDurationSeconds: 120), measurement: record,
+    using: Failing())
+  #expect(submission.speedRecord == nil)
+}
+
+@MainActor @Test(arguments: [true, false])
+func barSpeedDeliveryUsesOrdinaryPlaybackMovie(measured: Bool) async throws {
+  let harness = VideoUploadHarness()
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  let owner = UUID()
+  let draft = UUID()
+  let set = BarSpeedSet(
+    studentID: owner, setID: draft, exerciseID: UUID(), family: .bench,
+    weight: 80, reps: 5, order: 1)
+  let submission = VideoSubmission(studentID: owner, target: nil, speedSet: set)
+  if measured {
+    let output = try await SampleBarSpeedEngine(step: .zero).analyze(barSpeedSample) { _ in }
+    submission.speedRecord = .init(set: set, request: barSpeedSample, result: output)
+  }
+  defer {
+    try? FileManager.default.removeItem(
+      at: URL.applicationSupportDirectory.appending(path: "BarSpeed/\(owner.uuidString)"))
+  }
+  let model = VideoAttachmentViewModel(manager: harness.manager)
+  await model.attach(
+    sourceURL: harness.sourceURL, draftID: draft, studentID: owner, trainingDate: .now,
+    speed: submission, resolveSetLogID: { UUID() })
+  let id = try #require(await harness.manager.attachments(studentID: owner).first?.id)
+  let delivered = try await waitForStatus(harness.repository, id: id, oneOf: [.uploaded])
+  await harness.manager.activeUploads[id]?.value
+  #if MEETPR_VBT
+    await harness.manager.speedWork?.value
+  #endif
+  #expect(delivered.localFileName == "\(id).mp4")
+  #expect(await harness.manager.retainedSourceURL(recordID: id) == nil)
+  let playback = try await harness.manager.playbackSource(attachmentID: id)
+  #expect(playback?.url.lastPathComponent == "\(id).mp4")
+  let replay = await harness.manager.barSpeedReplay(delivered)
+  #expect((replay != nil) == (measured && BarSpeedAccess.enabled))
+  let remote = try #require(delivered.remoteAttachmentID)
+  let linked = await BarSpeedStore.shared.load(student: owner, video: remote)
+  #expect((linked != nil) == (measured && BarSpeedAccess.enabled))
 }

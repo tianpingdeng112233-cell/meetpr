@@ -7,10 +7,6 @@ struct RetainedVideoFile: Equatable, Sendable {
   let trainingDate: Date
   let recordedAt: Date
   let sizeBytes: Int64
-  #if MEETPR_VBT
-    enum Kind: Int { case measuredOriginal, unmeasuredOriginal, ordinary }
-    var kind: Kind = .ordinary
-  #endif
 }
 
 enum RetainedVideoCleanupPolicy {
@@ -45,9 +41,6 @@ enum RetainedVideoCleanupPolicy {
   }
 
   private static func oldestFirst(_ lhs: RetainedVideoFile, _ rhs: RetainedVideoFile) -> Bool {
-    #if MEETPR_VBT
-      if lhs.kind != rhs.kind { return lhs.kind.rawValue < rhs.kind.rawValue }
-    #endif
     if lhs.recordedAt != rhs.recordedAt {
       return lhs.recordedAt < rhs.recordedAt
     }

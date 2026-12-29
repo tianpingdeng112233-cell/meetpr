@@ -137,7 +137,10 @@ struct VideoAttachmentSection: View {
           if deleted { replay.close() }
         }
         #if MEETPR_VBT
-          .modifier(speedRefresh(for: record, replay: $speedReplay))
+          .task(id: "\(record.id)-\(playbackLoadRevision)") {
+            let result = await videoViewModel.manager.barSpeedReplay(record)
+            if !Task.isCancelled { speedReplay = result }
+          }
         #endif
         .onChange(of: rowState, initial: true) { _, newRow in
           if let newRow { lastReplayRow = newRow }
@@ -184,6 +187,9 @@ struct VideoAttachmentSection: View {
         speedContext: { BarSpeedReplacement(video: $0, set: speedSet, badge: badge) },
         context: { _ in badge?.missingVideoLabel ?? "" },
         onRestored: {
+          #if MEETPR_VBT
+            speedReplay = nil
+          #endif
           if replay != nil { reloadRestoredVideo() }
           if let record = rowState?.attachment, record.pendingDraftID != nil {
             await videoViewModel.retryPending(

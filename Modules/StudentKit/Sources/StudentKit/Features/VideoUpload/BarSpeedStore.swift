@@ -57,11 +57,6 @@ actor BarSpeedStore {
     let files = try listed(student)
     let old = entry(video, in: files)
     try write(Entry(record: record, remote: old?.remote), video: video)
-    #if MEETPR_VBT
-      if self === Self.shared {
-        BarSpeedSet.markReading(student: student, video: video, present: true)
-      }
-    #endif
     for (other, item) in entries(files)
     where other != video && item.record.set.setID == record.set.setID {
       invalidate(student: student, video: other)
@@ -108,30 +103,10 @@ actor BarSpeedStore {
         for url in try listed(student) where localID(url) == video {
           try remove(url)
         }
-        #if MEETPR_VBT
-          if self === Self.shared {
-            BarSpeedSet.markReading(student: student, video: video, present: false)
-          }
-        #endif
         return
       } catch { continue }
     }
   }
-
-  #if MEETPR_VBT
-    func reconcile(_ videos: [VideoAttachment], student: UUID) -> Set<UUID> {
-      let index = entries((try? listed(student)) ?? [])
-      for video in videos where video.status == .uploaded && video.pendingDraftID == nil {
-        guard var current = index[video.id],
-          current.remote != video.remoteAttachmentID || current.record.set.setID != video.setLogID
-        else { continue }
-        current.record.set.setID = video.setLogID
-        current.remote = video.remoteAttachmentID ?? current.remote
-        try? write(current, video: video.id)
-      }
-      return Set(index.keys)
-    }
-  #endif
 
   func history(for set: BarSpeedSet) -> [BarSpeedRecord] {
     entries((try? listed(set.studentID)) ?? []).values.map(\.record).filter {

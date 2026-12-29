@@ -23,7 +23,7 @@ extension VideoUploadManager {
   }
 
   private func performReplaceMissingSource(
-    attachmentID: UUID, sourceURL: URL, handoff: BarSpeedHandoff? = nil
+    attachmentID: UUID, sourceURL: URL, handoff: BarSpeedHandoff?
   ) async throws {
     guard !removingRecordIDs.contains(attachmentID), activeUploads[attachmentID] == nil,
       var record = try await repository.fetch(id: attachmentID), record.status != .uploaded,
@@ -51,9 +51,7 @@ extension VideoUploadManager {
     try await repository.save(record)
     committed = true
     #if MEETPR_VBT
-      // A replacement reuses the attachment ID. Retire the reading only after
-      // the new attachment is durable, without making upload depend on VBT I/O.
-      replaceSpeed(handoff, for: record)
+      updateSpeed(handoff, for: record, replacing: true)
     #endif
     delivery("replaced", record)
     confirmedVideo(

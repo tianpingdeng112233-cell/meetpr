@@ -105,13 +105,7 @@ extension VideoUploadManager {
     // never pass snapshot validation or reseed the in-memory authority.
     advanceUploadGeneration(recordID: attachmentID)
     #if MEETPR_VBT
-      BarSpeedSet.remember(nil, for: record)
-      if replacing {
-        // A retake owns the set now. Its earlier reading must not count twice.
-        scheduleSpeedWork { [record] in
-          await BarSpeedStore.shared.invalidate(student: record.studentID, video: record.id)
-        }
-      }
+      if replacing { updateSpeed(nil, for: record, replacing: true) }
     #endif
     delivery(replacing ? "replaced" : "removed", record)
     if let deletedRemoteID { broadcast(.deliveredVideoRemoved(deletedRemoteID, fromReplay: true)) }
@@ -129,16 +123,6 @@ extension VideoUploadManager {
 
   func fileURL(for record: VideoAttachment) -> URL {
     filesDirectory.appendingPathComponent(record.localFileName ?? "\(record.id.uuidString).mp4")
-  }
-
-  /// The upload rendition, whatever file the record currently plays.
-  func exportedFileURL(recordID: UUID) -> URL {
-    filesDirectory.appending(path: "\(recordID.uuidString).mp4")
-  }
-
-  func playsRetainedSource(_ record: VideoAttachment) -> Bool {
-    BarSpeedAccess.enabled && record.status == .uploaded
-      && record.localFileName?.hasPrefix("\(record.id.uuidString).source.") == true
   }
 
   func sourceFileURL(recordID: UUID, pathExtension: String) -> URL {
@@ -249,27 +233,12 @@ extension VideoUploadManager {
   func cleanRetainedVideos(studentID: UUID) async {
     let records = (try? await repository.fetchAll(studentID: studentID)) ?? []
     await cleanTerminalAndOrphanSourceFiles()
-    #if MEETPR_VBT
-      await speedWork?.value
-      let measured = await BarSpeedStore.shared.reconcile(records, student: studentID)
-    #endif
     for record in records where record.status == .uploaded && record.transfer.usesLowRendition {
       _ = await removeLocalFileOrPersistCleanupIntent(at: lowURL(for: record))
     }
 
-    #if MEETPR_VBT
-      let files = records.map { record in
-        var file = retainedVideoFile(for: record)
-        if playsRetainedSource(record) {
-          file.kind = measured.contains(record.id) ? .measuredOriginal : .unmeasuredOriginal
-        }
-        return file
-      }
-    #else
-      let files = records.map(retainedVideoFile)
-    #endif
     let removals = RetainedVideoCleanupPolicy.attachmentIDsToRemove(
-      from: files,
+      from: records.map(retainedVideoFile),
       now: now(),
       calendar: .autoupdatingCurrent
     )
@@ -292,24 +261,14 @@ extension VideoUploadManager {
         continue
       }
       if record.status == .uploaded, record.pendingDraftID == nil {
-        #if MEETPR_VBT
-          if playsRetainedSource(record) {
-            _ = await removeLocalFileOrPersistCleanupIntent(at: exportedFileURL(recordID: recordID))
-            continue
-          }
-          BarSpeedSet.remember(nil, for: record)
-        #endif
         _ = await removeLocalFileOrPersistCleanupIntent(at: sourceURL)
       }
     }
   }
 
   private func retainedVideoFile(for record: VideoAttachment) -> RetainedVideoFile {
-    let playsSource = playsRetainedSource(record)
     let exportedSize =
-      playsSource
-      ? 0
-      : record.localFileName.map {
+      record.localFileName.map {
         localFileSize(at: filesDirectory.appending(path: $0))
       } ?? 0
     let lowSize = localFileSize(at: lowURL(for: record))
@@ -319,7 +278,7 @@ extension VideoUploadManager {
     return RetainedVideoFile(
       attachmentID: record.id,
       status: record.pendingDraftID == nil ? record.status : .pending,
-      trainingDate: playsSource ? record.recordedAt : record.trainingDate,
+      trainingDate: record.trainingDate,
       recordedAt: record.recordedAt,
       sizeBytes: exportedSize + sourceSize + lowSize
     )
@@ -344,9 +303,6 @@ extension VideoUploadManager {
       guard await removeRetainedSourceFilesOrPersistCleanupIntent(recordID: record.id) else {
         continue
       }
-      #if MEETPR_VBT
-        BarSpeedSet.remember(nil, for: record)
-      #endif
       var cleaned = record
       cleaned.localFileName = nil
       try? await repository.save(cleaned)

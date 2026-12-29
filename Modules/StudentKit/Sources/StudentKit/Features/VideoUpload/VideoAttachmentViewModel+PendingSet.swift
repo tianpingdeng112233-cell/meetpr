@@ -14,7 +14,7 @@ extension VideoAttachmentViewModel {
     do {
       let record = try await manager.retainForSet(
         sourceURL: sourceURL, draftID: draftID, studentID: studentID,
-        trainingDate: trainingDate, slot: slot, receipt: receipt, speedSet: speed?.speedSet,
+        trainingDate: trainingDate, slot: slot, receipt: receipt,
         handoff: speedHandoff(speed))
       apply(.updated(record, progress: 0))
       // No set ID yet (offline or the save is still queued) is the normal
