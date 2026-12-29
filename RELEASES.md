@@ -18,6 +18,31 @@
 
 ---
 
+## 1.0 (57) — 2026-12-29 — 已上传 TestFlight
+
+David 于 2026-12-29 归档并上传。发版 tag 为 `beta/1.0-57`（`bf3b4c94`），[tag CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/52322092734) 第 3 次三项绿；前两次一次因本机编包与低电量挤到超时，一次因电脑没电休眠中断，代码未改。当天外测组 Ceshi 已显示 Testing（David 截图）。与安卓 CN33 同批。
+
+- 打包来源:`release/1.0` @ `bf3b4c94`
+
+### 本版包含
+
+- 登录令牌过期后断网重开也能进训练页，看到计划和已打的勾，断网照常打勾、联网后只交一次（P1）。此前约离线 15 分钟后重开会停在「无法获取绑定状态」，1.0(56) 同样。换新被明确拒绝、停用、退出、切账号仍按原样处理。[记录](docs/journal/2026-12-28-offline-plan-logs.md)
+- 跟教练且仍绑定的老学员首次打开新版，训练页空闲时可翻看「这次更新」，了解长按改日期、历史月历和多选动作。接收计划优先，点「知道了」后不再提示。取代 141、143 的两张介绍卡。[spec 144](specs/144-update-notes/SPEC.md) · P1 · [iOS 实装记录](docs/journal/2026-12-28-144-ios.md)。后端 106 已于 12/28 上线国内生产。从 56 覆盖升级、换手机已读、断网补送、深色与最大字号已在模拟器真包上验过；待补验真机手感、VoiceOver、线上真实账号。
+- 学员端比赛成绩支持单项卧推、单项硬拉（[#641](https://github.com/tianpingdeng112233-cell/meetpr/pull/641)，spec 142，P1）。可以只填最好成绩，也可以记三把和裁判灯。三项、卧推、硬拉各评 PR，成绩走势仍只看三项。目标比赛、训练倒计时和赛后提醒也会标明项目。需后端 105 先上线，旧接口仍按三项使用。比赛相关页面的墨黑按钮换成柔金。iPhone 17e 已走完全流程、深色、三语、9 场旧记录、连旧后端。**待补验**：真机、VoiceOver、正式包覆盖升级。安卓同批（meetpr-rn#378）。[实装记录](docs/journal/2026-12-28-142-ios.md)
+- 跟教练的学员端长按周条即可打开日历，选好日期后能预览后续训练怎么排，可打开「自动顺延」，也能点「恢复」回到教练排期。确定后有 5 秒撤销，连续改动合成一条消息通知教练。[spec 143](specs/143-date-calendar/SPEC.md) · P1 · [#642](https://github.com/tianpingdeng112233-cell/meetpr/pull/642)。后端 #689、#691 已上国内生产。模拟器已走通。[#644](https://github.com/tianpingdeng112233-cell/meetpr/pull/644) 补修保存失败后停错周、刷新误关日历，以及跟教练页面的白边。真包连本机后端走过：从 1.0(56) 覆盖升级、断网与 409 回位、英文和繁体。**待补验**：真机手感、VoiceOver。安卓同批（meetpr-rn#379）。[实装记录](docs/journal/2026-12-28-143-ios.md)
+- 休息圆环点一下就打开设置，删掉手动开始休息（[#627](https://github.com/tianpingdeng112233-cell/meetpr/pull/627)，spec 111 的 2026-12-27 修订，P1）：没在计时时点圆环直接打开休息设置，不用再长按；倒计时只由打勾自动开始；计时中点开圆盘、`±15s`、结束不变。首次提醒改为「点击可再次打开」。**已知影响（David 接受）**：自己加的组和热身组没有休息倒计时，误点「结束」要清空那组再勾一次。模拟器已验从 build 55 覆盖升级后不重弹、设置与圆环位置保留。**待补验**：真机触感、VoiceOver、锁屏与灵动岛。安卓同批 [tianpingdeng112233-cell/meetpr-rn#366](https://github.com/tianpingdeng112233-cell/meetpr-rn/pull/366)。[实装记录](docs/journal/2026-12-27-111-tap-to-open-ios.md)
+- 跟教练的学员端：历史换成月历、加动作可多选、三个「加」改圆角按钮（[#631](https://github.com/tianpingdeng112233-cell/meetpr/pull/631)、[#632](https://github.com/tianpingdeng112233-cell/meetpr/pull/632)，spec 141，P1）：历史按月看，「名字 / 动作 / 详细 / 列表」四档，双指放大缩小；训练日写 W4D3，解绑后和以前教练的也写。加动作一次选好几个，不再限每天 10 个。公共组件 `ExercisePicker`、`WorkoutCalendar` 供自己练接用。后端 [#679](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/679) 先上。已在模拟器验过从 1.0(56) 覆盖升级（断网打一组后断网装新版，登录与记录都在，联网后补传）。**待补验**：真机双指手感、VoiceOver、线上真实学员号。安卓同批 [meetpr-rn#369](https://github.com/tianpingdeng112233-cell/meetpr-rn/pull/369)、[#370](https://github.com/tianpingdeng112233-cell/meetpr-rn/pull/370)。[实装记录](docs/journal/2026-12-27-141-ios-fix1.md)
+- 自己练（[#633](https://github.com/tianpingdeng112233-cell/meetpr/pull/633)，spec 140，P1）：没有教练也能用。首次登录问有没有教练，之后在「我的 → 训练模式」随时切换；自己选动作、记组、看历史、统计、e1RM 和 PR；每组视频存手机相册，能按组回看。没绑教练的老学员在输入邀请码那屏也能直接进。后端 100 已于 2026-12-28 上国内生产（0117 已应用）。**切包前真机必验**：真拍一条再回看；相册只给「部分照片」；iCloud 里的视频；静音键打开时的声音；灵动岛和锁屏通知；带历史的老用户升级后第一屏。安卓同批（meetpr-rn#371）。自己练里除切换模式外不出现「教练」（[#638](https://github.com/tianpingdeng112233-cell/meetpr/pull/638)）：历史不加「跟教练」标，帮助页去掉绑定和视频上传两条；相机、相册的系统弹窗和强制更新页两种模式共用，跟教练的学员也会看到新写法，切包前真机各看一眼。
+- 硬拉做 6 次也计入 e1RM（[#637](https://github.com/tianpingdeng112233-cell/meetpr/pull/637)），跟教练和自己练都适用。老学员联网后自动补上历史缺点，已有 PR 保留。深蹲、卧推仍以 10 次为上限（spec 050、133、140，P1）。[实装记录](docs/journal/2026-12-28-e1rm-deadlift-six.md)
+
+### 已知问题 / 局限
+
+- 真机未验:见 NEXT-RELEASE 挂账「1.0(57) 发布后补验」。
+- 硬拉 6 次的组计入 e1RM 后，常做 6 次硬拉的学员推荐重量会变高（测试账号 6 次 @8 由 150–160 变 160–170 kg）。历史缺点要联网打开一次才补齐。
+- 改过训练日期、之后没再联网刷新，断网重开仍可能打不开计划；接口一直不回时训练页一直转圈，没有重试。都是 1.0(56) 就有的老问题。
+
+### 测试反馈
+
 ## 1.0 (56) — 2026-12-26 — 已上传 TestFlight
 
 David 于 2026-12-26 归档并上传。发版 tag 为 `beta/1.0-56`（`62274acc`），[tag CI](https://github.com/tianpingdeng112233-cell/meetpr/actions/runs/51906580300) 三项绿。Xcode Organizer 显示 build 56「Uploaded to Apple」（David 截图）。同日提交外测组 Ceshi 审核，结果待确认。与安卓 CN32 同批。
