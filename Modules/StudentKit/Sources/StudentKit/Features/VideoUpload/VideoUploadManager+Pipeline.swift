@@ -229,6 +229,11 @@ extension VideoUploadManager {
         networkState: .available, generation: generation, minimumDelay: remaining)
       return nil
     }
+    #if MEETPR_VBT
+      let original =
+        BarSpeedSet.retainsOriginal(record, now: now())
+        ? retainedSourceURL(recordID: record.id) : nil
+    #endif
     try await sendComplete(recordID: record.id, remoteID: remoteID, etags: etags)
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
     guard var uploaded = try await repository.fetch(id: record.id) else { return nil }
@@ -243,13 +248,22 @@ extension VideoUploadManager {
     uploaded.transfer.retryPartAfter = nil
     uploaded.transfer.retryCompleteAfter = nil
     uploaded.firstUploadFailureAt = nil
+    #if MEETPR_VBT
+      // The original serves both playback and same-day analysis. Record it as the local
+      // file in the same write, so no later launch can mistake it for a leftover.
+      if let original { uploaded.localFileName = original.lastPathComponent }
+    #endif
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
     try await repository.save(uploaded)
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
     delivery("linked", uploaded)
     broadcast(.updated(uploaded, progress: nil))
     _ = await removeLocalFileOrPersistCleanupIntent(at: lowURL(for: record))
-    _ = await removeRetainedSourceFilesOrPersistCleanupIntent(recordID: record.id)
+    #if MEETPR_VBT
+      await finishBarSpeedDelivery(uploaded, remoteID: remoteID)
+    #else
+      _ = await removeRetainedSourceFilesOrPersistCleanupIntent(recordID: record.id)
+    #endif
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
     mediaStage(.succeeded, uploaded)
     // Remote completion and the local terminal state are authoritative. Chunk

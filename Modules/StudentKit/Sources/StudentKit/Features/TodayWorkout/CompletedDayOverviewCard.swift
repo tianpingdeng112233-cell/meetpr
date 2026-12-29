@@ -144,7 +144,7 @@ private struct CompletedDayExerciseRow: View {
                 upload: row.failedAttachment ?? replay?.uploadState(setLogID: row.setLogID),
                 number: row.number, reservesSpace: exercise.reservesVideoSpace
               ) { video in
-                replay?.open(video, badge: row.badge)
+                replay?.open(video, badge: row.badge, setLogID: row.setLogID)
               }
             }
             .font(.MeetPR.mono(size: MeetPRFontMetrics.size13))

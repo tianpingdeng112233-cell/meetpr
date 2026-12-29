@@ -18,6 +18,7 @@ final class SetEntryVideoPlayer {
   @ObservationIgnored private var monitor: Task<Void, Never>?
   @ObservationIgnored private var seekGeneration = 0
   @ObservationIgnored private var surfaces: [SurfaceRole: AVPlayerLayer] = [:]
+  var tracksBarSpeed = false
   private var isSeeking = false
 
   func load(attachmentID: UUID, source: VideoAttachmentPlaybackSource) {
@@ -163,7 +164,10 @@ final class SetEntryVideoPlayer {
       while !Task.isCancelled {
         guard self != nil else { return }
         self?.updatePlayback()
-        do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+        do {
+          let playingOverlay = self?.tracksBarSpeed == true && self?.state.isPlaying == true
+          try await Task.sleep(for: .milliseconds(playingOverlay ? 33 : 200))
+        } catch { return }
       }
     }
   }

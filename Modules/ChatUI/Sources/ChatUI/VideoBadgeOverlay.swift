@@ -26,14 +26,38 @@ public struct VideoBadgeExportOverlay: View {
   }
 }
 
+/// The fill starts before the first completed repetition has a reading.
+public struct VideoBadgeSpeed: Sendable {
+  let reading: (rep: String, value: String)?
+  let unit: String
+  let weightUnit: String
+  let fill: Double
+  let flash: Bool
+
+  public init(
+    reading: (rep: String, value: String)?, unit: String, weightUnit: String, fill: Double,
+    flash: Bool
+  ) {
+    self.reading = reading
+    self.unit = unit
+    self.weightUnit = weightUnit
+    self.fill = fill
+    self.flash = flash
+  }
+}
+
 public struct VideoBadgeOverlay: View {
   let info: VideoBadgeInfo
   @Binding var isExpanded: Bool
   var allowsExpansion = true
   var scale: CGFloat = 1
+  var speed: VideoBadgeSpeed?
 
-  public init(info: VideoBadgeInfo, isExpanded: Binding<Bool>, size: CGSize) {
+  public init(
+    info: VideoBadgeInfo, isExpanded: Binding<Bool>, size: CGSize, speed: VideoBadgeSpeed? = nil
+  ) {
     self.info = info
+    self.speed = speed
     _isExpanded = isExpanded
     scale = VideoBadgeLayout(size: size).scale
   }
@@ -54,7 +78,8 @@ public struct VideoBadgeOverlay: View {
         isExpanded.toggle()
       } label: {
         if isExpanded {
-          VideoBadgeCard(presentation: .init(info: info, mode: .replay), scale: scale)
+          VideoBadgeCard(
+            presentation: .init(info: info, mode: .replay), scale: scale, speed: speed)
         } else {
           VideoBadgeLogoMark(size: max(61 * scale, MeetPRSpacing.minimumHitTarget))
             .scaleEffect(100 / 78.0)

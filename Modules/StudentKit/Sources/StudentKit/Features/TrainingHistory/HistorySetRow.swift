@@ -65,7 +65,7 @@ struct HistorySetRow: View {
       CompletedSetVideoButton(
         video: video.video, upload: replay?.uploadState(setLogID: setLogID), number: video.number,
         reservesSpace: reservesVideoSpace
-      ) { replay?.open($0, badge: badge) }
+      ) { replay?.open($0, badge: badge, setLogID: setLogID) }
     }
     .font(.MeetPR.mono(size: MeetPRFontMetrics.size11, weight: .medium))
   }

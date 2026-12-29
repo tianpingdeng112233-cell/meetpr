@@ -23,6 +23,7 @@ enum VideoBadgePalette {
 struct VideoBadgeCard: View {
   let presentation: VideoBadgePresentation
   let scale: CGFloat
+  var speed: VideoBadgeSpeed?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -44,7 +45,11 @@ struct VideoBadgeCard: View {
         }
       }
 
-      if let name = presentation.exerciseName {
+      if let speed {
+        VideoBadgeSpeedRows(presentation: presentation, speed: speed, scale: scale)
+          .frame(width: 244 * scale)
+          .padding(.top, 12 * scale)
+      } else if let name = presentation.exerciseName {
         Text(name)
           .font(.MeetPR.body(size: 19 * scale, weight: .medium))
           .foregroundStyle(.white.opacity(0.74))
@@ -52,7 +57,7 @@ struct VideoBadgeCard: View {
           .padding(.top, 12 * scale)
       }
 
-      if presentation.hasLoad || presentation.rpeText != nil {
+      if speed == nil, presentation.hasLoad || presentation.rpeText != nil {
         VideoBadgeMetrics(presentation: presentation, scale: scale)
           .padding(.top, (presentation.exerciseName == nil ? 12 : 5) * scale)
       }
@@ -65,6 +70,66 @@ struct VideoBadgeCard: View {
     .background(VideoBadgePalette.cardFill, in: .rect(cornerRadius: 22 * scale))
     .foregroundStyle(.white)
     .environment(\.layoutDirection, .leftToRight)
+  }
+}
+
+private struct VideoBadgeSpeedRows: View {
+  let presentation: VideoBadgePresentation
+  let speed: VideoBadgeSpeed
+  let scale: CGFloat
+
+  private var load: String {
+    [
+      presentation.weightText.map { "\($0) \(speed.weightUnit)" },
+      presentation.rpeText.map { "\(ChatStrings.rpeMetric) \($0)" },
+    ].compactMap { $0 }.joined(separator: " · ")
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(alignment: .firstTextBaseline, spacing: 0) {
+        Text(presentation.exerciseName ?? "")
+          .font(.MeetPR.body(size: 20 * scale, weight: .medium))
+          .foregroundStyle(.white)
+          .minimumScaleFactor(0.75)
+        Spacer(minLength: 8 * scale)
+        if let reading = speed.reading {
+          Text(reading.rep).fixedSize()
+        }
+      }
+      .frame(height: 26 * scale, alignment: .bottom)
+      HStack(alignment: .firstTextBaseline, spacing: 0) {
+        Text(load).minimumScaleFactor(0.75)
+        Spacer(minLength: 8 * scale)
+        if let reading = speed.reading {
+          Text(reading.value)
+            .font(.MeetPR.body(size: 24 * scale, weight: .bold))
+            .foregroundStyle(VideoBadgePalette.gold)
+            .fixedSize()
+          Text(speed.unit).fixedSize().padding(.leading, 6 * scale)
+        }
+      }
+      .frame(height: 32 * scale, alignment: .bottom)
+      GeometryReader { proxy in
+        Capsule().fill(.white.opacity(0.25))
+          .overlay(alignment: .leading) {
+            Capsule().fill(
+              LinearGradient(
+                colors: [VideoBadgePalette.amber, VideoBadgePalette.gold, .yellow],
+                startPoint: .leading, endPoint: .trailing)
+            )
+            .frame(width: proxy.size.width * speed.fill)
+          }
+          .overlay { Capsule().stroke(speed.flash ? .white : .clear, lineWidth: 2 * scale) }
+          .shadow(color: VideoBadgePalette.gold.opacity(speed.flash ? 0.95 : 0), radius: 6 * scale)
+      }
+      .frame(height: 18 * scale)
+      .padding(.top, 12 * scale)
+    }
+    .font(.MeetPR.body(size: 16 * scale, weight: .medium))
+    .monospacedDigit()
+    .foregroundStyle(.white.opacity(0.75))
+    .lineLimit(1)
   }
 }
 

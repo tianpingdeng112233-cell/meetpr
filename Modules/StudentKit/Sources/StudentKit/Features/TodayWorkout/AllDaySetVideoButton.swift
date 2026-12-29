@@ -135,7 +135,8 @@ struct AllDaySetVideoButton: View {
       let duringTraining = editable && !dayCompleted
       transaction.disablesAnimations = duringTraining && reduceMotion
       withTransaction(transaction) {
-        replay?.open(video, badge: row.badge, duringTraining: duringTraining)
+        replay?.open(
+          video, badge: row.badge, duringTraining: duringTraining, setLogID: row.setLogID)
       }
     } else if status == .failed, let attachment {
       Task { await uploads?.retry(setLogID: attachment.setLogID) }

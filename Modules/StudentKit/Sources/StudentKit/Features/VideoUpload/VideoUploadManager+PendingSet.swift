@@ -6,7 +6,8 @@ extension VideoUploadManager {
   /// local failure, never permission to dispose of the student's recording.
   func retainForSet(
     sourceURL: URL, draftID: UUID, studentID: UUID, trainingDate: Date,
-    slot: VideoAttachment.SetSlot? = nil, receipt: VideoSubmission.Receipt? = nil
+    slot: VideoAttachment.SetSlot? = nil, receipt: VideoSubmission.Receipt? = nil,
+    speedSet: BarSpeedSet? = nil, handoff: BarSpeedHandoff? = nil
   ) async throws -> VideoAttachment {
     let id = UUID()
     retainReceipt(receipt, id: id, student: studentID)
@@ -17,13 +18,14 @@ extension VideoUploadManager {
       try await self.performRetainForSet(
         id: id,
         sourceURL: sourceURL, draftID: draftID, studentID: studentID, trainingDate: trainingDate,
-        slot: slot)
+        slot: slot, speedSet: speedSet, handoff: handoff)
     }
   }
 
   private func performRetainForSet(
     id: UUID, sourceURL: URL, draftID: UUID, studentID: UUID, trainingDate: Date,
-    slot: VideoAttachment.SetSlot? = nil
+    slot: VideoAttachment.SetSlot? = nil, speedSet: BarSpeedSet? = nil,
+    handoff: BarSpeedHandoff? = nil
   ) async throws -> VideoAttachment {
     retainingSourceRecordIDs.insert(id)
     defer { retainingSourceRecordIDs.remove(id) }
@@ -55,6 +57,12 @@ extension VideoUploadManager {
     try await repository.save(record)
     broadcast(.updated(record, progress: 0))
     await requestNetworkWake(for: studentID, after: 5)
+    #if MEETPR_VBT
+      if let speedSet {
+        BarSpeedSet.remember(speedSet, for: record)
+        saveSpeed(handoff, for: record)
+      }
+    #endif
     return record
   }
 
@@ -116,6 +124,9 @@ extension VideoUploadManager {
     VideoUploadWakeContext.$schedulesBackgroundParts.withValue(bounded) {
       _ = startUploadTask(recordID: recordID, sourceURL: source)
     }
+    #if MEETPR_VBT
+      bindMeasurement(to: record)
+    #endif
     return record
   }
 

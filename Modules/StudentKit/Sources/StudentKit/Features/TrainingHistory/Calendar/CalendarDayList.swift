@@ -121,7 +121,7 @@ struct CalendarSetChip: View {
               exerciseName: name,
               weightKg: row.weight.map { NSDecimalNumber(decimal: $0).doubleValue },
               reps: row.reps, rpe: row.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
-              setOrdinal: row.index + 1))
+              setOrdinal: row.index + 1), setLogID: row.logID)
         } label: {
           Image(systemName: "video.fill").font(.body).foregroundStyle(CalendarStyle.success)
             .frame(width: 44, height: 44).contentShape(.rect)

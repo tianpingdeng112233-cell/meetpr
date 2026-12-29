@@ -7,13 +7,15 @@ extension VideoAttachmentViewModel {
   func attach(
     sourceURL: URL, draftID: UUID, studentID: UUID, trainingDate: Date,
     slot: VideoAttachment.SetSlot? = nil, receipt: VideoSubmission.Receipt? = nil,
+    speed: VideoSubmission? = nil,
     resolveSetLogID: @MainActor () async -> UUID?
   ) async {
     clearProcessingFailure()
     do {
       let record = try await manager.retainForSet(
         sourceURL: sourceURL, draftID: draftID, studentID: studentID,
-        trainingDate: trainingDate, slot: slot, receipt: receipt)
+        trainingDate: trainingDate, slot: slot, receipt: receipt, speedSet: speed?.speedSet,
+        handoff: speedHandoff(speed))
       apply(.updated(record, progress: 0))
       // No set ID yet (offline or the save is still queued) is the normal
       // pending path: the retained row stays and binds once the set saves.

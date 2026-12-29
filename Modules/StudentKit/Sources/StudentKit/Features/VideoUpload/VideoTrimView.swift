@@ -7,6 +7,11 @@
 
   struct VideoTrimView: View {
     let session: VideoTrimSession
+    let speedBadge: VideoBadgeInfo?
+    @State private var measurement: BarSpeedRecord?
+    @State private var measuring = false
+    @State private var replaying = false
+    @State private var savedToAlbum = Set<UUID>()
     let recordingBadge: VideoBadgeInfo?
     let albumPreference: Binding<Bool>?
     let uploadsOnSave: Bool
@@ -23,9 +28,11 @@
     @State private var exportTask: Task<Void, Never>?
 
     init(
-      session: VideoTrimSession, uploadsOnSave: Bool = false, recordingBadge: VideoBadgeInfo? = nil,
+      session: VideoTrimSession, uploadsOnSave: Bool = false, speedBadge: VideoBadgeInfo? = nil,
+      recordingBadge: VideoBadgeInfo? = nil,
       albumPreference: Binding<Bool>? = nil
     ) {
+      self.speedBadge = speedBadge
       self.recordingBadge = recordingBadge
       self.albumPreference = albumPreference
       self.uploadsOnSave = uploadsOnSave
@@ -67,7 +74,24 @@
             if let recordingBadge, recordingBadge.hasContent {
               RecordingBadgePreview(url: session.sourceURL, badge: recordingBadge)
             }
-            if !isReady {
+            if isReady {
+              Button(action: togglePlayback) {
+                ZStack {
+                  Color.clear
+                  if !isPlaying {
+                    Image(systemName: "play.fill").font(.title2)
+                      .foregroundStyle(.white).frame(width: 60, height: 60)
+                      .background(.black.opacity(0.55), in: .circle)
+                  }
+                }.contentShape(.rect)
+              }
+              .buttonStyle(.plain)
+              .accessibilityLabel(
+                StudentStrings.localized(
+                  isPlaying ? .setEntryVideoPause : .setEntryVideoPlay)
+              )
+              .disabled(isExporting)
+            } else {
               ProgressView(StudentStrings.localized(.videoTrimView001))
                 .tint(.white)
                 .foregroundStyle(.white)
@@ -75,18 +99,53 @@
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .background(.black)
+          #if MEETPR_VBT
+            .overlay(alignment: .bottomTrailing) {
+              if isReady, session.submission?.speedSet != nil, speedBadge != nil {
+                SpeedEntry(measured: measurement != nil) {
+                  pausePlayback()
+                  if measurement == nil { measuring = true } else { replaying = true }
+                }
+                .disabled(isExporting)
+                .padding(12)
+              }
+            }
+          #endif
 
         if let albumPreference {
           Toggle(StudentStrings.localized(.cameraRecorderComponents006), isOn: albumPreference)
             .padding(.horizontal, MeetPRSpacing.space4)
         }
-        VideoTrimPlaybackControls(
-          isPlaying: isPlaying, isEnabled: isReady, action: togglePlayback)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Color.MeetPR.bgBase.ignoresSafeArea())
+      #if MEETPR_VBT
+        .allowsHitTesting(!measuring && !replaying)
+        .accessibilityHidden(measuring || replaying)
+        .overlay {
+          if let set = session.submission?.speedSet, let speedBadge {
+            if measuring {
+              BarSpeedSetup(
+                source: .init(set: set, original: session.sourceURL, selection: selection),
+                cancel: { measuring = false },
+                measured: {
+                  measurement = $0
+                  measuring = false
+                  replaying = true
+                })
+            } else if replaying, let measurement {
+              BarSpeedPreview(
+                source: session.sourceURL, selection: selection, badge: speedBadge,
+                record: measurement, saved: $savedToAlbum, close: { replaying = false })
+            }
+          }
+        }
+        .onChange(of: selection) {
+          measurement = nil
+        }
+      #endif
       .modifier(TopSafeAreaFallback())
-      .interactiveDismissDisabled(isExporting)
+      .interactiveDismissDisabled(isExporting || measuring || replaying)
       .task(id: session.id) { await prepare() }
       .onDisappear {
         playbackTask?.cancel()
@@ -100,7 +159,9 @@
         previewAudio = nil
       }
     }
+  }
 
+  extension VideoTrimView {
     private func prepare() async {
       do {
         thumbnails = Array(repeating: nil, count: thumbnails.count)
@@ -226,7 +287,7 @@
       isExporting = true
       let selection = selection
       exportTask = Task { @MainActor in
-        await session.exportTrim(selection: selection)
+        await session.exportTrim(selection: selection, measurement: measurement)
         isExporting = false
       }
     }
@@ -305,28 +366,6 @@
         .disabled(!canSave)
       }
       .padding(.horizontal, MeetPRSpacing.space2)
-      .background(Color.MeetPR.surfaceCard)
-    }
-  }
-
-  private struct VideoTrimPlaybackControls: View {
-    let isPlaying: Bool
-    let isEnabled: Bool
-    let action: () -> Void
-
-    var body: some View {
-      Button(action: action) {
-        Label(
-          isPlaying
-            ? StudentStrings.localized(.videoTrimView004)
-            : StudentStrings.localized(.videoTrimView005),
-          systemImage: isPlaying ? "pause.fill" : "play.fill"
-        )
-        .font(.MeetPR.body(size: MeetPRFontMetrics.size16, weight: .semibold))
-        .foregroundStyle(Color.MeetPR.gold500)
-        .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.point56)
-      }
-      .disabled(!isEnabled)
       .background(Color.MeetPR.surfaceCard)
     }
   }

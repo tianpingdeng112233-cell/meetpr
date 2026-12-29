@@ -30,6 +30,9 @@ public actor VideoUploadManager {
   #if DEBUG
     var faults = VideoUploadDebugFaults()
   #endif
+  #if MEETPR_VBT
+    var speedWork: Task<Void, Never>?
+  #endif
   var abortRetry: Task<Void, Never>?
   var lastForegroundResume: (studentID: UUID, token: UUID)?
   var activeUploads: [UUID: Task<Void, Never>] = [:]

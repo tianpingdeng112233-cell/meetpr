@@ -23,6 +23,8 @@ final class VideoSubmission: @unchecked Sendable {
     }
   }
 
+  let speedSet: BarSpeedSet?
+  @MainActor var speedRecord: BarSpeedRecord?
   private let studentID: UUID
   private let target: Target?
   private let observer: VideoUploadManager.DeliveryObserver
@@ -31,11 +33,12 @@ final class VideoSubmission: @unchecked Sendable {
   private var isConfirmed = false
 
   init(
-    studentID: UUID, target: Target?,
+    studentID: UUID, target: Target?, speedSet: BarSpeedSet? = nil,
     observer: @escaping VideoUploadManager.DeliveryObserver = {
       Analytics.shared.deliveryRecorder(for: $0)
     }
   ) {
+    self.speedSet = BarSpeedAccess.enabled ? speedSet : nil
     self.studentID = studentID
     self.target = target
     self.observer = observer

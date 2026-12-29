@@ -58,6 +58,7 @@ struct AllDayVideoSheet: View {
       draftID: draft.id, target: draft.submissionTarget, slot: draft.pendingVideoSlot,
       studentID: studentID, trainingDate: trainingDate, videoViewModel: videoViewModel,
       badge: currentBadge, playback: playback,
+      speedSet: viewModel.barSpeedSet(currentDraft ?? draft, student: studentID),
       initialSetLogID: currentDraft?.loggedSetID ?? draft.loggedSetID,
       resolveSetLogID: {
         await viewModel.resolveVideoSetLogID(

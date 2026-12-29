@@ -27,7 +27,11 @@ extension VideoUploadManager {
     recoveringStudentIDs.insert(studentID)
     await flushPendingLocalCleanups()
     await cleanTerminalChunkFiles(studentID: studentID)
-    await cleanRetainedVideos(studentID: studentID)
+    #if MEETPR_VBT
+      Task { await cleanRetainedVideos(studentID: studentID) }
+    #else
+      await cleanRetainedVideos(studentID: studentID)
+    #endif
     await flushPendingRemoteCleanups()
     guard await !service.isBackgroundWakeActive() else { return }
     await markMissingPendingSources(studentID: studentID)

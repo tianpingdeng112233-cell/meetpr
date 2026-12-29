@@ -43,6 +43,7 @@ public final class VideoAttachmentViewModel {
   }
 
   weak var workoutForRetries: TodayWorkoutViewModel?
+  var speedSaveFailed = false
   let manager: VideoUploadManager
   private let consentDefaults: UserDefaults
   // nonisolated(unsafe) + ObservationIgnored: written only on the main actor;
