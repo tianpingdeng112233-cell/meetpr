@@ -27,12 +27,10 @@ struct PhoneAccountHost: ViewModifier {
             }
           }
         }
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .top) {
           if let message = account.toast {
-            Text(message).font(.subheadline.bold())
-              .padding().background(.regularMaterial, in: .capsule).padding()
-              // Clear the tab bar, which this overlay sits above.
-              .padding(.bottom, MeetPRSpacing.minimumHitTarget + MeetPRSpacing.space4)
+            MeetPRToastCapsule(emphasizedText: "", trailingText: message)
+              .padding(.top, MeetPRSpacing.space3)
               .allowsHitTesting(false)
               .task(id: message) {
                 do { try await ContinuousClock().sleep(for: .seconds(2)) } catch { return }
