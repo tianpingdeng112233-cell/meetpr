@@ -55,7 +55,9 @@ struct SelfShell: View {
           case .history: SelfHistory(store: store)
           case .profile:
             SelfProfile(
-              store: store, name: user.name, plans: plans, logs: logs, logout: logout,
+              store: store,
+              name: BuildConfig.buildTrack == .china ? user.studentDisplayName : user.name,
+              plans: plans, logs: logs, logout: logout,
               avatar: user.avatarURL, services: services)
           }
           if !searching || tab != .exercises {

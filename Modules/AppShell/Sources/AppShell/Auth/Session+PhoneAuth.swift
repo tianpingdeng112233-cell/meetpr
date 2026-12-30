@@ -23,20 +23,9 @@ extension Session {
   }
 
   public func login(phone: String, password: String) async throws {
-    let generation = beginSessionTransition()
-    state = .authenticating
-    await tokenStore.clear()
-    guard isCurrentSession(generation) else { throw CancellationError() }
-    do {
-      let result = try await auth.login(phone: phone, password: password)
-      try await establishSession(result, generation: generation)
-    } catch {
-      guard isCurrentSession(generation) else { throw error }
-      await tokenStore.clear()
-      guard isCurrentSession(generation) else { throw error }
-      state = .anonymous
-      noteSuspension(error)
-      throw error
+    let result = try await authenticate {
+      try await auth.login(phone: phone, password: password)
     }
+    if result != nil { recordAuth(register: false, phone: true) }
   }
 }

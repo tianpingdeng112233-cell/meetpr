@@ -13,11 +13,11 @@ import ViewInspector
 @Test(arguments: [MeetPRBuildTrack.china, .global])
 func emailAuthFormsExposeFocusedFieldsAsScrollTargets(track: MeetPRBuildTrack) throws {
   try expectAuthScrollTargets(
-    GlobalLoginView(buildTrack: track),
+    GlobalLoginView(viewModel: GlobalLoginViewModel(buildTrack: track)),
     identifiers: ["global.login.email", "global.login.password"]
   )
   try expectAuthScrollTargets(
-    GlobalRegisterView(buildTrack: track),
+    GlobalRegisterView(viewModel: GlobalRegisterViewModel(buildTrack: track)),
     identifiers: track == .china
       ? [
         "global.register.email", "china.register.code", "global.register.password",
@@ -53,12 +53,15 @@ private func expectAuthScrollTargets<Content: View>(
 
 @MainActor
 @available(iOS 17.0, macOS 14.0, *)
-@Test func chinaLoginAccountPlaceholderOnlySuggestsEmail() throws {
+@Test func chinaLoginAccountPlaceholderAcceptsPhoneOrEmail() throws {
   let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
-  let inspected = try GlobalLoginView(buildTrack: .china).environment(session).inspect()
+  let inspected = try GlobalLoginView(viewModel: GlobalLoginViewModel(buildTrack: .china))
+    .environment(session).inspect()
   let prompt = try inspected.find(viewWithAccessibilityIdentifier: "global.login.email")
     .find(ViewType.TextField.self).prompt().string()
-  for (language, expected) in [("zh-Hans", "邮箱"), ("zh-Hant", "電子郵件"), ("en", "Email")] {
+  for (language, expected) in [
+    ("zh-Hans", "手机号 / 邮箱"), ("zh-Hant", "手機號碼 / 電子郵件"), ("en", "Phone number / Email"),
+  ] {
     let placeholder = try LocalizationCatalogTestSupport.source(
       prompt, key: "auth.accountPlaceholder", language: language)
     #expect(placeholder == expected)
@@ -69,7 +72,8 @@ private func expectAuthScrollTargets<Content: View>(
 @available(iOS 17.0, macOS 14.0, *)
 @Test func chinaLoginUsesAccountAndBottomRegistrationLink() throws {
   let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
-  let inspected = try GlobalLoginView(buildTrack: .china).environment(session).inspect()
+  let inspected = try GlobalLoginView(viewModel: GlobalLoginViewModel(buildTrack: .china))
+    .environment(session).inspect()
   let rendered = inspected.findAll(ViewType.Text.self).compactMap { try? $0.string() }
   for key in ["auth.account", "auth.forgotLink", "auth.noAccount", "auth.signUp"] {
     #expect(rendered.contains(EmailAuthStrings.text(key, track: .china)))

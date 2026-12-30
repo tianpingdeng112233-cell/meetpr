@@ -13,6 +13,7 @@ import SwiftUI
 @MainActor public struct SelfTrainGate<Coached: View>: View {
   @Environment(\.scenePhase) private var phase
   @Binding private var invitation: Bool
+  @Environment(PhoneAccount.self) private var phone: PhoneAccount?
   @State private var updates: UpdateNotesSession
   @State private var holder: SelfTrainHolder
   private var store: SelfTrainStore? { holder.store }
@@ -79,6 +80,7 @@ import SwiftUI
           SelfCoachLayer(store: store, opened: $openedCoach) {
             let root = coached { await store.requestExit(checkCoach: false, perform: onLogout) }
               .environment(updates)
+              .environment(phone)
             #if os(iOS)
               SelfCoachHost(store: store, content: root)
             #else
@@ -92,7 +94,9 @@ import SwiftUI
           } else if store.ledger.mode == .independent {
             SelfShell(
               store: store, user: user, plans: plans, logs: logs, services: services,
-              logout: { await store.requestExit(perform: onLogout) })
+              logout: { await store.requestExit(perform: onLogout) }
+            )
+            .environment(updates)
           }
         }
         .environment(store)
@@ -181,7 +185,10 @@ import SwiftUI
         coached(onLogout).environment(updates)
       }
     }
-    .task { await updates.prepare(storage: FileSetSyncStorage(), selfTrain: store) }
+    .task {
+      updates.phone = phone
+      await updates.prepare(storage: FileSetSyncStorage(), selfTrain: store)
+    }
   }
 
   private func makeCoachedSession() throws -> StudentSetSyncSession {

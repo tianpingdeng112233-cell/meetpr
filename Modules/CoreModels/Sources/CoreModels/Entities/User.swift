@@ -2,9 +2,10 @@ import Foundation
 
 public struct User: Codable, Hashable, Sendable, Identifiable {
   public let id: UUID
-  public let phone: String
+  public var phone: String
+  public var hasPassword: Bool
   public let appleUserID: String?
-  public let name: String?
+  public var name: String?
   public let avatarURL: URL?
   public let gender: Gender?
   public let birthDate: Date?
@@ -18,6 +19,7 @@ public struct User: Codable, Hashable, Sendable, Identifiable {
   public init(
     id: UUID,
     phone: String,
+    hasPassword: Bool = true,
     appleUserID: String? = nil,
     name: String? = nil,
     avatarURL: URL? = nil,
@@ -32,6 +34,7 @@ public struct User: Codable, Hashable, Sendable, Identifiable {
   ) {
     self.id = id
     self.phone = phone
+    self.hasPassword = hasPassword
     self.appleUserID = appleUserID
     self.name = name
     self.avatarURL = avatarURL
@@ -50,6 +53,7 @@ public struct User: Codable, Hashable, Sendable, Identifiable {
 
     id = try container.decode(UUID.self, forKey: .id)
     phone = try container.decode(String.self, forKey: .phone)
+    hasPassword = try container.decodeIfPresent(Bool.self, forKey: .hasPassword) ?? true
     appleUserID = try container.decodeIfPresent(String.self, forKey: .appleUserID)
     name = try container.decodeIfPresent(String.self, forKey: .name)
     avatarURL = try container.decodeIfPresent(URL.self, forKey: .avatarURL)
@@ -67,6 +71,7 @@ public struct User: Codable, Hashable, Sendable, Identifiable {
     var container = encoder.container(keyedBy: CodingKeys.self)
 
     try container.encode(id, forKey: .id)
+    if !hasPassword { try container.encode(false, forKey: .hasPassword) }
     try container.encode(phone, forKey: .phone)
     try container.encodeIfPresent(appleUserID, forKey: .appleUserID)
     try container.encodeIfPresent(name, forKey: .name)
@@ -84,6 +89,7 @@ public struct User: Codable, Hashable, Sendable, Identifiable {
   private enum CodingKeys: String, CodingKey {
     case id
     case phone
+    case hasPassword
     case appleUserID = "appleUserId"
     case name
     case avatarURL = "avatarUrl"
