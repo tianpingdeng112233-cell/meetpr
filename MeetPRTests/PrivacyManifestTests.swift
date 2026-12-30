@@ -14,6 +14,7 @@ import Testing
   let expected: [String: Set<String>] = [
     "NSPrivacyCollectedDataTypeName": [functionality],
     "NSPrivacyCollectedDataTypeEmailAddress": [functionality],
+    "NSPrivacyCollectedDataTypePhoneNumber": [functionality],
     "NSPrivacyCollectedDataTypeHealth": [functionality],
     "NSPrivacyCollectedDataTypeFitness": [functionality],
     "NSPrivacyCollectedDataTypeEmailsOrTextMessages": [functionality],

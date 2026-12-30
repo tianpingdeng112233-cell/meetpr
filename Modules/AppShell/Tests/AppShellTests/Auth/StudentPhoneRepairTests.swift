@@ -158,7 +158,8 @@ struct StudentPhoneRepairTests {
         case "/me":
           let phone = error == "PHONE_NOT_BOUND" ? "null" : #""+8613800138001""#
           let body = """
-            {"user":{"id":"\(user.id)","phone":\(phone),"email":"lin@example.com","hasPassword":true}}
+            {"user":{"id":"\(user.id)","phone":\(phone),
+            "email":"lin@example.com","hasPassword":true}}
             """
           return APIResponse(data: Data(body.utf8), statusCode: 200)
         default:
