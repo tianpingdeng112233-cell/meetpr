@@ -105,7 +105,7 @@ private struct VideoMissingFileSheet: View {
     .onDisappear { importTask?.cancel() }
     #if os(iOS)
       .fullScreenCover(item: $trim) { session in
-        VideoTrimView(session: session, speedBadge: speed?.badge)
+        VideoTrimView(session: session, uploadsOnSave: true, speedBadge: speed?.badge)
       }
     #endif
   }
