@@ -17,7 +17,9 @@ public final class PhoneAccount {
 
   private var online: Bool?
   private var wasOffline = false
-  var canPrompt: Bool { needsPrompt && online == true && !wasOffline }
+  /// Only holds back the binding prompt. Chat must keep polling while someone types.
+  public var keyboardVisible = false
+  var canPrompt: Bool { needsPrompt && online == true && !wasOffline && !keyboardVisible }
 
   public func monitorConnectivity() async {
     let monitor = UploadNetworkMonitor()

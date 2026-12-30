@@ -225,6 +225,7 @@ extension GlobalLoginView {
   private func returnToLogin(_ number: String) {
     codeMode = !number.isEmpty
     if codeMode {
+      options.unlock()
       sms = StudentPhoneModel(.login)
       sms.account = number
     }

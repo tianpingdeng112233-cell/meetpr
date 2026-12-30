@@ -95,15 +95,18 @@ private struct StudentResetForm: View {
   }
 }
 
-/// Keep the options the student started with, even after they clear a field.
+/// A late "on" never replaces an email form in use. "Off" always wins, because
+/// phone requests can no longer succeed.
 struct PhoneFormMode {
   private var locked: Bool?
 
-  func offersPhone(enabled: Bool) -> Bool { locked ?? enabled }
+  func offersPhone(enabled: Bool) -> Bool { enabled && locked != false }
 
   mutating func update(enabled: Bool, hasInput: Bool) {
     if hasInput && locked == nil { locked = enabled }
   }
+
+  mutating func unlock() { locked = nil }
 }
 
 extension GlobalLoginViewModel {

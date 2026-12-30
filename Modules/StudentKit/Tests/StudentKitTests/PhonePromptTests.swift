@@ -126,6 +126,10 @@ func disabledPhoneFeatureKeepsPlanPriority(privacy: Bool) async {
   phone.needsPrompt = true
   await phone.connectionChanged(true)
   #expect(notes.phoneReady)
+  phone.keyboardVisible = true
+  #expect(!notes.phoneReady)
+  phone.keyboardVisible = false
+  #expect(notes.phoneReady)
   await phone.connectionChanged(false)
   #expect(!notes.phoneReady)
   notes.considerPhone(eligible: true, account: phone)

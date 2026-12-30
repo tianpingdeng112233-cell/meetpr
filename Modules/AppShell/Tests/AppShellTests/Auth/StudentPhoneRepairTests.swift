@@ -144,7 +144,9 @@ struct StudentPhoneRepairTests {
       mode.update(enabled: enabled, hasInput: enabled ? phone.hasInput : emailInput)
       phone.account = ""
       mode.update(enabled: !enabled, hasInput: false)
-      #expect(mode.offersPhone(enabled: !enabled) == enabled)
+      #expect(!mode.offersPhone(enabled: !enabled))
+      mode.unlock()
+      #expect(mode.offersPhone(enabled: true))
     }
   }
 

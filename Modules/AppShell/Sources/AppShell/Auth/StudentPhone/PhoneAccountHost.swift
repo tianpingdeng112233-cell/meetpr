@@ -10,14 +10,13 @@ struct PhoneAccountHost: ViewModifier {
   @Environment(Session.self) private var session
   @Environment(\.isStudentPresentationBlocked) private var blocked
   @State private var account = PhoneAccount()
-  @State private var keyboard = false
   @Environment(\.scenePhase) private var phase
 
   func body(content: Content) -> some View {
     if BuildConfig.buildTrack == .china {
       content
         .environment(account)
-        .environment(\.isStudentPresentationBlocked, blocked || account.dialog != nil || keyboard)
+        .environment(\.isStudentPresentationBlocked, blocked || account.dialog != nil)
         .allowsHitTesting(account.dialog == nil)
         .accessibilityHidden(account.dialog != nil)
         .overlay {
@@ -42,12 +41,12 @@ struct PhoneAccountHost: ViewModifier {
           .onReceive(
             NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)
           ) { _ in
-            keyboard = true
+            account.keyboardVisible = true
           }
           .onReceive(
             NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
           ) { _ in
-            keyboard = false
+            account.keyboardVisible = false
           }
         #endif
         .onChange(of: user, initial: true) { _, value in
