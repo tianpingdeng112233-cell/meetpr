@@ -24,8 +24,7 @@ struct UpdateSkipDemo: View {
           .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.MeetPR.gold500) }
         HStack {
           FinishOption(text: .addedCancel, action: {})
-          FinishOption(text: .skipSend, primary: true, action: {})
-            .opacity(count == 0 ? 0.4 : 1)
+          SkipSendLabel(enabled: count > 0)
             .updateTap(progress, 0.42, 0.51, 0.57)
         }
         .buttonStyle(.plain).font(.headline)

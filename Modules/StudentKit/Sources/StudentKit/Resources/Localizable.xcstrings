@@ -329,19 +329,19 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "点「跳过这天」，写一下原因，再点「发给教练」"
+            "value": "点「跳过这天」，写一下原因\n点「发给教练」"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "點「跳過這天」，寫一下原因，再點「發給教練」"
+            "value": "點「跳過這天」，寫一下原因\n點「發給教練」"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap “Skip this day”, write a reason, then tap “Send to coach”."
+            "value": "Tap “Skip this day” and write a reason.\nTap “Send to coach”."
           }
         }
       }

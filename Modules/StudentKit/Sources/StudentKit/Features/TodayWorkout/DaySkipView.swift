@@ -77,6 +77,21 @@ struct DaySkipPresentation: ViewModifier {
   }
 }
 
+struct SkipSendLabel: View {
+  let enabled: Bool
+
+  var body: some View {
+    Text(StudentStrings.localized(.skipSend))
+      .fixedSize(horizontal: false, vertical: true)
+      .multilineTextAlignment(.center)
+      .padding(MeetPRSpacing.space2)
+      .frame(maxWidth: .infinity, minHeight: 50)
+      .foregroundStyle(enabled ? Color.MeetPR.inkOnCTAFill : Color.MeetPR.textMuted)
+      .background(enabled ? Color.MeetPR.gold500 : Color.MeetPR.bgStack, in: .capsule)
+      .contentShape(.capsule)
+  }
+}
+
 private struct DaySkipDialog: View {
   @Bindable var session: DaySkipSession
   let date: Date
@@ -100,21 +115,8 @@ private struct DaySkipDialog: View {
         }
         HStack(spacing: 10) {
           FinishOption(text: .addedCancel, action: session.cancel)
-          Button(action: send) {
-            Text(StudentStrings.localized(.skipSend))
-              .fixedSize(horizontal: false, vertical: true)
-              .multilineTextAlignment(.center)
-              .padding(MeetPRSpacing.space2)
-              .frame(maxWidth: .infinity, minHeight: 50)
-              .foregroundStyle(
-                session.canSend ? Color.MeetPR.inkOnCTAFill : Color.MeetPR.textMuted
-              )
-              .background(
-                session.canSend ? Color.MeetPR.gold500 : Color.MeetPR.bgStack, in: .capsule
-              )
-              .contentShape(.capsule)
-          }
-          .disabled(!session.canSend)
+          Button(action: send) { SkipSendLabel(enabled: session.canSend) }
+            .disabled(!session.canSend)
         }
         .font(.headline)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)

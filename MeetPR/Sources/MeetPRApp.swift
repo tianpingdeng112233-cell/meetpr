@@ -572,7 +572,10 @@ private func demoStudentPlans(store: InMemoryPlanStore) -> any StudentPlanReposi
   #if DEMO_MODE && DEMO_USER_STUDENT
     if ProcessInfo.processInfo.arguments.contains("-demo-day-skip") {
       let seed = [StudentDemoSeed.studentID: StudentDemoSeed.daySkipPlan()]
-      return InMemoryStudentPlanRepository(store: InMemoryPlanStore(seed: seed), demoDaySkip: true)
+      return InMemoryStudentPlanRepository(
+        store: InMemoryPlanStore(seed: seed),
+        showsUpdateNotes: ProcessInfo.processInfo.arguments.contains("-update-notes"),
+        demoDaySkip: true)
     }
     if ProcessInfo.processInfo.arguments.contains("-update-notes") {
       return InMemoryStudentPlanRepository(store: store, showsUpdateNotes: true)
