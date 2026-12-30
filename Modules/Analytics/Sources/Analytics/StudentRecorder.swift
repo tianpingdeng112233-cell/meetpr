@@ -15,7 +15,7 @@ public enum StudentAction: String, Sendable {
     "preset_sec", "start_sec", "delta_sec", "setting", "is_enabled", "lens", "duration_ms",
     "edge", "removed", "send_id", "attachment_id", "entry", "feedback_id", "marker_id",
     "open_id", "phase", "message_id", "client_id", "visit_id", "coverage", "attachment",
-    "is_logged", "total", "visible",
+    "is_logged", "total", "visible", "fps",
   ]
 }
 

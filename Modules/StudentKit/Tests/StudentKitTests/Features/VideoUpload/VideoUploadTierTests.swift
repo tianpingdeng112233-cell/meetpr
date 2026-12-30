@@ -87,6 +87,98 @@ func backgroundSpeedSampleExcludesPausedTime(elapsed: Int) async throws {
     return try #require(String(data: data, encoding: .utf8))
   }
 
+  private func makeFrameRateClip(_ url: URL, fps: Int, bitrate: String) throws {
+    _ = try runMediaTool(
+      "ffmpeg",
+      arguments: [
+        "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=\(fps)",
+        "-t", "3", "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast",
+        "-bf", "0", "-g", "\(fps)", "-b:v", bitrate, url.path,
+      ])
+  }
+
+  @Test(.enabled(if: mediaTool("ffmpeg") != nil))
+  @MainActor func deliveryConfirmUsesOnlySourceMetadataReadyAtTap() async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let camera = directory.appending(path: "camera.mp4")
+    let album = directory.appending(path: "album.mp4")
+    try makeFrameRateClip(camera, fps: 60, bitrate: "2300k")
+    try makeFrameRateClip(album, fps: 30, bitrate: "2300k")
+
+    let events = EventSample()
+    let submission = VideoSubmission(
+      studentID: UUID(), target: nil, observer: { _ in (UUID(), events.recorder) })
+    await submission.preloadFrameRate(from: camera)
+    submission.confirm(sourceURL: camera)
+    let first = try #require(events.props("delivery").first)
+    #expect(first["source"] == .enumCase("camera"))
+    #expect(first["fps"] == .enumCase("60"))
+    _ = submission.consume()
+
+    let trim = VideoTrimSession(
+      sourceURL: album, maxDurationSeconds: 120, source: .album, recorder: nil,
+      submission: submission, onSave: { _ in }, onCancel: {}, onFailure: {})
+    trim.confirmUpload()
+    let early = try #require(events.props("delivery").last)
+    #expect(early["source"] == .enumCase("album"))
+    #expect(early["fps"] == .enumCase("unknown"))
+    await trim.preloadFrameRate()
+    trim.confirmUpload()
+    #expect(events.props("delivery") == [first, early])
+    _ = submission.consume()
+
+    trim.confirmUpload()
+    let ready = try #require(events.props("delivery").last)
+    #expect(ready["source"] == .enumCase("album"))
+    #expect(ready["fps"] == .enumCase("30"))
+    #expect(ready["send_id"] != early["send_id"])
+    #expect(trim.saved(editedVideoPath: camera.path))
+    #expect(events.props("delivery") == [first, early, ready])
+  }
+
+  @Test(.enabled(if: mediaTool("ffmpeg") != nil && mediaTool("ffprobe") != nil))
+  func normalUploadPreservesTrimmedFrameRate() async throws {
+    try await checkNormalUpload(fps: 60, bitrate: "2300k", decision: .passthrough)
+    try await checkNormalUpload(fps: 60, bitrate: "8000k", decision: .transcode)
+    try await checkNormalUpload(fps: 30, bitrate: "2300k", decision: .passthrough)
+  }
+
+  private func checkNormalUpload(
+    fps: Int, bitrate: String, decision: VideoExportDecision
+  ) async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = directory.appending(path: "source.mp4")
+    let result = directory.appending(path: "normal.mp4")
+    try makeFrameRateClip(source, fps: fps, bitrate: bitrate)
+    var range = VideoTrimSelection(sourceDurationSeconds: 3, maxDurationSeconds: 120)
+    range.moveStart(to: 1)
+    range.moveEnd(to: 2)
+    let clip = try await PassthroughVideoTrimExporter().export(sourceURL: source, selection: range)
+    defer { try? FileManager.default.removeItem(at: clip) }
+    let asset = AVURLAsset(url: clip)
+    let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+    let exporter = AVFoundationVideoExporter()
+    #expect(try await exporter.exportDecision(videoTrack: track, audioTrack: nil) == decision)
+    try await exporter.exportForUpload(from: clip, to: result)
+    for file in [clip, result] {
+      let stream = try runMediaTool(
+        "ffprobe",
+        arguments: [
+          "-v", "error", "-select_streams", "v:0", "-show_entries",
+          "stream=codec_name,width,height,avg_frame_rate,bit_rate", "-of", "compact", file.path,
+        ])
+      print("[148]", decision, file == clip ? "trim" : "normal", stream)
+      #expect(stream.contains("avg_frame_rate=\(fps)/1"))
+    }
+    let before = try await compressedSampleFingerprints(at: clip, mediaType: .video)
+    let after = try await compressedSampleFingerprints(at: result, mediaType: .video)
+    #expect((before == after) == (decision == .passthrough))
+  }
+
   @Test(.enabled(if: mediaTool("ffmpeg") != nil && mediaTool("ffprobe") != nil))
   func exportRealLowRendition() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

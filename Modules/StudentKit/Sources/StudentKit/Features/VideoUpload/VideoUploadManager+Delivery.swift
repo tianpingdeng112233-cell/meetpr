@@ -1,11 +1,15 @@
 import Analytics
 import CoreModels
 import Foundation
+import Networking
 
 extension VideoUploadManager {
   typealias DeliveryObserver = @Sendable (UUID) -> (UUID, StudentRecorder)?
 
-  func observeDeliveries(_ observe: @escaping DeliveryObserver) {
+  func observeDeliveries(
+    buildTrack: MeetPRBuildTrack = BuildConfig.buildTrack, _ observe: @escaping DeliveryObserver
+  ) {
+    deliveryBuildTrack = buildTrack
     deliveryObserver = observe
   }
 
@@ -34,6 +38,8 @@ extension VideoUploadManager {
     props["set_log_id"] = log.map(AnalyticsValue.id)
     props["plan_exercise_id"] = slot.map { .id($0.planExerciseID) }
     if let slot, slot.setIndex >= 0 { props["set_index"] = .int(slot.setIndex) }
+    VideoSubmission.addVideoProperties(
+      to: &props, source: .album, fps: .unknown, buildTrack: deliveryBuildTrack)
     UserDefaults.standard.set(sendID.uuidString, forKey: deliveryKey(owner, id))
     recorder.record(.delivery, props)
   }

@@ -82,7 +82,13 @@ final class VideoTrimSession: Identifiable {
   let maxDurationSeconds: TimeInterval
 
   let submission: VideoSubmission?
-  func confirmUpload() { submission?.confirm() }
+  private let source: TrimMeasurement.Source
+
+  @MainActor func preloadFrameRate() async {
+    await submission?.preloadFrameRate(from: sourceURL)
+  }
+
+  func confirmUpload() { submission?.confirm(source: source, sourceURL: sourceURL) }
 
   let measure: TrimMeasurement?
   private let completion: VideoTrimCompletion
@@ -99,6 +105,7 @@ final class VideoTrimSession: Identifiable {
     self.sourceURL = sourceURL
     self.maxDurationSeconds = maxDurationSeconds
     self.submission = submission
+    self.source = source
     let measure = TrimMeasurement(source: source, recorder: recorder)
     self.measure = measure
     completion = VideoTrimCompletion(sourceURL: sourceURL) { outcome in

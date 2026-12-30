@@ -1,5 +1,6 @@
 import Analytics
 import Foundation
+import Networking
 
 /// Created with the business target, before export. No telemetry exists until
 /// the student confirms upload and the current login permits observation.
@@ -27,13 +28,17 @@ final class VideoSubmission: @unchecked Sendable {
   @MainActor var speedRecord: BarSpeedRecord?
   private let studentID: UUID
   private let target: Target?
+  private let buildTrack: MeetPRBuildTrack
   private let observer: VideoUploadManager.DeliveryObserver
   private let lock = NSLock()
   private var receipt: Receipt?
   private var isConfirmed = false
+  private var preloadRequestID = 0
+  private var preview: (url: URL, fps: VideoDeliveryFrameRate)?
 
   init(
     studentID: UUID, target: Target?, speedSet: BarSpeedSet? = nil,
+    buildTrack: MeetPRBuildTrack = BuildConfig.buildTrack,
     observer: @escaping VideoUploadManager.DeliveryObserver = {
       Analytics.shared.deliveryRecorder(for: $0)
     }
@@ -41,10 +46,32 @@ final class VideoSubmission: @unchecked Sendable {
     self.speedSet = BarSpeedAccess.enabled ? speedSet : nil
     self.studentID = studentID
     self.target = target
+    self.buildTrack = buildTrack
     self.observer = observer
   }
 
-  func confirm() {
+  // A submission can outlive a retake or a new album selection.
+  func preloadFrameRate(
+    from url: URL,
+    read: @Sendable (URL) async -> VideoDeliveryFrameRate = {
+      await VideoDeliveryFrameRate.read(from: $0)
+    }
+  ) async {
+    guard buildTrack == .china, !Task.isCancelled else { return }
+    let requestID = lock.withLock {
+      preloadRequestID += 1
+      preview = nil
+      return preloadRequestID
+    }
+    let fps = await read(url)
+    lock.withLock {
+      guard requestID == preloadRequestID, !Task.isCancelled else { return }
+      preview = (url, fps)
+    }
+  }
+
+  // Direct use of a recording bypasses trim. Trim sessions supply their own source.
+  func confirm(source: TrimMeasurement.Source = .camera, sourceURL: URL? = nil) {
     lock.withLock {
       guard !isConfirmed else { return }
       isConfirmed = true
@@ -61,8 +88,19 @@ final class VideoSubmission: @unchecked Sendable {
       props["exercise_id"] = target?.exerciseID.map(AnalyticsValue.id)
       props["set_log_id"] = target?.logID.map(AnalyticsValue.id)
       if let target, target.index >= 0 { props["set_index"] = .int(target.index) }
+      let fps = preview.flatMap { $0.url == sourceURL ? $0.fps : nil } ?? .unknown
+      Self.addVideoProperties(to: &props, source: source, fps: fps, buildTrack: buildTrack)
       recorder.record(.delivery, props)
     }
+  }
+
+  static func addVideoProperties(
+    to props: inout StudentProperties, source: TrimMeasurement.Source,
+    fps: VideoDeliveryFrameRate, buildTrack: MeetPRBuildTrack
+  ) {
+    guard buildTrack == .china else { return }
+    props["source"] = .enumCase(source.rawValue)
+    props["fps"] = .enumCase(fps.rawValue)
   }
 
   func consume() -> Receipt? {
