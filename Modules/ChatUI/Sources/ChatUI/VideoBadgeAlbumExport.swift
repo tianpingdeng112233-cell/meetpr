@@ -18,7 +18,10 @@ public final class VideoBadgeAlbumExport {
     start(badge: badge) { sourceURL }
   }
 
-  public func start(badge: VideoBadgeInfo, source: @escaping @MainActor () async throws -> URL) {
+  public func start(
+    badge: VideoBadgeInfo, onSaved: (@MainActor () -> Void)? = nil,
+    source: @escaping @MainActor () async throws -> URL
+  ) {
     #if os(iOS)
       guard !isExporting else { return }
       isExporting = true
@@ -40,9 +43,13 @@ public final class VideoBadgeAlbumExport {
           try Task.checkCancellation()
           try await VideoBadgePhotoLibrary.save(outputURL)
           try Task.checkCancellation()
-          showingSavedToast = true
-          try? await Task.sleep(for: .seconds(2.5))
-          showingSavedToast = false
+          if let onSaved {
+            onSaved()
+          } else {
+            showingSavedToast = true
+            try? await Task.sleep(for: .seconds(2.5))
+            showingSavedToast = false
+          }
         } catch is CancellationError {
           showingSavedToast = false
         } catch VideoBadgePhotoLibraryError.permissionDenied {
@@ -61,34 +68,41 @@ public final class VideoBadgeAlbumExport {
 
 public struct VideoBadgeSaveButton: View {
   let isExporting: Bool
+  let savedLabel: String?
   let action: () -> Void
 
-  public init(isExporting: Bool, action: @escaping () -> Void) {
+  public init(isExporting: Bool, savedLabel: String? = nil, action: @escaping () -> Void) {
     self.isExporting = isExporting
+    self.savedLabel = savedLabel
     self.action = action
   }
 
   public var body: some View {
     Button(action: action) {
-      Group {
-        if isExporting {
-          ProgressView()
-            .tint(.white)
-        } else {
-          Image(systemName: "arrow.down.to.line")
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white)
+      HStack(spacing: MeetPRSpacing.xs) {
+        if let savedLabel {
+          Text(savedLabel).font(.caption.bold()).lineLimit(1)
+        }
+        Group {
+          if isExporting {
+            ProgressView()
+              .tint(.white)
+          } else {
+            Image(systemName: savedLabel == nil ? "arrow.down.to.line" : "checkmark")
+              .font(.system(size: 14, weight: .semibold))
+              .foregroundStyle(.white)
+          }
+        }
+        .frame(width: 36, height: 36)
+        .background(.ultraThinMaterial, in: .circle)
+        .overlay {
+          Circle().stroke(Color.white.opacity(0.18), lineWidth: 1)
         }
       }
-      .frame(width: 36, height: 36)
-      .background(.ultraThinMaterial, in: .circle)
-      .overlay {
-        Circle().stroke(Color.white.opacity(0.18), lineWidth: 1)
-      }
     }
-    .disabled(isExporting)
+    .disabled(isExporting || savedLabel != nil)
     .accessibilityLabel(
-      isExporting ? ChatStrings.videoExporting : ChatStrings.videoExport
+      savedLabel ?? (isExporting ? ChatStrings.videoExporting : ChatStrings.videoExport)
     )
     .accessibilityIdentifier("feedback.video.export")
   }

@@ -6,7 +6,8 @@ extension VideoUploadManager {
   /// local failure, never permission to dispose of the student's recording.
   func retainForSet(
     sourceURL: URL, draftID: UUID, studentID: UUID, trainingDate: Date,
-    slot: VideoAttachment.SetSlot? = nil, receipt: VideoSubmission.Receipt? = nil
+    slot: VideoAttachment.SetSlot? = nil, receipt: VideoSubmission.Receipt? = nil,
+    handoff: BarSpeedHandoff? = nil
   ) async throws -> VideoAttachment {
     let id = UUID()
     retainReceipt(receipt, id: id, student: studentID)
@@ -17,13 +18,13 @@ extension VideoUploadManager {
       try await self.performRetainForSet(
         id: id,
         sourceURL: sourceURL, draftID: draftID, studentID: studentID, trainingDate: trainingDate,
-        slot: slot)
+        slot: slot, handoff: handoff)
     }
   }
 
   private func performRetainForSet(
     id: UUID, sourceURL: URL, draftID: UUID, studentID: UUID, trainingDate: Date,
-    slot: VideoAttachment.SetSlot? = nil
+    slot: VideoAttachment.SetSlot? = nil, handoff: BarSpeedHandoff? = nil
   ) async throws -> VideoAttachment {
     retainingSourceRecordIDs.insert(id)
     defer { retainingSourceRecordIDs.remove(id) }
@@ -53,6 +54,9 @@ extension VideoUploadManager {
       let record = pending
     #endif
     try await repository.save(record)
+    #if MEETPR_VBT
+      updateSpeed(handoff, for: record, replacing: false)
+    #endif
     broadcast(.updated(record, progress: 0))
     await requestNetworkWake(for: studentID, after: 5)
     return record
@@ -98,6 +102,9 @@ extension VideoUploadManager {
     record.status = .pending
     try await repository.save(record)
     try requirePendingBindingContext(recordID: recordID, generation: generation)
+    #if MEETPR_VBT
+      scheduleSpeedWork { [record] in try await $0.bind(record) }
+    #endif
     broadcast(.removed(setLogID: oldKey, attachmentID: recordID))
     broadcast(.updated(record, progress: 0))
     for previous in peers

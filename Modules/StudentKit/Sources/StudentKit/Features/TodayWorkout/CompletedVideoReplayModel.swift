@@ -18,6 +18,9 @@ final class CompletedVideoReplayModel {
   @ObservationIgnored private var deletedReplayVideoIDs: Set<UUID> = []
   var selected: Request?
   let feedback: FeedbackInboxViewModel?
+  #if MEETPR_VBT
+    private var owner: UUID?
+  #endif
   private let services: VideoUploadServices
   let allowsRetry: Bool
   @ObservationIgnored nonisolated(unsafe) private var observer: Task<Void, Never>?
@@ -33,6 +36,9 @@ final class CompletedVideoReplayModel {
   var local: [VideoAttachment] { Array(attachments.values) }
 
   func load(studentID: UUID) async {
+    #if MEETPR_VBT
+      owner = studentID
+    #endif
     if observer == nil {
       let events = await services.manager.events()
       if let stored = try? await services.manager.repository.fetchAll(studentID: studentID) {
@@ -81,6 +87,18 @@ final class CompletedVideoReplayModel {
     case .remote(let id): remoteID = id
     }
     return CompletedSetVideo.latestFeedback(videoID: remoteID, items: feedback?.items ?? [])
+  }
+
+  func speedReplay(for video: CompletedSetVideo) async -> BarSpeedReplay? {
+    #if MEETPR_VBT
+      guard let owner else { return nil }
+      switch video {
+      case .local(let id), .remote(let id):
+        return await services.manager.barSpeedReplay(student: owner, video: id)
+      }
+    #else
+      return nil
+    #endif
   }
 
   func source(for video: CompletedSetVideo) async throws -> VideoAttachmentPlaybackSource {

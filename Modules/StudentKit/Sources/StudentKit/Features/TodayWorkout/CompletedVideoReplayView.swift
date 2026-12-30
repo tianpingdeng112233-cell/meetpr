@@ -7,6 +7,7 @@ struct CompletedVideoReplayView: View {
   let model: CompletedVideoReplayModel
   let request: CompletedVideoReplayModel.Request
   @State private var playback = SetEntryVideoPlayer(preservesPlaybackIntentOnFailure: true)
+  @State private var speedReplay: BarSpeedReplay?
   @State private var errorMessage: String?
   @State private var visit: FeedbackVisit?
   @State private var shownReview: UUID?
@@ -24,6 +25,7 @@ struct CompletedVideoReplayView: View {
           VStack(spacing: 0) {
             SetEntryVideoPlayerView(
               playback: playback, badge: request.badge, trainingReplay: true,
+              speedReplay: speedReplay,
               replaySource: { _ in try await model.freshURL(for: request.video) },
               playbackMessage: errorMessage
                 ?? (playback.hasError && automaticallyRetried && !isRefreshing
@@ -54,7 +56,7 @@ struct CompletedVideoReplayView: View {
           }
         } else {
           SetEntryVideoPlayerView(
-            playback: playback, badge: request.badge, readOnly: true,
+            playback: playback, badge: request.badge, readOnly: true, speedReplay: speedReplay,
             showsPlaybackError: automaticallyRetried && !isRefreshing,
             onClose: { dismiss() },
             onReview: model.review(for: request.video) == nil
@@ -91,6 +93,12 @@ struct CompletedVideoReplayView: View {
       }
     }
     .task { await load() }
+    #if MEETPR_VBT
+      .task(id: request.id) {
+        let result = await model.speedReplay(for: request.video)
+        if !Task.isCancelled { speedReplay = result }
+      }
+    #endif
     .onChange(of: playback.hasError) { _, failed in
       guard failed, !automaticallyRetried else { return }
       automaticallyRetried = true

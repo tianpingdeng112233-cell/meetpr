@@ -8,11 +8,13 @@ import SwiftUI
 @available(iOS 17.0, macOS 14.0, *)
 struct VideoAttachmentSection: View {
   @State private var submission: VideoSubmission
+  let speedSet: BarSpeedSet?
   let draftID: UUID
   let slot: VideoAttachment.SetSlot?
   let studentID: UUID
   let trainingDate: Date
   let videoViewModel: VideoAttachmentViewModel
+  @State private var speedReplay: BarSpeedReplay?
   @State private var albumSaveFailed = false
   let badge: VideoBadgeInfo?
   let playback: SetEntryVideoPlayer
@@ -43,10 +45,7 @@ struct VideoAttachmentSection: View {
   @State private var isPreparing = false
   @State private var importTask: Task<Void, Never>?
 
-  private enum PendingSource {
-    case camera
-    case library
-  }
+  private enum PendingSource { case camera, library }
 
   init(
     draftID: UUID, target: VideoSubmission.Target? = nil,
@@ -55,12 +54,14 @@ struct VideoAttachmentSection: View {
     trainingDate: Date,
     videoViewModel: VideoAttachmentViewModel,
     badge: VideoBadgeInfo? = nil,
-    playback: SetEntryVideoPlayer,
+    playback: SetEntryVideoPlayer, speedSet: BarSpeedSet? = nil,
     initialSetLogID: UUID?,
     resolveSetLogID: @escaping @MainActor () async -> UUID?,
     onWillPick: (() -> Void)? = nil, replay: VideoReplayContext? = nil
   ) {
-    _submission = State(initialValue: VideoSubmission(studentID: studentID, target: target))
+    _submission = State(
+      initialValue: VideoSubmission(studentID: studentID, target: target, speedSet: speedSet))
+    self.speedSet = speedSet
     self.draftID = draftID
     self.slot = slot
     self.studentID = studentID
@@ -107,6 +108,7 @@ struct VideoAttachmentSection: View {
           stage: {
             SetEntryVideoPlayerView(
               playback: playback, badge: badge, trainingReplay: true,
+              speedReplay: speedReplay?.video == record.id ? speedReplay : nil,
               replaySource: { [videoViewModel] id in
                 try await videoViewModel.playbackSource(attachmentID: id, trainingReplay: true)?.url
               },
@@ -114,6 +116,9 @@ struct VideoAttachmentSection: View {
               onClose: replay.close, retry: retryPlayback)
           }
         )
+        #if MEETPR_VBT
+          .dynamicTypeSize(...(speedReplay == nil ? DynamicTypeSize.accessibility5 : .xxLarge))
+        #endif
         .overlay(alignment: .bottom) {
           if let failure = deletionFailure(record.id) ?? message {
             Text(failure).font(.footnote).foregroundStyle(.white).padding()
@@ -131,6 +136,12 @@ struct VideoAttachmentSection: View {
         ) { _, deleted in
           if deleted { replay.close() }
         }
+        #if MEETPR_VBT
+          .task(id: "\(record.id)-\(playbackLoadRevision)") {
+            let result = await videoViewModel.manager.barSpeedReplay(record)
+            if !Task.isCancelled { speedReplay = result }
+          }
+        #endif
         .onChange(of: rowState, initial: true) { _, newRow in
           if let newRow { lastReplayRow = newRow }
         }
@@ -173,14 +184,12 @@ struct VideoAttachmentSection: View {
           guard let replay else { return true }
           return replay.canEdit() && rowState?.attachment.id == id
         },
-        context: { _ in
-          [
-            badge?.exerciseName,
-            badge?.setOrdinal.map { HistoryEntriesView.setLabel(forZeroBasedIndex: $0 - 1) },
-          ].compactMap { $0 }.joined(
-            separator: " · ")
-        },
+        speedContext: { BarSpeedReplacement(video: $0, set: speedSet, badge: badge) },
+        context: { _ in badge?.missingVideoLabel ?? "" },
         onRestored: {
+          #if MEETPR_VBT
+            speedReplay = nil
+          #endif
           if replay != nil { reloadRestoredVideo() }
           if let record = rowState?.attachment, record.pendingDraftID != nil {
             await videoViewModel.retryPending(
@@ -241,15 +250,14 @@ struct VideoAttachmentSection: View {
           startVisit: { CameraVisit(slot: slot, log: resolvedSetLogID ?? initialSetLogID) }
         )
       }
-      .fullScreenCover(
-        item: $libraryVideoToTrim,
-        onDismiss: finishLibraryTrimPresentation
-      ) { session in
-        VideoTrimView(session: session, uploadsOnSave: true)
+      .fullScreenCover(item: $libraryVideoToTrim, onDismiss: finishLibraryTrimPresentation) {
+        VideoTrimView(session: $0, uploadsOnSave: true, speedBadge: badge)
       }
     #endif
   }
+}
 
+extension VideoAttachmentSection {
   private var presentationState: VideoAttachmentV3State {
     VideoAttachmentV3State.resolve(
       status: currentRecord.map {
@@ -268,11 +276,6 @@ struct VideoAttachmentSection: View {
     #endif
   }
 
-}
-
-// MARK: - Actions
-
-extension VideoAttachmentSection {
   private func requestPick(_ source: PendingSource) {
     guard !isPreparing, activeLibraryTrimSession == nil, libraryVideoToTrim == nil else { return }
     clearDeletionFailure()
@@ -362,7 +365,7 @@ extension VideoAttachmentSection {
     }
     await videoViewModel.attach(
       sourceURL: sourceURL, draftID: draftID, studentID: studentID,
-      trainingDate: trainingDate, slot: slot, receipt: submission.consume(),
+      trainingDate: trainingDate, slot: slot, receipt: submission.consume(), speed: submission,
       resolveSetLogID: { await ensureSetLogID() })
     finishPreparation()
     if videoViewModel.processingFailureMessage(forDraftID: draftID) == nil {

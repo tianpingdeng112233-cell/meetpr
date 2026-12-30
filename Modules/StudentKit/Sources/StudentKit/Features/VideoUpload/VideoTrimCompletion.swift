@@ -32,8 +32,9 @@ final class VideoTrimCompletion: @unchecked Sendable {
   }
 
   @discardableResult
-  func saved(editedVideoPath: String) -> Bool {
+  func saved(editedVideoPath: String, beforeHandoff: () -> Void = {}) -> Bool {
     finish {
+      beforeHandoff()
       let editedURL = URL(fileURLWithPath: editedVideoPath)
       if editedURL != sourceURL {
         try? FileManager.default.removeItem(at: sourceURL)
@@ -80,7 +81,7 @@ final class VideoTrimSession: Identifiable {
   let sourceURL: URL
   let maxDurationSeconds: TimeInterval
 
-  private let submission: VideoSubmission?
+  let submission: VideoSubmission?
   func confirmUpload() { submission?.confirm() }
 
   let measure: TrimMeasurement?
@@ -142,7 +143,7 @@ final class VideoTrimSession: Identifiable {
   /// on the main actor; the export itself suspends off it.
   @MainActor
   func exportTrim(
-    selection: VideoTrimSelection,
+    selection: VideoTrimSelection, measurement: BarSpeedRecord? = nil,
     using exporter: any VideoTrimExporting = PassthroughVideoTrimExporter()
   ) async {
     do {
@@ -156,7 +157,12 @@ final class VideoTrimSession: Identifiable {
       }
       // Dismissal may have claimed the session while the export ran; the
       // orphaned output is ours to delete in that case.
-      if !saved(editedVideoPath: outputURL.path) {
+      let accepted = completion.saved(editedVideoPath: outputURL.path) {
+        #if MEETPR_VBT
+          submission?.speedRecord = measurement
+        #endif
+      }
+      if !accepted {
         try? FileManager.default.removeItem(at: outputURL)
       }
     } catch is CancellationError {

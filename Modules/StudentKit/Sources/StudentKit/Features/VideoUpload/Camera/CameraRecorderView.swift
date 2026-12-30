@@ -182,6 +182,7 @@
       ) { session in
         VideoTrimView(
           session: session, uploadsOnSave: allDayFlow,
+          speedBadge: submission.speedSet == nil ? nil : badge(),
           recordingBadge: controller.phase == .review ? badge() : nil,
           albumPreference: controller.phase == .review && allDayFlow
             ? saveToggleBinding(using: trimPermissionPrompt) : nil

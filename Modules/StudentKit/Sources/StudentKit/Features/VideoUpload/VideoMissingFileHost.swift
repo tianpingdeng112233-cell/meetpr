@@ -1,3 +1,4 @@
+import ChatUI
 import CoreModels
 import DesignSystem
 import PhotosUI
@@ -8,6 +9,7 @@ struct VideoMissingFileHost: ViewModifier {
   var enabled = true
   var attachmentID: UUID?
   var canRestore: @MainActor (UUID) -> Bool = { _ in true }
+  var speedContext: @MainActor (VideoAttachment) -> BarSpeedReplacement? = { _ in nil }
   let context: (VideoAttachment) -> String
   var onDismiss: () -> Void = {}
   var onRestored: () async -> Void = {}
@@ -28,7 +30,9 @@ struct VideoMissingFileHost: ViewModifier {
       })
   }
 
-  @MainActor func restore(_ record: VideoAttachment, from url: URL) async {
+  @MainActor func restore(_ record: VideoAttachment, from url: URL, speed: VideoSubmission? = nil)
+    async
+  {
     guard presented.wrappedValue?.id == record.id, canRestore(record.id),
       attachmentID == nil || model.beginReplayAction(record.id)
     else {
@@ -36,7 +40,8 @@ struct VideoMissingFileHost: ViewModifier {
       return
     }
     defer { if let attachmentID { model.endReplayAction(attachmentID) } }
-    if await model.restoreMissingVideo(record, sourceURL: url), canRestore(record.id) {
+    if await model.restoreMissingVideo(record, sourceURL: url, speed: speed), canRestore(record.id)
+    {
       await onRestored()
     }
   }
@@ -48,7 +53,8 @@ struct VideoMissingFileHost: ViewModifier {
     ) { record in
       VideoMissingFileSheet(
         record: record, context: context(record), model: model,
-        onRestore: { await restore(record, from: $0) })
+        speed: BarSpeedAccess.enabled ? speedContext(record) : nil,
+        onRestore: { await restore(record, from: $0, speed: $1) })
     }
   }
 }
@@ -57,7 +63,8 @@ private struct VideoMissingFileSheet: View {
   let record: VideoAttachment
   let context: String
   let model: VideoAttachmentViewModel
-  let onRestore: (URL) async -> Void
+  let speed: BarSpeedReplacement?
+  let onRestore: (URL, VideoSubmission?) async -> Void
   @State private var item: PhotosPickerItem?
   @State private var isImporting = false
   @State private var importTask: Task<Void, Never>?
@@ -98,7 +105,7 @@ private struct VideoMissingFileSheet: View {
     .onDisappear { importTask?.cancel() }
     #if os(iOS)
       .fullScreenCover(item: $trim) { session in
-        VideoTrimView(session: session, uploadsOnSave: true)
+        VideoTrimView(session: session, uploadsOnSave: true, speedBadge: speed?.badge)
       }
     #endif
   }
@@ -120,6 +127,7 @@ private struct VideoMissingFileSheet: View {
       #if os(iOS)
         trim = VideoTrimSession(
           sourceURL: movie.url, maxDurationSeconds: model.maxDurationSeconds,
+          submission: speed?.submission,
           onSave: { url in
             trim = nil
             Task { await restore(url) }
@@ -145,7 +153,16 @@ private struct VideoMissingFileSheet: View {
   }
 
   private func restore(_ url: URL) async {
-    await onRestore(url)
+    await onRestore(url, speed?.submission)
     isImporting = false
+  }
+}
+
+extension VideoBadgeInfo {
+  @MainActor var missingVideoLabel: String {
+    [
+      exerciseName,
+      setOrdinal.map { HistoryEntriesView.setLabel(forZeroBasedIndex: $0 - 1) },
+    ].compactMap { $0 }.joined(separator: " · ")
   }
 }

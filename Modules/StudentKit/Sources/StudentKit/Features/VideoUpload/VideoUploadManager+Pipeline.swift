@@ -248,6 +248,11 @@ extension VideoUploadManager {
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)
     delivery("linked", uploaded)
     broadcast(.updated(uploaded, progress: nil))
+    #if MEETPR_VBT
+      scheduleSpeedWork { [uploaded] in
+        try await $0.link(student: uploaded.studentID, video: uploaded.id, remote: remoteID)
+      }
+    #endif
     _ = await removeLocalFileOrPersistCleanupIntent(at: lowURL(for: record))
     _ = await removeRetainedSourceFilesOrPersistCleanupIntent(recordID: record.id)
     try requireLiveWakeContextIfPresent(recordID: record.id, generation: wakeGeneration)

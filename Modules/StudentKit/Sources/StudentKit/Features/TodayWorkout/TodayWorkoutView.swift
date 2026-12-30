@@ -252,6 +252,11 @@ public struct TodayWorkoutView: View {
       .sheet(isPresented: $showsTargetEditor, onDismiss: workoutModalDidDismiss) {
         if let meetResults { TargetMeetEditorSheet(store: meetResults) }
       }
+      #if MEETPR_VBT
+        .alert(SpeedCopy.saveFailed.text, isPresented: $videoViewModel.speedSaveFailed) {
+          Button(SpeedCopy.okay.text) {}
+        }
+      #endif
       .alert(StudentStrings.localized(.cameraRecorderView013), isPresented: $albumSaveFailed) {
         Button(DesignSystemStrings.done) {}
       }
@@ -435,6 +440,15 @@ public struct TodayWorkoutView: View {
     .modifier(
       VideoMissingFileHost(
         model: videoViewModel, enabled: editing == nil,
+        speedContext: { video in
+          let draft =
+            videoViewModel.matchingDraft(for: video, in: viewModel)
+            ?? viewModel.currentDrafts?.first(where: { $0.loggedSetID == video.setLogID })
+          guard let row = draft else { return nil }
+          return BarSpeedReplacement(
+            video: video, set: viewModel.barSpeedSet(row, student: studentID), badge: row.videoBadge
+          )
+        },
         context: missingVideoContext,
         onDismiss: workoutModalDidDismiss,
         onRestored: {
@@ -1269,7 +1283,9 @@ public struct TodayWorkoutView: View {
     let target = DirectCameraTarget(
       id: draft.id, trainingDate: selectedTrainingDate, slot: draft.pendingVideoSlot,
       badge: draft.videoBadge,
-      submission: VideoSubmission(studentID: studentID, target: draft.submissionTarget))
+      submission: VideoSubmission(
+        studentID: studentID, target: draft.submissionTarget,
+        speedSet: viewModel.barSpeedSet(draft, student: studentID)))
     if videoViewModel.hasConsented {
       presentRecorder(target)
     } else {
@@ -1297,7 +1313,7 @@ public struct TodayWorkoutView: View {
     await videoViewModel.attach(
       sourceURL: sourceURL, draftID: target.id, studentID: studentID,
       trainingDate: target.trainingDate, slot: target.slot,
-      receipt: target.submission.consume(),
+      receipt: target.submission.consume(), speed: target.submission,
       resolveSetLogID: {
         await viewModel.resolveVideoSetLogID(draftID: target.id, trainingDate: target.trainingDate)
       })

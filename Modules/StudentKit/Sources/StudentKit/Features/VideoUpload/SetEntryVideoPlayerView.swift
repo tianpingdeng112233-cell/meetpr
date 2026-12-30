@@ -10,6 +10,7 @@ struct SetEntryVideoPlayerView: View {
   var isInline = false
   var readOnly = false
   var trainingReplay = false
+  var speedReplay: BarSpeedReplay?
   var replaySource: (@MainActor (UUID) async throws -> URL?)?
   var playbackMessage: String?
   var showsPlaybackError = true
@@ -18,15 +19,22 @@ struct SetEntryVideoPlayerView: View {
   var onReviewShown: (() -> Void)?
   let retry: () -> Void
   @State private var albumExport = VideoBadgeAlbumExport()
+  @State private var savedVideo: UUID?
   @State private var badgeExpanded = true
   @State private var size = CGSize.zero
 
   var body: some View {
     Group {
-      if trainingReplay {
+      if trainingReplay || (readOnly && speedReplay != nil && !playback.hasError) {
         VideoReplayStage(
           playback: playback, badge: badge, saveButton: saveButton,
-          errorMessage: playbackMessage, close: { onClose?() }, retry: retry
+          errorMessage: playbackMessage, close: { onClose?() }, retry: retry,
+          speedReplay: speedReplay,
+          completedHeader: readOnly
+            ? CompletedVideoPlayerHeader(
+              close: { onClose?() }, onReview: onReview, saveButton: saveButton,
+              reviewReady: playback.attachmentID != nil && !playback.hasError,
+              onReviewShown: onReviewShown) : nil
         )
         .modifier(VideoBadgeExportFeedback(job: albumExport))
       } else if readOnly || (playback.state.isExpanded && !isInline) {
@@ -84,11 +92,25 @@ struct SetEntryVideoPlayerView: View {
     guard let badge, badge.hasContent,
       let asset = playback.player?.currentItem?.asset as? AVURLAsset
     else { return nil }
-    return VideoBadgeSaveButton(isExporting: albumExport.isExporting) {
+    let measured = speedReplay?.record.id
+    return VideoBadgeSaveButton(
+      isExporting: albumExport.isExporting,
+      savedLabel: measured != nil && savedVideo == measured ? SpeedCopy.saved.text : nil
+    ) {
+      let url = asset.url
+      let source: @MainActor () async throws -> URL
       if replaySource != nil, let id = playback.attachmentID {
-        albumExport.start(badge: badge, source: albumSource(attachmentID: id, original: asset.url))
+        source = albumSource(attachmentID: id, original: url)
       } else {
-        albumExport.start(sourceURL: asset.url, badge: badge)
+        source = { url }
+      }
+      if let measured {
+        guard savedVideo != measured, !albumExport.isExporting else { return }
+        albumExport.start(
+          badge: badge.speedBadge, onSaved: { savedVideo = measured }, source: source)
+        playback.pause()
+      } else {
+        albumExport.start(badge: badge, source: source)
       }
     }
   }
@@ -169,7 +191,6 @@ struct SetEntryPlaybackToggle: View {
 private struct SetEntryVideoControls: View {
   let playback: SetEntryVideoPlayer
   let allowsExpansion: Bool
-  @State private var showsSpeeds = false
 
   var body: some View {
     HStack(alignment: .top, spacing: MeetPRSpacing.xs) {
@@ -183,36 +204,8 @@ private struct SetEntryVideoControls: View {
         }
         .font(.MeetPR.monoLabel)
       }
-      Button {
-        showsSpeeds.toggle()
-      } label: {
-        Text(playback.state.speed.label)
-          .font(.MeetPR.footnote)
-          .frame(
-            minWidth: MeetPRSpacing.minimumHitTarget, minHeight: MeetPRSpacing.minimumHitTarget)
-      }
-      .accessibilityLabel(StudentStrings.localized(.setEntryVideoSpeed))
-      .popover(isPresented: $showsSpeeds, arrowEdge: .bottom) {
-        VStack(spacing: 0) {
-          ForEach(SetEntryVideoPlaybackState.Speed.allCases, id: \.self) { speed in
-            Button {
-              playback.setSpeed(speed)
-              showsSpeeds = false
-            } label: {
-              Text(speed.label)
-                .font(.MeetPR.footnote)
-                .frame(minWidth: MeetPRSpacing.point64, minHeight: MeetPRSpacing.minimumHitTarget)
-                .background(speed == playback.state.speed ? Color.MeetPR.goldCTA : .clear)
-            }
-            .accessibilityAddTraits(speed == playback.state.speed ? .isSelected : [])
-          }
-        }
-        .background(Color.MeetPR.videoStageFill, in: .rect(cornerRadius: MeetPRRadius.md))
-        .presentationCompactAdaptation(.popover)
-      }
       if allowsExpansion {
         Button {
-          showsSpeeds = false
           playback.state.toggleExpanded()
         } label: {
           Image(

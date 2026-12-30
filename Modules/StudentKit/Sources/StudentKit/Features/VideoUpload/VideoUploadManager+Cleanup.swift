@@ -104,6 +104,9 @@ extension VideoUploadManager {
     // fetchAll snapshot still carries an older persisted generation, so it can
     // never pass snapshot validation or reseed the in-memory authority.
     advanceUploadGeneration(recordID: attachmentID)
+    #if MEETPR_VBT
+      if replacing { updateSpeed(nil, for: record, replacing: true) }
+    #endif
     delivery(replacing ? "replaced" : "removed", record)
     if let deletedRemoteID { broadcast(.deliveredVideoRemoved(deletedRemoteID, fromReplay: true)) }
     broadcast(.removed(setLogID: record.setLogID, attachmentID: attachmentID))

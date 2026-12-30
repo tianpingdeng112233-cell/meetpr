@@ -139,7 +139,7 @@ public struct TrainingHistoryView: View {
     .modifier(
       VideoMissingFileHost(
         model: uploads,
-        context: missingVideoContext)
+        speedContext: replacementSpeed, context: missingVideoContext)
     )
     .task { if invitation == nil { await uploads.start(studentID: studentID) } }
     .modifier(CompletedVideoReplayHost(model: replay))
@@ -151,6 +151,36 @@ public struct TrainingHistoryView: View {
       guard importedHistoryRefreshToken > 0 else { return }
       await model.load()
     }
+  }
+
+  private func replacementSpeed(_ video: VideoAttachment) -> BarSpeedReplacement? {
+    #if MEETPR_VBT
+      guard case .loaded(let weeks, let logs) = model.history.state,
+        let log = logs.first(where: { $0.id == video.setLogID && $0.studentID == studentID }),
+        !log.isWarmup,
+        let day = weeks.flatMap(\.days).first(where: { day in
+          day.exercises.contains { $0.id == log.planExerciseID }
+        }),
+        let index = day.exercises.firstIndex(where: { $0.id == log.planExerciseID })
+      else { return nil }
+      let exercise = day.exercises[index].exercise
+      guard let family = exercise.mainLiftFamily, !exercise.isAccessory,
+        exercise.equipment.isEmpty || exercise.equipment.contains(.barbell)
+          || exercise.equipment.contains(.specialtyBar)
+      else { return nil }
+      let set = BarSpeedSet(
+        studentID: studentID, setID: log.id, exerciseID: exercise.id, family: family,
+        weight: log.weightKg, reps: log.reps, order: index + 1)
+      return BarSpeedReplacement(
+        video: video, set: set,
+        badge: .init(
+          exerciseName: StudentExerciseName.display(exercise),
+          weightKg: log.weightKg.map { NSDecimalNumber(decimal: $0).doubleValue },
+          reps: log.reps, rpe: log.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
+          setOrdinal: log.setIndex + 1))
+    #else
+      return nil
+    #endif
   }
 
   private func missingVideoContext(_ attachment: VideoAttachment) -> String {

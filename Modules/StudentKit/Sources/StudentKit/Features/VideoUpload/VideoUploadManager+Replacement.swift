@@ -13,13 +13,18 @@ extension VideoUploadManager {
 
   /// Restores only missing media, preserving the durable identity and set binding.
   /// Copy first: picker/import failures must never remove the recovery record.
-  func replaceMissingSource(attachmentID: UUID, sourceURL: URL) async throws {
+  func replaceMissingSource(attachmentID: UUID, sourceURL: URL, handoff: BarSpeedHandoff? = nil)
+    async throws
+  {
     try await serializePendingSetMutation {
-      try await self.performReplaceMissingSource(attachmentID: attachmentID, sourceURL: sourceURL)
+      try await self.performReplaceMissingSource(
+        attachmentID: attachmentID, sourceURL: sourceURL, handoff: handoff)
     }
   }
 
-  private func performReplaceMissingSource(attachmentID: UUID, sourceURL: URL) async throws {
+  private func performReplaceMissingSource(
+    attachmentID: UUID, sourceURL: URL, handoff: BarSpeedHandoff?
+  ) async throws {
     guard !removingRecordIDs.contains(attachmentID), activeUploads[attachmentID] == nil,
       var record = try await repository.fetch(id: attachmentID), record.status != .uploaded,
       await needsReplacement(attachmentID: attachmentID)
@@ -45,6 +50,9 @@ extension VideoUploadManager {
     if record.pendingDraftID != nil { record.status = .pending }
     try await repository.save(record)
     committed = true
+    #if MEETPR_VBT
+      updateSpeed(handoff, for: record, replacing: true)
+    #endif
     delivery("replaced", record)
     confirmedVideo(
       attachmentID, student: record.studentID,
