@@ -133,9 +133,9 @@ final class PlanNoticeSession {
       let publication = load.publications[entry.id]
       let days: [StudentPlanDay]
       if entry.id == plan.cycleID {
-        guard plan.days.count == entry.totalTrainingDays else { return }
+        guard plan.handoffDayCount == entry.totalTrainingDays else { return }
         days = plan.days
-      } else if entry.totalTrainingDays == 0 {
+      } else if entry.totalTrainingDays == 0, saved?[entry.id]?.last == nil {
         days = []
       } else {
         if let prior = saved?[entry.id], prior.count == entry.totalTrainingDays,
@@ -174,7 +174,7 @@ final class PlanNoticeSession {
       } else {
         plan = try? await repository.fetchPlan(id: version.id, studentID: studentID)
       }
-      guard let plan, plan.cycleID == version.id, plan.days.count == version.count else {
+      guard let plan, plan.cycleID == version.id, plan.handoffDayCount == version.count else {
         return nil
       }
       return plan.days
@@ -301,5 +301,12 @@ extension StudentWorkoutLogs {
     return planned.contains {
       $0.studentID == studentID && $0.loggedAt >= firstDay && $0.filledBy == nil
     } || added.contains { $0.studentID == studentID && $0.loggedAt >= firstDay }
+  }
+}
+
+extension StudentPlanView {
+  // Only the handoff count omits approved days. Receipts still track every published position.
+  fileprivate var handoffDayCount: Int {
+    days.filter { $0.skip?.status != .approved }.count
   }
 }

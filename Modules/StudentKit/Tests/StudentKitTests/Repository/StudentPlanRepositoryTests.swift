@@ -622,3 +622,90 @@ func completedWorkoutEditsRespectFourAM(afterBoundary: Bool) async throws {
   let result = try await api.completePlanDay(id: day, accessToken: "test", fill: nil)
   #expect(result.source == "manual")
 }
+
+@Test func daySkipDefaultAndLegacySnapshots() throws {
+  let plan = sequencePlan()
+  let next = sequencePlan()
+  func cursor(_ plans: [StudentPlanView]) -> UUID? {
+    StudentPlanSequence.defaultDay(
+      in: plans, lastRecordedAt: [:], now: Date(), calendar: .current)?.day.id
+  }
+  let data = try JSONEncoder().encode(plan)
+  var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  let days = try #require(json["days"] as? [[String: Any]])
+  func restored(_ status: String, all: Bool = false) throws -> StudentPlanView {
+    var copy = days
+    for index in copy.indices where all || index == 0 {
+      copy[index]["skip"] = [
+        "id": UUID().uuidString, "status": status, "reason": "rest", "requestedAt": 123,
+      ]
+    }
+    json["days"] = copy
+    return try JSONDecoder().decode(
+      StudentPlanView.self, from: JSONSerialization.data(withJSONObject: json))
+  }
+  #expect(cursor([try JSONDecoder().decode(StudentPlanView.self, from: data)]) == plan.days[0].id)
+  for status in ["pending", "declined", "future"] {
+    let first = try restored(status)
+    #expect(cursor([first]) == plan.days[0].id)
+  }
+  let approved = try restored("approved")
+  #expect(cursor([approved]) == plan.days[1].id)
+  let skipped = try restored("approved", all: true)
+  #expect(cursor([skipped]) == nil)
+  #expect(cursor([skipped, next]) == next.days[0].id)
+}
+
+@Test func daySkipWireAndCache() async throws {
+  let student = UUID()
+  let plan = planDTO(id: UUID(), studentID: student, publishedAt: .now, createdAt: .now)
+  let day = PlanDayDTO(id: UUID(), planID: plan.id, dayOfWeek: 3, weekNumber: 1, sortOrder: 0)
+  let detail = PlanWithChildrenDTO(plan: plan, days: [day])
+  let encoded = try MeetPRCodec.encoder.encode(detail)
+  var json = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+  var days = try #require(json["days"] as? [[String: Any]])
+  json["day_skip_enabled"] = true
+  for status in ["approved", "future"] {
+    days[0]["skip"] = [
+      "id": UUID().uuidString, "status": status, "reason": "rest",
+      "requested_at": "2026-12-23T10:00:00Z", "decided_at": "2026-12-24T10:00:00Z",
+    ]
+    if status == "future" { days[0]["skip"] = ["status": status] }
+    json["days"] = days
+    let data = try JSONSerialization.data(withJSONObject: json)
+    let decoded = try MeetPRCodec.decoder.decode(PlanWithChildrenDTO.self, from: data)
+    let projection = StudentPlanProjection.project(detail: decoded, catalog: [])
+    #expect(projection.daySkipEnabled)
+    #expect(projection.days.first?.skip?.status == (status == "approved" ? .approved : nil))
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = StudentPlanCache(directory: directory)
+    try await cache.save(plan: projection, studentID: student)
+    let saved = try #require(await cache.loadPlan(studentID: student))
+    #expect(saved.daySkipEnabled)
+    #expect(saved.days.first?.skip == projection.days.first?.skip)
+  }
+}
+
+@Test(arguments: [200, 201])
+func daySkipRequestContract(status: Int) async throws {
+  let day = UUID()
+  let client = UUID()
+  let api = APIClient(transport: { request in
+    #expect(request.url?.path.hasSuffix("/plans/days/\(day)/skip-request") == true)
+    if request.httpMethod == "DELETE" { return APIResponse(data: Data(), statusCode: 204) }
+    #expect(request.httpMethod == "POST")
+    let body = try #require(request.httpBody)
+    let json = try JSONDecoder().decode([String: String].self, from: body)
+    #expect(json == ["client_id": client.uuidString, "reason": "rest"])
+    let reply = """
+      {"skip":{"id":"\(UUID())","status":"pending","reason":"rest",
+      "requested_at":"2026-12-23T10:00:00Z","decided_at":null}}
+      """
+    return APIResponse(data: Data(reply.utf8), statusCode: status)
+  })
+  let skip = try await api.requestDaySkip(
+    dayID: day, clientID: client, reason: "rest", accessToken: "test")
+  #expect(skip?.status == .pending)
+  try await api.removeDaySkip(dayID: day, accessToken: "test")
+}

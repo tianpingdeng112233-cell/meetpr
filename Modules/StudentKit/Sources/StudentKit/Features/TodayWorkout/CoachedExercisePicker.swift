@@ -149,6 +149,8 @@ struct TrainingAddButton: View {
   let title: StudentStrings.Key
   var wide = false
   var showsPlus = true
+  var skipAction: DaySkipAction?
+  private var skipStyle: Bool { skipAction != nil }
   let action: () -> Void
   @Environment(\.isEnabled) private var enabled
 
@@ -156,15 +158,20 @@ struct TrainingAddButton: View {
     Button(action: action) {
       HStack(spacing: 5) {
         if showsPlus { Image(systemName: "plus") }
+        if skipAction == .request { Image(systemName: "forward.end") }
         Text(StudentStrings.localized(title).replacing("＋ ", with: ""))
           .fixedSize(horizontal: false, vertical: true)
       }
-      .font(.MeetPR.body(size: wide ? 16 : 15, weight: .semibold))
+      .font(.MeetPR.body(size: wide ? 16 : (skipStyle ? 14 : 15), weight: .semibold))
       .padding(.leading, 13).padding(.trailing, 17).padding(.vertical, 5)
-      .frame(maxWidth: wide ? .infinity : nil, minHeight: wide ? 50 : 40)
-      .foregroundStyle(Color.MeetPR.goldText)
+      .frame(maxWidth: wide ? .infinity : nil, minHeight: wide ? 50 : (skipStyle ? 36 : 40))
+      .foregroundStyle(skipStyle ? Color.MeetPR.textPrimary : Color.MeetPR.goldText)
       .background(Color.MeetPR.surfaceCard, in: .capsule)
-      .overlay { Capsule().strokeBorder(Color.MeetPR.gold500, lineWidth: 1.3) }
+      .overlay {
+        Capsule().strokeBorder(
+          skipStyle ? Color.MeetPR.borderStrong : Color.MeetPR.gold500,
+          lineWidth: skipStyle ? 1 : 1.3)
+      }
       .frame(minHeight: 44).contentShape(.rect)
     }.buttonStyle(.plain).opacity(enabled ? 1 : 0.4)
   }

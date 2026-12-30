@@ -69,7 +69,8 @@ struct TrainingSequencePage: Equatable, Sendable {
   func selection(on monday: Date) -> UUID? {
     let items = cells(on: monday).compactMap(\.trainingDay)
     return items.first { $0.id == currentSelection && $0.state != .completed }?.id
-      ?? items.first { $0.state != .completed }?.id ?? items.first?.id
+      ?? items.first { $0.state != .completed && $0.day.skip?.status != .approved }?.id
+      ?? items.first?.id
   }
 }
 
@@ -176,7 +177,8 @@ enum TrainingSequenceLayout {
   static func isBehind(
     _ day: StudentPlanDay, today: Date, calendar: Calendar = WorkoutDatePolicy.deviceCalendar
   ) -> Bool {
-    day.completedAt == nil && recommendationAge(day, today: today, calendar: calendar) > 0
+    day.completedAt == nil && day.skip?.status != .approved
+      && recommendationAge(day, today: today, calendar: calendar) > 0
   }
 
   static func daysBehind(
@@ -197,7 +199,8 @@ enum TrainingSequenceLayout {
     days: [StudentPlanDay], selectedDayID: UUID?, monday: Date? = nil, defaultDayID: UUID? = nil
   ) -> TrainingSequencePage {
     let current =
-      days.first { $0.id == defaultDayID && $0.completedAt == nil }?.id
+      days.first { $0.id == defaultDayID && $0.completedAt == nil && $0.skip?.status != .approved }?
+      .id
       ?? initialSelection(days: days, explicitDayID: nil)
     let selection = days.first { $0.id == selectedDayID }?.id ?? current
     let weeks = makeWeeks(days: days, selectedDayID: selection)

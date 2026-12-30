@@ -346,6 +346,7 @@ extension StudentRootView {
           planRevision: planRevision,
           planProjectionUpdate: planProjectionUpdate,
           planRefreshRevision: trainingPlanRefreshTrigger.revision,
+          chatRefreshRevision: trainingPlanRefreshTrigger.chatRevision,
           notifications: notifications,
           onOpenPlanNotification: openPlanNotification,
           onPlanChanged: propagatePlanProjection,
@@ -601,6 +602,7 @@ extension StudentRootView {
     guard invitation == nil, let route else { return }
     switch route {
     case .chatMessage:
+      trainingPlanRefreshTrigger.handlePushRoute(route)
       pushRoute = nil
       if notifications != nil { selectedTab = .coach }
     case .planShifted(let routeStudentID, _), .planShiftUndone(let routeStudentID, _),

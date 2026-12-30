@@ -570,6 +570,10 @@ struct MeetPRApp: App {
 /// demo student's plan and start from empty logs; otherwise the regular seed applies.
 private func demoStudentPlans(store: InMemoryPlanStore) -> any StudentPlanRepository {
   #if DEMO_MODE && DEMO_USER_STUDENT
+    if ProcessInfo.processInfo.arguments.contains("-demo-day-skip") {
+      let seed = [StudentDemoSeed.studentID: StudentDemoSeed.daySkipPlan()]
+      return InMemoryStudentPlanRepository(store: InMemoryPlanStore(seed: seed), demoDaySkip: true)
+    }
     if ProcessInfo.processInfo.arguments.contains("-update-notes") {
       return InMemoryStudentPlanRepository(store: store, showsUpdateNotes: true)
     }
@@ -580,6 +584,11 @@ private func demoStudentPlans(store: InMemoryPlanStore) -> any StudentPlanReposi
 private func demoStudentLogs(
   _ seeded: any StudentTrainingLogRepository
 ) -> any StudentTrainingLogRepository {
+  #if DEMO_MODE && DEMO_USER_STUDENT
+    if ProcessInfo.processInfo.arguments.contains("-demo-day-skip") {
+      return InMemoryStudentTrainingLogRepository()
+    }
+  #endif
   if PlanHandoffDemoScenario.enabled { return InMemoryStudentTrainingLogRepository() }
   return ProgressDemoScenario.logRepository(wrapping: seeded)
 }

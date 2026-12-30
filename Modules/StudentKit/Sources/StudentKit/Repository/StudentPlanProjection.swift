@@ -4,6 +4,22 @@ import Networking
 
 /// `internal` so unit tests can exercise the backend projection directly.
 enum StudentPlanProjection {
+  static func project(detail: PlanWithChildrenDTO, catalog: [Exercise]) -> StudentPlanView {
+    let skips = Dictionary(
+      detail.days.compactMap { day in day.daySkip.map { (day.id, $0) } },
+      uniquingKeysWith: { first, _ in first })
+    var result = project(tree: detail.toDomain(), catalog: catalog, weekIndex: 1)
+      .updatingDates { day in
+        var day = day
+        day.skip = skips[day.id]
+        return day
+      }
+    result.dateWindow = detail.dateWindow
+    result.actualCompletionDateEnabled = detail.actualCompletionDateEnabled
+    result.daySkipEnabled = detail.daySkipEnabled
+    return result
+  }
+
   private struct Prescription {
     let weightKg: Decimal?
     var weightRange: ClosedRange<Decimal>?

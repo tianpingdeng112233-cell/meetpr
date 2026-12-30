@@ -2,10 +2,12 @@ struct UpdateAudienceState: Sendable {
   let coached: Bool
   let bound: Bool
   let hasHistory: Bool?
+  var daySkipEnabled = false
 
   func matches(_ audience: UpdateNote.Audience) -> Bool {
     switch audience {
     case .boundCoach: coached && bound
+    case .daySkip: coached && bound && daySkipEnabled
     }
   }
 }

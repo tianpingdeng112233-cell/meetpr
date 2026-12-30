@@ -114,7 +114,7 @@ struct FinishConfirmation: View {
   }
 }
 
-private struct FinishOption: View {
+struct FinishOption: View {
   let text: StudentStrings.Key
   var primary = false
   let action: () -> Void
