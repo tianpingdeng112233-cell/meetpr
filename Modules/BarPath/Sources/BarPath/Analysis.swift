@@ -125,7 +125,7 @@ extension Analysis {
     let origin = track.samples[plan.seed]
     let x = origin.x ?? cal.x
     let y = origin.y ?? cal.y
-    let shift = hypot(x - cal.x, y - cal.y)
+    let shift = v8Hypot(x - cal.x, y - cal.y)
     let seed = Seed(
       inputX: circle.x, inputY: circle.y, inputRadius: circle.radius,
       usedX: shift > 0 ? x / Double(source.width) : circle.x,

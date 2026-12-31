@@ -259,6 +259,18 @@ public enum BarPath {
   }
 }
 
+/// V8 Math.hypot(x, y). Rounding can change a circle boundary by one ULP.
+func v8Hypot(_ x: Double, _ y: Double) -> Double {
+  if x.isInfinite || y.isInfinite { return .infinity }
+  if x.isNaN || y.isNaN { return .nan }
+  let scale = max(abs(x), abs(y))
+  guard scale > 0 else { return 0 }
+  let scaledX = abs(x) / scale
+  let scaledY = abs(y) / scale
+  // The first term adds exactly to zero. Kahan's second correction has no third term to adjust.
+  return (scaledX * scaledX + scaledY * scaledY).squareRoot() * scale
+}
+
 /// Math.round (including negative half-integers)
 func roundedPixel(_ value: Double) -> Int {
   let lower = floor(value)

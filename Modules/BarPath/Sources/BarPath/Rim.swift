@@ -9,14 +9,6 @@ struct Rim {
   let radius, aspect, votes, strength: Double
 }
 
-/// circleTrig
-func circleTrig(_ count: Int) -> [(Double, Double)] {
-  (0..<count).map { index in
-    let angle = 2 * Double.pi * (Double(index) + 0.5) / Double(count)
-    return (cos(angle), sin(angle))
-  }
-}
-
 /// interpolateGradient
 func interpolateGradient(_ buffer: [Double], _ width: Int, _ index: Int, _ x: Double, _ y: Double)
   -> Double
@@ -63,9 +55,9 @@ struct Gradient {
 
   // circleAngleInFold: 12 sectors of 8 samples each
   static let folds =
-    [circleTrig(96)]
+    [rimDirections]
     + [0, 1].map { fold in
-      circleTrig(96).enumerated().compactMap { index, pair in index / 8 % 2 == fold ? pair : nil }
+      rimDirections.enumerated().compactMap { index, pair in index / 8 % 2 == fold ? pair : nil }
     }
 
   struct Votes { let votes, strength, signed: Double }
@@ -133,7 +125,7 @@ struct Gradient {
     for row in stride(from: ceil(y - reach), through: y + reach, by: 1) {
       try Task.checkCancellation()
       for col in stride(from: ceil(x - reach), through: x + reach, by: 1) {
-        let distance = hypot(x - col, y - row)
+        let distance = v8Hypot(x - col, y - row)
         if distance > reach { continue }
         var score = 0.0
         var first = 0.0
