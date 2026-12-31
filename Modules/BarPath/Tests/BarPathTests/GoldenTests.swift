@@ -80,6 +80,8 @@ struct GoldenTests {
     #expect(fixture.atFilePrecision(8.5.nextDown, "sgNEquivalent") == 8)
     #expect(fixture.atFilePrecision(0.015, "startCM") == 0.01)
     #expect(fixture.atFilePrecision(0.015.nextUp, "startCM") == 0.02)
+    #expect(fixture.atFilePrecision(0.8125, "aspect") == 0.813)
+    #expect(fixture.atFilePrecision(0.8125.nextDown, "aspect") == 0.812)
     #expect(fixture.atFilePrecision(1.23456, "x", parent: "samples") == 1.23456)
     #expect(fixture.atFilePrecision(1.23456, "x", parent: "frames") == 1.23456)
     #expect(fixture.atFilePrecision(0.00005.nextDown, "velocity") == 0)
@@ -198,7 +200,7 @@ extension GoldenTests {
     for url in try Fixture.all() {
       let fixture = try Fixture(url)
       let data = try Data(contentsOf: url.appending(path: "suggestion.json"))
-      let expected = try JSONDecoder().decode(PlateCircle?.self, from: data)
+      let expected = try JSONDecoder().decode(CircleSuggestion?.self, from: data)
       let result = try await BarPath.suggestCircle(
         fixture.source(), startSeconds: fixture.request.startSeconds,
         endSeconds: fixture.request.endSeconds)
@@ -213,7 +215,11 @@ extension GoldenTests {
       let x = abs(circle.x - expected.x)
       let y = abs(circle.y - expected.y)
       let radius = abs(circle.radius - expected.radius)
+      #expect(circle.aspect <= 1, "Raw aspect for \(fixture.name)")
+      let aspect = fixture.atFilePrecision(circle.aspect, "aspect")
       print("suggest", fixture.name, circle.time, x * width, y * height, radius * width)
+      print("aspect", fixture.name, circle.aspect, aspect, expected.aspect)
+      #expect(aspect == expected.aspect, "Aspect for \(fixture.name)")
       #expect(circle.time == expected.time, "Frame for \(fixture.name)")
       #expect(Fixture.withinTolerance(x, limit: 1 / width), "x for \(fixture.name)")
       #expect(Fixture.withinTolerance(y, limit: 1 / height), "y for \(fixture.name)")

@@ -174,7 +174,7 @@ extension Fixture {
     case "x", "y": digits = 5
     case "radius", "inputX", "inputY", "inputRadius", "usedX", "usedY", "usedRadius":
       digits = 5
-    case "r": digits = 3
+    case "r", "aspect": digits = 3
     case "time", "times", "seconds", "start", "bottom", "top", "end", "thresholdStart",
       "thresholdEnd", "at", "d", "velocity", "mean", "meanThreshold", "meanMps", "vOn",
       "vOff", "sigmaV", "diameterM":
