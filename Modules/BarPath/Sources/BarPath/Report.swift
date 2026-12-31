@@ -154,7 +154,7 @@ extension Analysis {
       !count.matches || !doubts.isEmpty || conflict || incomplete
       || reps.contains { $0.confidence != "high" || !$0.doubts.isEmpty }
     return BarMeasurement(
-      engineVersion: "0.3.1-spike", metricVersion: "barpath-v5", sameVideoOnly: true,
+      engineVersion: "0.3.2-spike", metricVersion: "barpath-v5", sameVideoOnly: true,
       reps: reps, count: count, frames: frames, doubts: doubts, requiresReview: review,
       velocityLossPct: loss.pct, velocityLossSupport: loss.support,
       velocityLossPctThreshold: thresholdLoss.pct,

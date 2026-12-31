@@ -111,7 +111,7 @@ struct Rotation {
       angle += inverse[2] * rhsX + inverse[4] * rhsY + inverse[5] * rhsT
       centerX += cosine * moveX - aspect * sine * moveY
       centerY += sine * moveX / aspect + cosine * moveY
-      if hypot(centerX - x, centerY - y) > Double(Constants.seedSearch) { return nil }
+      if v8Hypot(centerX - x, centerY - y) > Double(Constants.seedSearch) { return nil }
     }
     return nil
   }

@@ -72,7 +72,7 @@ final class FaceTracker {
       width, height, radius, min(Constants.maskAspect, available / Double(radius)))
     var seed = mask.template(gray, x, y)
     if seed == nil && available < size { try rejectMeasurement(.badCircle) }
-    let margin = hypot(x - Double(roundedPixel(x)), y - Double(roundedPixel(y)))
+    let margin = v8Hypot(x - Double(roundedPixel(x)), y - Double(roundedPixel(y)))
     if (seed == nil || Double(radius) + margin > size) && !mask.circleHasContrast(gray, x, y, size)
     {
       try rejectMeasurement(.noTexture)
@@ -166,7 +166,7 @@ private struct Window {
   private mutating func predictionFactors(_ interval: Double) -> (factor: Double, periods: Double) {
     var periods = 1.0
     if let lastInterval, interval >= 1.5 * lastInterval { periods = interval / lastInterval }
-    let speed = hypot(velocityX, velocityY)
+    let speed = v8Hypot(velocityX, velocityY)
     let factor = min(periods, 2 * radius / (speed == 0 ? 1 : speed))
     if periods == 1 || interval >= Constants.halfWindow { lastInterval = interval }
     return (factor, periods)

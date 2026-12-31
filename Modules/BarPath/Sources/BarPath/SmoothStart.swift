@@ -123,7 +123,7 @@ extension Signal {
     let disp = ramp.shoulderDisplacement(interval)
     let noise = 2 * max(0.00125, 2 * sigma)
     if disp < 0.005 || abs(raw[before] - height) > noise
-      || abs(dir * (raw[after] - height) - disp) > hypot(noise, 0.2 * disp)
+      || abs(dir * (raw[after] - height) - disp) > v8Hypot(noise, 0.2 * disp)
     {
       return nil
     }

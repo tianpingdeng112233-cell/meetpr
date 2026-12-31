@@ -1,5 +1,12 @@
 import Foundation
 
+/// suggestCircle returns a drawing hint until the user confirms a PlateCircle.
+public struct CircleSuggestion: Codable, Sendable {
+  public let time, x, y, radius: Double
+  /// Horizontal to vertical semiaxis ratio, capped at 1. The vertical radius is relative to width.
+  public let aspect: Double
+}
+
 /// Convert one frame in batches so cancellation can interrupt large inputs.
 func grayLevels(_ bytes: [UInt8]) throws -> [Double] {
   var levels: [Double] = []
@@ -116,7 +123,7 @@ extension BarPath {
   public static func suggestCircle(
     _ source: GraySource, startSeconds: Double = 0,
     endSeconds: Double = .greatestFiniteMagnitude
-  ) async throws -> PlateCircle? {
+  ) async throws -> CircleSuggestion? {
     try Task.checkCancellation()
     let indices = try source.metadata.timeline(startSeconds, endSeconds).indices
     let count = min(15, indices.count)
@@ -140,9 +147,9 @@ extension BarPath {
     let multiplier = Double(factor)
     try Task.checkCancellation()
     guard outer.radius * multiplier <= width / 2, outer.score > 0 else { return nil }
-    return PlateCircle(
+    return CircleSuggestion(
       time: source.times[index], x: outer.x * multiplier / width, y: outer.y * multiplier / height,
-      radius: outer.radius * multiplier / width)
+      radius: outer.radius * multiplier / width, aspect: min(1, outer.aspect))
   }
 }
 
@@ -151,8 +158,6 @@ private struct Edge {
 }
 
 extension Gradient {
-  static let directions = circleTrig(64)
-
   // plateCandidates: suppress non-maximal gradients along the normal.
   fileprivate func edges(_ change: [UInt8]) throws -> [Edge] {
     var edges: [Edge] = []
@@ -279,7 +284,7 @@ extension GrayImage {
     for point in peaks.prefix(64) {
       try Task.checkCancellation()
       if found.contains(where: {
-        hypot($0.x - point.x, $0.y - point.y) < point.radius / 4
+        v8Hypot($0.x - point.x, $0.y - point.y) < point.radius / 4
           && abs($0.radius - point.radius) < point.radius / 4
       }) {
         continue
