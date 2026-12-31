@@ -35,12 +35,14 @@ extension Session {
   public func registerWithEmail(email: String, password: String, code: String? = nil) async throws {
     let timezone = currentTimezoneIdentifier()
     let result = try await authenticate {
+      if code != nil { emailRegistrationGeneration = currentSessionGeneration() }
       if let code {
         return try await auth.registerWithEmail(
           email: email, password: password, timezone: timezone, code: code)
       }
       return try await auth.registerWithEmail(email: email, password: password, timezone: timezone)
     }
+    if code != nil, result != nil { recordAuth(register: true, phone: false) }
     if let result { await timezoneStore.saveReportedIdentifier(timezone, for: result.user.id) }
   }
 
@@ -48,6 +50,7 @@ extension Session {
     let result = try await authenticate {
       try await auth.loginWithEmail(email: email, password: password)
     }
+    if result != nil { recordAuth(register: false, phone: false) }
     let timezone = currentTimezoneIdentifier()
     await reportTimezoneAfterLoginIfNeeded(result: result, timezone: timezone)
   }
@@ -116,10 +119,10 @@ extension Session {
   }
 
   @discardableResult
-  private func authenticate(
+  func authenticate(
     using operation: () async throws -> AuthResult
   ) async throws -> AuthResult? {
-    // Unlike the CN phone flow this stays in `.anonymous` while the attempt is
+    // Stay in `.anonymous` while the attempt is
     // in flight: flipping to `.authenticating` swaps RootView away from the
     // login screen, so a failure remounts GlobalLoginView and silently drops
     // the error toast (2026-08-16 device smoke). The Global login buttons show

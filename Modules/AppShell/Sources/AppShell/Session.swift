@@ -5,6 +5,7 @@ import Foundation
 import Networking
 import OSLog
 import Observation
+import StudentKit
 
 // swiftlint:enable sorted_imports
 
@@ -23,17 +24,19 @@ public final class Session {
   }
 
   private(set) var loginBlockReason: LoginBlockReason?
-
-  func clearLoginBlockReason() {
-    loginBlockReason = nil
-  }
+  func clearLoginBlockReason() { loginBlockReason = nil }
 
   @ObservationIgnored
   static let logger = Logger(subsystem: "com.meetpr.app.appshell", category: "auth")
 
+  @ObservationIgnored var onStudentLogin: @MainActor () -> Void = PhoneAccount.loginSucceeded
+  var phoneFeature = StudentPhoneFeature()
+  var emailRegistrationGeneration: UInt?
+  var accountRevision = 0
+
   public var showsSuspensionNotice = false
   public internal(set) var state: State = .anonymous {
-    didSet { if state != oldValue { analyticsIdentityChanged?() } }
+    didSet { if state.changesIdentity(from: oldValue) { analyticsIdentityChanged?() } }
   }
   @ObservationIgnored var analyticsIdentityChanged: (() -> Void)?
   @ObservationIgnored private(set) var restoredLogin = true
@@ -367,6 +370,7 @@ extension Session {
     guard isCurrentSession(generation) else { throw CancellationError() }
     rememberAccessToken(result.accessToken)
     restoredLogin = false
+    if BuildConfig.buildTrack == .china { onStudentLogin() }
     if confirmsPrivacy { privacyConsent.confirm() }
     state = .authenticated(result.user)
     return result

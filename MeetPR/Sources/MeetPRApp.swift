@@ -95,9 +95,25 @@ struct MeetPRApp: App {
       emptyConversation: Bool
     ) -> DemoChatDependencies {
       let controller = ChatSessionController()
+      let arguments = ProcessInfo.processInfo.arguments
+      let student = BuildConfig.buildTrack == .china && user.role == .coachedStudent
+      let login = student && arguments.contains("-phone-login")
+      let phoneDemo = login || (student && arguments.contains("-phone-bind"))
+      let store: any TokenStoring
+      if login {
+        store = InMemoryTokenStore()
+      } else if phoneDemo {
+        var seed = user
+        seed.name = nil
+        seed.phone = "lin@example.com"
+        store = InMemoryTokenStore(
+          access: DemoUserSeed.accessToken, refresh: DemoUserSeed.refreshToken, user: seed)
+      } else {
+        store = DemoTokenStore.forLaunch(user: user)
+      }
       let session = Session(
-        auth: DemoAuthRepository(user: user),
-        tokenStore: DemoTokenStore.forLaunch(user: user),
+        auth: DemoAuthRepository(user: user, phoneDemo: phoneDemo),
+        tokenStore: store,
         onLogout: {
           await controller.cancelAllAndWaitForCleanup()
           try? await draftStore.deleteAll()

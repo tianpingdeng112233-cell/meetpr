@@ -12,6 +12,7 @@ struct AccountSecuritySection: View {
   let onLogout: (@MainActor () async -> Void)?
   var showsDeleteAccount = true
 
+  @Environment(PhoneAccount.self) private var phone: PhoneAccount?
   @Environment(SelfTrainStore.self) private var selfTrain: SelfTrainStore?
   @Environment(BindGateViewModel.self) private var bindGate: BindGateViewModel?
   @Environment(StudentSetSyncSession.self) private var setSync: StudentSetSyncSession?
@@ -49,15 +50,41 @@ struct AccountSecuritySection: View {
 
   private var accountRows: some View {
     VStack(spacing: 0) {
-      row(
-        icon: "key", title: StudentStrings.localized(.accountSecuritySheets001),
-        tint: Color.MeetPR.textSecondary
-      ) {
-        changePasswordPresentation = ChangePasswordPresentation(
-          viewModel: ChangePasswordViewModel(account: account)
-        )
+      if let phone, phone.status == .checking {
+        ProgressView().frame(minHeight: MeetPRSpacing.point52)
+      } else if let phone, phone.status == .unavailable {
+        Button(phone.retryTitle) { Task { await phone.retryIfNeeded() } }
+          .font(.subheadline.bold()).foregroundStyle(Color.MeetPR.goldText)
+          .frame(minHeight: MeetPRSpacing.point52)
+        separator
+      } else if let phone, phone.status == .ready {
+        row(
+          icon: "phone", title: phone.numberTitle, tint: Color.MeetPR.textSecondary,
+          detail: phone.masked ?? phone.linkTitle
+        ) {
+          phone.dialog = phone.masked == nil ? .bind : .change
+        }
+        .accessibilityIdentifier("account.phone")
+        separator
       }
-      .accessibilityIdentifier("account.changePassword")
+      if phone?.status != .checking {
+        let canSet = phone?.status == .ready && phone?.hasPassword == false
+        row(
+          icon: "key",
+          title: canSet
+            ? phone?.passwordTitle ?? "" : StudentStrings.localized(.accountSecuritySheets001),
+          tint: Color.MeetPR.textSecondary
+        ) {
+          if canSet {
+            phone?.dialog = .setPassword
+            return
+          }
+          changePasswordPresentation = ChangePasswordPresentation(
+            viewModel: ChangePasswordViewModel(account: account)
+          )
+        }
+        .accessibilityIdentifier("account.changePassword")
+      }
 
       separator
       row(
@@ -174,7 +201,15 @@ struct AccountSecuritySection: View {
         Text(title)
           .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .semibold))
         Spacer()
-        if let detail { Text(detail).font(.subheadline) }
+        if let detail {
+          if let phone, title == phone.numberTitle, phone.masked == nil {
+            Text(detail).font(.subheadline.bold()).foregroundStyle(Color.MeetPR.goldText)
+              .padding(.horizontal, MeetPRSpacing.space3).padding(.vertical, MeetPRSpacing.space2)
+              .background(Color.MeetPR.gold500.opacity(0.14), in: .capsule)
+          } else {
+            Text(detail).font(.subheadline)
+          }
+        }
         Image(systemName: "chevron.right")
           .font(.system(size: MeetPRFontMetrics.size15, weight: .semibold))
           .foregroundStyle(Color.MeetPR.textDim)
@@ -324,75 +359,6 @@ struct DeleteAccountSheet: View {
       Text(text)
         .font(.MeetPR.body(size: MeetPRFontMetrics.size11, weight: .medium))
         .foregroundStyle(Color.MeetPR.textSecondary)
-    }
-  }
-}
-
-@available(iOS 17.0, macOS 14.0, *)
-struct ChangePasswordSheet: View {
-  @Bindable var viewModel: ChangePasswordViewModel
-  let onSaved: () -> Void
-  @Environment(\.dismiss) private var dismiss
-
-  var body: some View {
-    NavigationStack {
-      Form {
-        Section {
-          SecureField(
-            StudentStrings.localized(.accountSecuritySheets014), text: $viewModel.oldPassword
-          )
-          .accessibilityIdentifier("account.password.old")
-          SecureField(
-            StudentStrings.localized(.accountSecuritySheets015), text: $viewModel.newPassword
-          )
-          .accessibilityIdentifier("account.password.new")
-          SecureField(
-            StudentStrings.localized(.accountSecuritySheets016), text: $viewModel.confirmPassword
-          )
-          .accessibilityIdentifier("account.password.confirm")
-        } footer: {
-          if let message = viewModel.localValidationMessage {
-            Text(message).foregroundStyle(Color.MeetPR.dangerMuted)
-          } else {
-            Text(StudentStrings.localized(.accountSecuritySheets017))
-          }
-        }
-
-        if case .failed(let message) = viewModel.state {
-          Label(message, systemImage: "exclamationmark.triangle")
-            .foregroundStyle(Color.MeetPR.dangerMuted)
-        }
-
-        GoldCTA(
-          viewModel.state == .submitting
-            ? StudentStrings.localized(.accountSecuritySheets018)
-            : StudentStrings.localized(.accountSecuritySheets019),
-          sub: nil,
-          icon: .none,
-          isDisabled: !viewModel.canSubmit,
-          isLoading: viewModel.state == .submitting
-        ) {
-          Task {
-            await viewModel.submit()
-            if viewModel.state == .saved {
-              onSaved()
-            }
-          }
-        }
-        .accessibilityIdentifier("account.password.submit")
-      }
-      .scrollContentBackground(.hidden)
-      .background(Color.MeetPR.bgBase)
-      .navigationTitle(StudentStrings.localized(.accountSecuritySheets001))
-      #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-      #endif
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button(StudentStrings.localized(.accountSecuritySheets013)) { dismiss() }
-            .disabled(viewModel.state == .submitting)
-        }
-      }
     }
   }
 }
