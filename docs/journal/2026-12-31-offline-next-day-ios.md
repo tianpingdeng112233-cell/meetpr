@@ -69,3 +69,9 @@ STATE ok Optional(11)
 删除 TmpReplay 后串行定向验证：StudentKit 135 项通过（7 suites，6.888 秒），Networking 计划缓存 7 项通过（0.026 秒）。两个改动 Swift 文件经 SwiftLint 和 swift-format 严格检查通过，`git diff --check` 通过。独立只读审查一轮，Standards 0 项，Spec 0 项。
 
 未验真 App、模拟器、真实后端、全量和 CI。若旧版重存时已实际丢失 `current_plan_id`，本次不推断当前周期，仍只读精确范围。真实缓存未入仓，未 commit、push 或开 PR。
+
+## 收货（主持方，2026-12-31）
+
+- 全量：StudentKit 2288、CoreModels 173、Networking 185 条通过。
+- `iPhone 17e`，真实包接本机后端，计划最后一天 12/25、当天 12/31，把缓存文件的结束日期改早一天来模拟「昨天存的」：改前整页「加载失败」；第一版修复仍然失败；返修后覆盖安装、断网打开正常，之前记的组在。断网再记一组，重开还在；恢复网络后传上去，每组一条，没有重复。
+- 没验到：真的等过一夜再开（用改缓存日期代替）、真机。
