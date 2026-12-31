@@ -34,4 +34,9 @@ public struct StudentPlanHandoff: Codable, Hashable, Sendable {
     self.currentPlanID = currentPlanID
     self.plans = plans
   }
+
+  private enum CodingKeys: String, CodingKey {
+    case currentPlanID = "currentPlanId"
+    case plans
+  }
 }

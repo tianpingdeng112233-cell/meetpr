@@ -19,6 +19,34 @@ struct OfflinePlanLogTests {
     #expect(reopened.currentDrafts?.filter(\.completed).map(\.loggedSetID) == [visit.setID])
   }
 
+  @Test(arguments: [false, true])
+  func coldStartWithCachedHandoffAndApprovedSkip(pending: Bool) async throws {
+    let visit = try WorkoutVisit(afterLastRecommendation: true, withHandoff: true)
+    defer { visit.cleanUp() }
+    try await visit.loadOnline(at: visit.today)
+    if pending {
+      let sameDay = visit.reopen(at: visit.today, queue: try visit.queue(at: visit.today))
+      await sameDay.load(dayID: nil, studentID: visit.student)
+      try #require(sameDay.currentDrafts?.first?.loggedSetID == visit.setID)
+      sameDay.updateWeight(rowIndex: 1, weight: 105)
+      try #require(await sameDay.commitSet(rowIndex: 1))
+    }
+
+    let tomorrow = visit.today.addingTimeInterval(86_400)
+    let queue = try visit.queue(at: tomorrow)
+    #expect(queue.pendingCount == (pending ? 1 : 0))
+    let reopened = visit.reopen(at: tomorrow, queue: queue)
+    await reopened.load(dayID: nil, studentID: visit.student)
+    #expect(reopened.currentDay?.id == visit.day.id, "state = \(reopened.state)")
+    #expect(reopened.displayedPlan?.handoff == visit.plan.handoff)
+    #expect(reopened.displayedPlan?.days.last?.skip?.status == .approved)
+    let completed = try #require(reopened.currentDrafts?.filter(\.completed))
+    #expect(completed.first?.loggedSetID == visit.setID)
+    #expect(completed.count == (pending ? 2 : 1))
+    if pending { #expect(completed.last?.actualWeight == 105) }
+    #expect(queue.pendingCount == (pending ? 1 : 0))
+  }
+
   @Test func defaultSelectionRestoresCurrentPlanOnly() async throws {
     let visit = try WorkoutVisit(afterLastRecommendation: true)
     defer { visit.cleanUp() }
@@ -64,18 +92,13 @@ struct OfflinePlanLogTests {
     defer { visit.cleanUp() }
     try await visit.loadOnline(at: visit.today)
     let tomorrow = visit.today.addingTimeInterval(86_400)
-    func queue() throws -> SetSyncQueue {
-      try SetSyncQueue(
-        studentID: visit.student, storage: FileSetSyncStorage(directory: visit.directory),
-        now: { tomorrow }, send: { _ in throw URLError(.notConnectedToInternet) })
-    }
-    let first = visit.reopen(at: tomorrow, queue: try queue())
+    let first = visit.reopen(at: tomorrow, queue: try visit.queue(at: tomorrow))
     await first.load(dayID: visit.day.id, studentID: visit.student)
     try #require(first.currentDrafts?.first?.loggedSetID == visit.setID)
     first.updateWeight(rowIndex: 1, weight: 105)
     try #require(await first.commitSet(rowIndex: 1))
 
-    let restored = try queue()
+    let restored = try visit.queue(at: tomorrow)
     #expect(restored.pendingCount == 1)
     let second = visit.reopen(at: tomorrow, queue: restored)
     await second.load(dayID: nil, studentID: visit.student)
@@ -113,18 +136,42 @@ private struct WorkoutVisit: Sendable {
   let plan: StudentPlanView
   var day: StudentPlanDay { plan.days[0] }
 
-  init(afterLastRecommendation: Bool = false) throws {
+  init(afterLastRecommendation: Bool = false, withHandoff: Bool = false) throws {
     let today = try Date("2026-10-14T12:00:00Z", strategy: .iso8601)
     self.today = today
     let start = afterLastRecommendation ? today.addingTimeInterval(-3 * 86_400) : today
     let seed = StudentDemoSeed.makePlanView(today: today)
-    let days = [
+    var days = [
       StudentPlanDay(id: UUID(), date: start, exercises: seed.days[0].exercises),
       StudentPlanDay(
         id: UUID(), dayOfWeek: 2, date: start.addingTimeInterval(2 * 86_400),
         exercises: seed.days[1].exercises),
     ]
-    plan = StudentPlanView(cycleID: UUID(), weekIndex: 1, startDate: start, days: days)
+    let cycleID = UUID()
+    var handoff: StudentPlanHandoff?
+    if withHandoff {
+      days[1].skip = DaySkip(
+        id: UUID(), status: .approved, reason: "Rest", requestedAt: start, decidedAt: today)
+      handoff = StudentPlanHandoff(
+        currentPlanID: cycleID,
+        plans: [
+          .init(
+            id: UUID(), name: "Past", weeks: 1, completedTrainingDays: 2,
+            totalTrainingDays: 2, status: .past),
+          .init(
+            id: cycleID, name: "Current", weeks: 1, completedTrainingDays: 0,
+            totalTrainingDays: 1, status: .current),
+        ])
+    }
+    plan = StudentPlanView(
+      cycleID: cycleID, handoff: handoff, daySkipEnabled: withHandoff,
+      weekIndex: 1, startDate: start, days: days)
+  }
+
+  @MainActor func queue(at instant: Date) throws -> SetSyncQueue {
+    try SetSyncQueue(
+      studentID: student, storage: FileSetSyncStorage(directory: directory),
+      now: { instant }, send: { _ in throw URLError(.notConnectedToInternet) })
   }
 
   func cleanUp() { try? FileManager.default.removeItem(at: directory) }
