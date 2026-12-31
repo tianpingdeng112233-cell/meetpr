@@ -105,11 +105,19 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
   public func fetchAllLogs(
     studentID: UUID, in range: ClosedRange<Date>
   ) async throws -> StudentWorkoutLogs {
-    try await fetchLedger(studentID: studentID, in: range, useExactCache: true)
+    try await fetchLedger(studentID: studentID, in: range, fallback: .exact)
   }
 
+  public func fetchPlanLogs(
+    studentID: UUID, in range: ClosedRange<Date>
+  ) async throws -> StudentWorkoutLogs {
+    try await fetchLedger(studentID: studentID, in: range, fallback: .plan)
+  }
+
+  private enum LedgerFallback { case none, exact, plan }
+
   private func fetchLedger(
-    studentID: UUID, in range: ClosedRange<Date>, useExactCache: Bool
+    studentID: UUID, in range: ClosedRange<Date>, fallback: LedgerFallback
   ) async throws -> StudentWorkoutLogs {
     let from = WireFormatting.dateOnlyString(from: range.lowerBound)
     let endDate = WireFormatting.exclusiveEndDateOnlyString(closedUpperBound: range.upperBound)
@@ -134,10 +142,21 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
     } catch {
       try Task.checkCancellation()
       // Without the planned rows every recorded set would look undone.
-      guard useExactCache, Self.canUseSnapshot(after: error, requested: requested),
-        let planned = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate),
-        planned.allSatisfy({ $0.studentID == studentID })
-      else { throw error }
+      guard fallback != .none, Self.canUseSnapshot(after: error, requested: requested) else {
+        throw error
+      }
+      if fallback == .plan {
+        try await requireCurrentStudent(studentID)
+        try Task.checkCancellation()
+      }
+      var rows = await cache.loadLogs(studentID: studentID, from: from, endDate: endDate)
+      if rows == nil, fallback == .plan, (error as? URLError)?.isConnectivityFailure == true {
+        try Task.checkCancellation()
+        rows = await cache.loadEarlierPlanLogs(studentID: studentID, from: from, endDate: endDate)
+      }
+      guard let planned = rows, planned.allSatisfy({ $0.studentID == studentID }) else {
+        throw error
+      }
       let added = try await cache.loadAddedLogs(studentID: studentID, days: from..<endDate)
       result = StudentWorkoutLogs(planned: planned, added: added, isAuthoritative: false)
     }
@@ -162,7 +181,7 @@ extension BackendStudentTrainingLogRepository: StudentAddedLogRepository {
     studentID: UUID, in range: ClosedRange<Date>
   ) async throws -> StudentWorkoutLogs {
     do {
-      return try await fetchLedger(studentID: studentID, in: range, useExactCache: false)
+      return try await fetchLedger(studentID: studentID, in: range, fallback: .none)
     } catch {
       guard !error.isTaskCancellation else { throw error }
       try await requireCurrentStudent(studentID)

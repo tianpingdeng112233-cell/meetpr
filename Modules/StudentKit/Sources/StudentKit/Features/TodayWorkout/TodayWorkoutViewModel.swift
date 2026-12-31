@@ -2775,8 +2775,16 @@ public final class TodayWorkoutViewModel {
   private func readPlanLogs(for plan: StudentPlanView, studentID: UUID) async throws
     -> StudentWorkoutLogs
   {
-    let range = Self.planRange(for: plan, now: now())
+    let instant = now()
+    let range = Self.planRange(for: plan, now: instant)
     if let repository = logs as? any StudentAddedLogRepository {
+      // Only the current plan's upper bound advances with the UTC day after its last date.
+      if plan.handoff == nil || plan.handoff?.currentPlanID == plan.cycleID,
+        let last = plan.days.map(\.date).max(),
+        last < PlanCalendarDayIdentity.utcCalendar.startOfDay(for: instant)
+      {
+        return try await repository.fetchPlanLogs(studentID: studentID, in: range)
+      }
       return try await repository.fetchAllLogs(studentID: studentID, in: range)
     }
     let planned = try await logs.fetchLogs(studentID: studentID, in: range)
