@@ -1,3 +1,4 @@
+import CoreModels
 import DesignSystem
 import SwiftUI
 
@@ -121,6 +122,25 @@ private struct TrainingWeekCalendarLayout: Layout {
 
 private struct TrainingWeekDayCell: View {
   @Environment(\.weekOpenSets) private var counts
+  private var skip: DaySkip.Status? { isExample ? nil : item.day.skip?.status }
+
+  private var skipValue: String? {
+    if skip == .approved { return StudentStrings.localized(.skipApproved) }
+    if skip == .pending {
+      return StudentStrings.replacing(
+        .skipPending, values: [StudentStrings.localized(.exerciseCoach)])
+    }
+    if skip == .declined { return StudentStrings.localized(.skipDeclined) }
+    return nil
+  }
+
+  private var dateFill: Color {
+    if skip == .approved { return Color.MeetPR.bgStack }
+    if skip == .pending { return Color.MeetPR.surfaceCard }
+    if isExample { return Color.MeetPR.bgStack }
+    return colorScheme == .dark ? Color.MeetPR.textPrimary : Color.MeetPR.gold200
+  }
+
   private var remaining: Int { isExample ? 0 : counts[item.id] ?? 0 }
   let item: TrainingSequenceDay
   let today: Date
@@ -141,17 +161,14 @@ private struct TrainingWeekDayCell: View {
         Text(String(PlanCalendarDayIdentity.utcCalendar.component(.day, from: item.day.date)))
           .font(.MeetPR.mono(size: MeetPRFontMetrics.size15, weight: .bold))
           .foregroundStyle(
-            isExample
-              ? Color.MeetPR.textPrimary
-              : (colorScheme == .dark ? Color.MeetPR.bgBase : Color.MeetPR.gold900)
+            skip == .approved
+              ? Color.MeetPR.textMuted
+              : (isExample || skip == .pending
+                ? Color.MeetPR.textPrimary
+                : (colorScheme == .dark ? Color.MeetPR.bgBase : Color.MeetPR.gold900))
           )
           .frame(width: 36, height: 36)
-          .background(
-            isExample
-              ? Color.MeetPR.bgStack
-              : (colorScheme == .dark ? Color.MeetPR.textPrimary : Color.MeetPR.gold200),
-            in: .circle
-          )
+          .background(dateFill, in: .circle)
           .overlay {
             if item.isSelected {
               Circle().stroke(
@@ -159,8 +176,21 @@ private struct TrainingWeekDayCell: View {
               ).padding(-3)
             }
           }
+          .overlay {
+            if skip == .pending { Circle().strokeBorder(Color.MeetPR.gold500, lineWidth: 1.5) }
+          }
           .overlay(alignment: .bottomTrailing) {
-            if remaining > 0 {
+            if skip == .approved || skip == .pending {
+              Image(systemName: skip == .approved ? "forward.end" : "clock")
+                .font(.MeetPR.system(size: 9, weight: .bold))
+                .foregroundStyle(Color.MeetPR.inkOnCTAFill)
+                .frame(width: 17, height: 17)
+                .background(
+                  skip == .approved ? Color.MeetPR.textMuted : Color.MeetPR.gold500, in: .circle
+                )
+                .overlay { Circle().stroke(Color.MeetPR.bgBase, lineWidth: 2) }
+                .offset(x: 3, y: 3)
+            } else if remaining > 0 {
               Text(String(remaining))
                 .font(.MeetPR.mono(size: MeetPRFontMetrics.size11, weight: .bold))
                 .foregroundStyle(Color.MeetPR.goldText)
@@ -196,8 +226,9 @@ private struct TrainingWeekDayCell: View {
         } ?? "")
     )
     .accessibilityValue(
-      remaining > 0
-        ? StudentStrings.replacing(.openSets, values: [String(remaining)], locale: locale) : ""
+      skipValue
+        ?? (remaining > 0
+          ? StudentStrings.replacing(.openSets, values: [String(remaining)], locale: locale) : "")
     )
     .accessibilityAddTraits(item.isSelected ? .isSelected : [])
     .accessibilityIdentifier("training.day.\(item.id)")

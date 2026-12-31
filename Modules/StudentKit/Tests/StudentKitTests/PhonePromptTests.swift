@@ -159,3 +159,20 @@ func disabledPhoneFeatureKeepsPlanPriority(privacy: Bool) async {
   await phone.finishLookup(.unavailable)
   #expect(retries == 3)
 }
+
+@MainActor
+@Test func newAccountSkipsUpdateNotesButStillGetsBindingPrompt() async {
+  let student = UUID()
+  let launch = UpdateLaunch()
+  launch.newAccounts.insert(student)
+  let notes = UpdateNotesSession(
+    studentID: student, repository: nil, defaults: .standard, launch: launch, demo: true)
+  let account = PhoneAccount()
+  account.needsPrompt = true
+  await account.connectionChanged(true)
+  await notes.prepare()
+  notes.consider(
+    eligible: true, bound: true, planPresented: false, daySkipEnabled: true, phone: account)
+  #expect(!notes.isPresented)
+  #expect(account.dialog == .bind)
+}

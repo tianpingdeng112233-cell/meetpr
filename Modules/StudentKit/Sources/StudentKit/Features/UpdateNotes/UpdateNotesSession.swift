@@ -13,6 +13,7 @@ protocol UpdateNotesRepository: Sendable {
 final class UpdateLaunch {
   static var shared = UpdateLaunch()
   var consumed = false
+  var newAccounts: Set<UUID> = []
   var blocksPlan = false
   var defersPhoneBinding = false
 
@@ -22,7 +23,6 @@ final class UpdateLaunch {
   }
 
   func backgrounded() { defersPhoneBinding = true }
-
   var checks: [UUID: Task<Bool, Never>] = [:]
 }
 
@@ -99,8 +99,9 @@ final class UpdateNotesSession {
         return true
       }
       // First-time users should never need to catch up on older releases.
-      defaults.set(latest, forKey: pendingKey)
-      await sendPending()
+      launch.newAccounts.insert(studentID)
+      await acknowledgeEligible(daySkipEnabled: false)
+      return true
     } catch {
       // An incomplete response cannot distinguish a new account from an existing one.
     }
@@ -131,24 +132,44 @@ final class UpdateNotesSession {
     } || (ledger.active.map { $0.day < today && !$0.checked.isEmpty } ?? false)
   }
 
+  private func acknowledgeEligible(daySkipEnabled: Bool) async {
+    let audience = UpdateAudienceState(
+      coached: true, bound: true, hasHistory: true, daySkipEnabled: daySkipEnabled)
+    guard
+      let number = UpdateNote.manifest.filter({ audience.matches($0.audience) })
+        .map(\.number).max(), number > seen
+    else { return }
+    defaults.set(number, forKey: pendingKey)
+    await sendPending()
+  }
+
   func dismiss() { pages = [] }
 
   func consider(
     eligible: Bool, bound: Bool, planPresented: Bool, planReserved: Bool = false,
-    coached: Bool = true, phone: PhoneAccount? = nil
+    coached: Bool = true, daySkipEnabled: Bool = false, phone: PhoneAccount? = nil
   ) {
     if planPresented { launch.consumed = true }
+    // Runs on every exit, so new accounts that skip the notes can still link a phone.
     defer {
       considerPhone(
         eligible: eligible && coached && !planPresented, reserved: planReserved,
         account: phone ?? self.phone)
     }
+    if ready, launch.newAccounts.contains(studentID) {
+      if daySkipEnabled && bound && coached {
+        Task { await acknowledgeEligible(daySkipEnabled: true) }
+      }
+      return
+    }
+    if !daySkipEnabled && pages.contains(where: { $0.audience == .daySkip }) { pages = [] }
     guard eligible, coached, bound || demo, !planPresented, !planReserved || demo else {
       pages = []
       return
     }
     guard ready, !launch.consumed else { return }
-    let student = UpdateAudienceState(coached: coached, bound: bound || demo, hasHistory: true)
+    let student = UpdateAudienceState(
+      coached: coached, bound: bound || demo, hasHistory: true, daySkipEnabled: daySkipEnabled)
     pages = UpdateNote.unread(UpdateNote.manifest, through: seen, for: student)
     if isPresented {
       launch.consumed = true

@@ -155,7 +155,11 @@ struct TodayWorkoutScreen<SequenceContent: View>: View {
           studentID: studentID, model: weightEntry, showsTargetEditor: showsTargetEditor)
       }
       if let emptyState {
-        if accessoryViewModel?.adjacentPlan(forward: false) != nil { sequenceContent }
+        if accessoryViewModel?.adjacentPlan(forward: false) != nil
+          || accessoryViewModel?.planDays.contains(where: { $0.skip?.status == .approved }) == true
+        {
+          sequenceContent
+        }
         TrainingEmptyStateView(
           presentation: emptyState, coachName: coachName, showsCoach: showsCoach,
           onCoach: onMessageCoach, onProfile: onEditProfile, showsTargetEditor: showsTargetEditor)

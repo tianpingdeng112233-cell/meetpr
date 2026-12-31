@@ -5,6 +5,7 @@ import RepositoryContracts
 
 public actor InMemoryStudentPlanRepository: StudentPlanRepository {
   private static let completionUndoWindow: TimeInterval = 7 * 24 * 3600
+  nonisolated let demoDaySkip: Bool
   nonisolated let showsUpdateNotes: Bool
   private let store: any StudentPlanStore
   private let now: @Sendable () -> Date
@@ -13,8 +14,10 @@ public actor InMemoryStudentPlanRepository: StudentPlanRepository {
     store: any StudentPlanStore,
     calendar _: Calendar? = nil,
     showsUpdateNotes: Bool = false,
+    demoDaySkip: Bool = false,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
+    self.demoDaySkip = demoDaySkip
     self.showsUpdateNotes = showsUpdateNotes
     self.store = store
     self.now = now
@@ -140,6 +143,7 @@ public actor InMemoryStudentPlanRepository: StudentPlanRepository {
       cycleID: plan.cycleID,
       dateWindow: plan.dateWindow,
       handoff: plan.handoff,
+      daySkipEnabled: plan.daySkipEnabled,
       actualCompletionDateEnabled: plan.actualCompletionDateEnabled,
       weekIndex: days.first(where: { $0.completedAt == nil })?.weekNumber
         ?? days.last?.weekNumber
@@ -171,4 +175,32 @@ extension InMemoryStudentPlanRepository: WeekDateRepository {
       }, dateWindow: window)
   }
 
+}
+
+extension InMemoryStudentPlanRepository: DaySkipRepository {
+  func requestSkip(dayID: UUID, studentID: UUID, clientID: UUID, reason: String)
+    async throws -> DaySkip?
+  {
+    guard let plan = try await fetchCurrentPlan(studentID: studentID), plan.daySkipEnabled,
+      let day = plan.days.first(where: { $0.id == dayID })
+    else { throw APIError.invalidResponse }
+    if day.skip?.status == .pending { return day.skip }
+    let skip = DaySkip(id: clientID, status: .pending, reason: reason, requestedAt: now())
+    await store.savePublishedProjection(plan.settingSkip(skip, for: dayID), forStudent: studentID)
+    return skip
+  }
+
+  func removeSkip(dayID: UUID, studentID: UUID) async throws {
+    guard let plan = try await fetchCurrentPlan(studentID: studentID) else { return }
+    await store.savePublishedProjection(plan.settingSkip(nil, for: dayID), forStudent: studentID)
+  }
+
+  func decideSkip(_ status: DaySkip.Status, dayID: UUID, studentID: UUID) async throws {
+    guard demoDaySkip, let plan = try await fetchCurrentPlan(studentID: studentID),
+      var skip = plan.days.first(where: { $0.id == dayID })?.skip, skip.status == .pending
+    else { return }
+    skip.status = status
+    skip.decidedAt = now()
+    await store.savePublishedProjection(plan.settingSkip(skip, for: dayID), forStudent: studentID)
+  }
 }

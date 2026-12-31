@@ -4,6 +4,7 @@ import Foundation
 /// Produced by the coach-side publish mapper; the student side never sees the
 /// coach's editing-time draft types (PlanRule / WeeklyVariation).
 public struct StudentPlanView: Codable, Hashable, Sendable {
+  public var daySkipEnabled: Bool
   public var actualCompletionDateEnabled: Bool
   public var dateWindow: TrainingDateWindow?
   public var handoff: StudentPlanHandoff?
@@ -25,6 +26,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
     cycleID: UUID,
     dateWindow: TrainingDateWindow? = nil,
     handoff: StudentPlanHandoff? = nil,
+    daySkipEnabled: Bool = false,
     actualCompletionDateEnabled: Bool = false,
     weekIndex: Int,
     startDate: Date,
@@ -35,6 +37,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
     latestShiftCreatedAt: Date? = nil,
     days: [StudentPlanDay]
   ) {
+    self.daySkipEnabled = daySkipEnabled
     self.actualCompletionDateEnabled = actualCompletionDateEnabled
     self.handoff = handoff
     self.dateWindow = dateWindow
@@ -51,6 +54,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    daySkipEnabled = try container.decodeIfPresent(Bool.self, forKey: .daySkipEnabled) ?? false
     actualCompletionDateEnabled =
       try container.decodeIfPresent(Bool.self, forKey: .actualCompletionDateEnabled) ?? false
     dateWindow = try container.decodeIfPresent(
@@ -68,7 +72,7 @@ public struct StudentPlanView: Codable, Hashable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case dateWindow, handoff, actualCompletionDateEnabled
+    case dateWindow, handoff, daySkipEnabled, actualCompletionDateEnabled
     case cycleID = "cycleId"
     case weekIndex
     case startDate
@@ -96,6 +100,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
   public let completedAt: Date?
   public let actualCompletionDate: String?
   public let completionSource: String?
+  public var skip: DaySkip?
   public var warmup: PreTrainingWarmup?
   public let exercises: [StudentPlanExercise]
 
@@ -113,6 +118,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     completedAt: Date? = nil,
     actualCompletionDate: String? = nil,
     completionSource: String? = nil,
+    skip: DaySkip? = nil,
     warmup: PreTrainingWarmup? = nil,
     exercises: [StudentPlanExercise]
   ) {
@@ -126,6 +132,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     self.completedAt = completedAt
     self.actualCompletionDate = actualCompletionDate
     self.completionSource = completionSource
+    self.skip = skip
     self.warmup = warmup
     self.exercises = exercises
   }
@@ -142,6 +149,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
     actualCompletionDate = try container.decodeIfPresent(String.self, forKey: .actualCompletionDate)
     completionSource = try container.decodeIfPresent(String.self, forKey: .completionSource)
+    skip = try? container.decode(DaySkip.self, forKey: .skip)
     warmup = try? container.decode(PreTrainingWarmup.self, forKey: .warmup)
     exercises = try container.decode([StudentPlanExercise].self, forKey: .exercises)
   }
@@ -161,7 +169,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
       completedAt: completedAt,
       actualCompletionDate: actualDate,
       completionSource: source,
-      warmup: warmup, exercises: exercises
+      skip: completedAt == nil ? skip : nil, warmup: warmup, exercises: exercises
     )
   }
 
@@ -171,7 +179,7 @@ public struct StudentPlanDay: Codable, Hashable, Sendable, Identifiable {
     case coachDate, shiftedToDate
     case completedAt
     case actualCompletionDate, completionSource
-    case exercises, warmup
+    case exercises, warmup, skip
   }
 }
 
@@ -183,17 +191,8 @@ public struct StudentPlanSequence: Equatable, Sendable {
     self.orderedDays = days.sorted(by: Self.precedes)
   }
 
-  /// Display ordinals within one plan week, including completed training days.
-  public static func dayNumbers(inWeek days: [StudentPlanDay]) -> [UUID: Int] {
-    Dictionary(
-      days.sorted(by: precedes).enumerated().map {
-        ($0.element.id, $0.offset + 1)
-      },
-      uniquingKeysWith: { first, _ in first })
-  }
-
   public var cursorDay: StudentPlanDay? {
-    orderedDays.first { $0.completedAt == nil }
+    orderedDays.first { $0.completedAt == nil && $0.skip?.status != .approved }
   }
 
   public func day(after dayID: UUID) -> StudentPlanDay? {
@@ -209,7 +208,7 @@ public struct StudentPlanSequence: Equatable, Sendable {
 
   /// The first incomplete day in canonical sequence order.
   public static func cursorDay(in plan: StudentPlanView) -> StudentPlanDay? {
-    orderedDays(in: plan).first { $0.completedAt == nil }
+    orderedDays(in: plan).first { $0.completedAt == nil && $0.skip?.status != .approved }
   }
 
   public static func day(after dayID: UUID, in plan: StudentPlanView) -> StudentPlanDay? {

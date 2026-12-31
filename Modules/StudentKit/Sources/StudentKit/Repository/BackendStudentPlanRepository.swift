@@ -11,6 +11,10 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
   private var catalog: [UUID: Exercise] = [:]
   private var catalogRefreshTask: Task<[Exercise], any Error>?
   private var dateWrites = WeekDateWrites()
+  private var skipWrites = DaySkipWrites()
+  private var writeVersion: (dates: Int, skips: Int) {
+    (dateWrites.revision, skipWrites.revision)
+  }
   private var planRefreshTasks: [UUID: Task<WorkoutPlanLoad, any Error>] = [:]
 
   public init(
@@ -41,7 +45,7 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
       detail.plan.status == .published
     else { return nil }
     return StudentPlanProjection.project(
-      tree: detail.toDomain(), catalog: try await exerciseCatalog(accessToken: token), weekIndex: 1)
+      detail: detail, catalog: try await exerciseCatalog(accessToken: token))
   }
 
   public func weightSuggestions(studentID: UUID, dayID: UUID) async throws
@@ -67,15 +71,12 @@ public actor BackendStudentPlanRepository: StudentPlanRepository, ExerciseCatalo
     -> StudentPlanView?
   {
     let token = try await session.accessToken()
-    let revision = dateWrites.revision
+    let revision = writeVersion
     let detail = try await api.plan(id: id, accessToken: token)
     if let summary, !detail.plan.matchesNoticeVersion(summary) { return nil }
-    let tree = detail.toDomain()
-    guard tree.plan.traineeID == studentID else { return nil }
+    guard detail.plan.traineeID == studentID else { return nil }
     let exercises = try await exerciseCatalog(accessToken: token)
-    var plan = StudentPlanProjection.project(tree: tree, catalog: exercises, weekIndex: 1)
-    plan.dateWindow = detail.dateWindow
-    plan.actualCompletionDateEnabled = detail.actualCompletionDateEnabled
+    var plan = StudentPlanProjection.project(detail: detail, catalog: exercises)
     plan.handoff = await cache.loadPlan(studentID: studentID)?.handoff
     return try await cacheProjection(plan, studentID: studentID, since: revision, current: false)
   }
@@ -213,17 +214,10 @@ extension BackendStudentPlanRepository {
       return WorkoutPlanLoad(plan: nil)
     }
 
-    let revision = dateWrites.revision
+    let revision = writeVersion
     let detail = try await api.plan(id: planID, accessToken: token)
-    let tree = detail.toDomain()
     let exercises = try await exerciseCatalog(accessToken: token)
-    var projection = StudentPlanProjection.project(
-      tree: tree,
-      catalog: exercises,
-      weekIndex: 1
-    )
-    projection.dateWindow = detail.dateWindow
-    projection.actualCompletionDateEnabled = detail.actualCompletionDateEnabled
+    var projection = StudentPlanProjection.project(detail: detail, catalog: exercises)
     projection.handoff = response.handoff
     let current = try await cacheProjection(
       projection, studentID: studentID, since: revision, current: true)
@@ -296,6 +290,7 @@ extension BackendStudentPlanRepository {
       cycleID: plan.cycleID,
       dateWindow: plan.dateWindow,
       handoff: plan.handoff,
+      daySkipEnabled: plan.daySkipEnabled,
       actualCompletionDateEnabled: plan.actualCompletionDateEnabled,
       weekIndex: plan.weekIndex,
       startDate: plan.startDate,
@@ -317,19 +312,21 @@ extension BackendStudentPlanRepository {
 
 extension BackendStudentPlanRepository: WeekDateRepository {
   private func cacheProjection(
-    _ plan: StudentPlanView, studentID: UUID, since revision: Int, current: Bool
+    _ plan: StudentPlanView, studentID: UUID, since revision: (dates: Int, skips: Int),
+    current: Bool
   ) async throws -> StudentPlanView {
     var result = plan
     var applied = revision
     repeat {
-      result = dateWrites.applying(to: result, since: applied)
-      applied = dateWrites.revision
+      result = dateWrites.applying(to: result, since: applied.dates)
+      result = skipWrites.applying(to: result, student: studentID, since: applied.skips)
+      applied = writeVersion
       if current {
         try await cache.save(plan: result, studentID: studentID)
       } else {
         try await cache.saveSnapshot(plan: result, studentID: studentID)
       }
-    } while applied != dateWrites.revision
+    } while applied != writeVersion
     return result
   }
 
@@ -373,5 +370,30 @@ extension PlanDTO {
     id == summary.id && traineeID == summary.traineeID && coachID == summary.coachID
       && status == .published && publishedAt == summary.publishedAt
       && updatedAt == summary.updatedAt
+  }
+}
+
+extension BackendStudentPlanRepository: DaySkipRepository {
+  func requestSkip(dayID: UUID, studentID: UUID, clientID: UUID, reason: String)
+    async throws -> DaySkip?
+  {
+    let skip = try await api.requestDaySkip(
+      dayID: dayID, clientID: clientID, reason: reason, accessToken: studentToken(for: studentID))
+    await cacheSkip(skip, dayID: dayID, studentID: studentID)
+    return skip
+  }
+
+  func removeSkip(dayID: UUID, studentID: UUID) async throws {
+    try await api.removeDaySkip(dayID: dayID, accessToken: studentToken(for: studentID))
+    await cacheSkip(nil, dayID: dayID, studentID: studentID)
+  }
+
+  private func cacheSkip(_ skip: DaySkip?, dayID: UUID, studentID: UUID) async {
+    let revision = writeVersion
+    skipWrites.record(skip, dayID: dayID, student: studentID)
+    guard let plan = await cache.loadPlan(containing: dayID, studentID: studentID) else { return }
+    let current = await cache.loadPlan(studentID: studentID)?.cycleID == plan.cycleID
+    _ = try? await cacheProjection(
+      plan, studentID: studentID, since: revision, current: current)
   }
 }

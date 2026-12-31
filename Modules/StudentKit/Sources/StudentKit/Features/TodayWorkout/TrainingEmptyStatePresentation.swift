@@ -23,10 +23,14 @@ enum TrainingEmptyStatePresentation: Equatable, Sendable {
     } else {
       totalWeeks = lastWeek
     }
+    let completed = plan.days.filter { $0.completedAt != nil }
+    guard !completed.isEmpty else { return .firstPlan }
     if lastWeek < totalWeeks {
+      let sessions = completed.filter { $0.weekNumber == lastWeek }.count
+      guard sessions > 0 else { return .firstPlan }
       return .nextWeek(
         week: lastWeek + 1,
-        completedSessions: plan.days.filter { $0.weekNumber == lastWeek }.count)
+        completedSessions: sessions)
     }
     return .completed(weeks: totalWeeks)
   }
