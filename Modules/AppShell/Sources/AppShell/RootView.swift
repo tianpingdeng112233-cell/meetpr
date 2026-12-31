@@ -91,8 +91,6 @@ public struct RootView: View {
       restTimerActivityController ?? NoOpRestTimerActivityController()
     self.studentBind = studentBind ?? RootViewDemoDefaults.bind()
     self.studentOnboarding = studentOnboarding ?? RootViewDemoDefaults.onboarding()
-    // Evaluation funnel defaults (spec 033): in-memory demo/preview repos;
-    // the live wiring injects the Backend implementations from MeetPRApp.
     self.coachBindQueue =
       coachBindQueue
       ?? InMemoryCoachBindQueueRepository(coachId: StudentDemoSeed.coachID)
@@ -120,6 +118,7 @@ public struct RootView: View {
   }
   public var body: some View {
     routedContent
+      .task { await session.phoneFeature.load(session.auth) }
       .studentAppFeedback(session: session)
       .onOpenURL(perform: receiveInvitation)
       .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -194,6 +193,7 @@ public struct RootView: View {
         }
       }
     )
+    .modifier(PhoneAccountHost(user: user))
     .id(user.id)
   }
   private func trainingServices<Content: View>(
@@ -261,7 +261,6 @@ public struct RootView: View {
       pushRoute: pushRouteBinding
     )
   }
-
 }
 
 extension RootView {
@@ -383,7 +382,8 @@ extension RootView {
     onLogout: @escaping @MainActor () async -> Void
   ) -> some View {
     StudentRootView(
-      studentID: user.id, loginIdentifier: user.phone,
+      studentID: user.id,
+      loginIdentifier: BuildConfig.buildTrack == .china ? user.studentDisplayName : user.phone,
       plans: studentPlans, logs: studentLogs, feedback: studentFeedback,
       videoMarkers: videoMarkers, e1rm: studentE1RM, readiness: studentReadiness,
       videoUploads: studentVideoUploads, onboarding: studentOnboarding,

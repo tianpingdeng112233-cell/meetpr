@@ -34,6 +34,7 @@ struct GlobalEmailField: View {
   private let errorMessage: String?
   private let usesEmailTypography: Bool
   private let isLogin: Bool
+  private let invalid: Bool
 
   @Binding private var text: String
   @FocusState private var isFocused: Bool
@@ -44,7 +45,8 @@ struct GlobalEmailField: View {
     placeholder: String,
     errorMessage: String? = nil,
     usesEmailTypography: Bool = false,
-    isLogin: Bool = false
+    isLogin: Bool = false,
+    invalid: Bool = false
   ) {
     self.label = label
     _text = text
@@ -52,6 +54,7 @@ struct GlobalEmailField: View {
     self.errorMessage = errorMessage
     self.usesEmailTypography = usesEmailTypography
     self.isLogin = isLogin
+    self.invalid = invalid
   }
 
   var body: some View {
@@ -106,7 +109,7 @@ struct GlobalEmailField: View {
   }
 
   private var labelColor: Color {
-    if errorMessage != nil {
+    if invalid || errorMessage != nil {
       Color.MeetPR.danger
     } else if isFocused {
       Color.MeetPR.goldText
@@ -116,7 +119,7 @@ struct GlobalEmailField: View {
   }
 
   private var borderColor: Color {
-    if errorMessage != nil {
+    if invalid || errorMessage != nil {
       Color.MeetPR.danger.opacity(0.5)
     } else if isFocused {
       Color.MeetPR.gold500

@@ -9,52 +9,12 @@ struct SignupCodeField: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: MeetPRSpacing.space2) {
-      HStack {
-        TextField(
-          "", text: $viewModel.code,
-          prompt: Text(text("auth.codePlaceholder")).foregroundStyle(Color.MeetPR.textDisabled)
-        )
-        .textFieldStyle(.plain)
-        .font(.MeetPR.body(size: MeetPRFontMetrics.size16, weight: .semibold))
-        .tracking(0)
-        .foregroundStyle(Color.MeetPR.textPrimary)
-        .accessibilityLabel(text("auth.signupCode"))
-        .accessibilityIdentifier("china.register.code")
-        #if os(iOS)
-          .keyboardType(.numberPad)
-          .textContentType(.oneTimeCode)
-        #endif
-        .onChange(of: viewModel.code) { _, value in
-          viewModel.code = String(GlobalAuthValidation.asciiDigits(from: value).prefix(6))
-        }
-        Button {
-          Task { await onSendCode() }
-        } label: {
-          if viewModel.isSendingCode {
-            ProgressView()
-          } else {
-            Text(
-              viewModel.cooldownRemaining > 0
-                ? text("auth.resendCountdown").replacing(
-                  "{n}", with: String(viewModel.cooldownRemaining))
-                : text(viewModel.sentEmail == nil ? "auth.getCode" : "auth.resend"))
-          }
-        }
-        .font(.MeetPR.body(size: MeetPRFontMetrics.size13, weight: .semibold))
-        .foregroundStyle(Color.MeetPR.goldText)
-        .frame(minHeight: 44)
-        .disabled(!viewModel.canSendCode)
-        .accessibilityIdentifier("china.register.sendCode")
-      }
-      .padding(MeetPRSpacing.point14)
-      .background(Color.MeetPR.surfaceCard)
-      .clipShape(.rect(cornerRadius: MeetPRRadius.point14))
-      .overlay {
-        RoundedRectangle(cornerRadius: MeetPRRadius.point14)
-          .stroke(
-            viewModel.codeError == nil ? Color.MeetPR.borderSubtle : Color.MeetPR.danger,
-            lineWidth: MeetPRSpacing.point1)
-      }
+      PhoneCodeField(
+        title: text("auth.signupCode"), code: $viewModel.code,
+        remaining: viewModel.cooldownRemaining, sent: viewModel.sentEmail != nil,
+        canSend: viewModel.canSendCode, sending: viewModel.isSendingCode,
+        invalid: viewModel.codeError != nil, signupEmail: true, tick: viewModel.tickCooldown,
+        send: onSendCode)
       if let error = viewModel.codeError {
         Text(error)
           .font(.MeetPR.body(size: MeetPRFontMetrics.size12))

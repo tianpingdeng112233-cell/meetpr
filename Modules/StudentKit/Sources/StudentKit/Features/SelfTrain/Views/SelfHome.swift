@@ -5,6 +5,15 @@ import SwiftUI
 
 struct SelfHome: View {
   let store: SelfTrainStore
+  @Environment(UpdateNotesSession.self) private var updates: UpdateNotesSession?
+  @Environment(\.isStudentPresentationBlocked) private var blocked
+  @Environment(\.scenePhase) private var scenePhase
+  private var mayLinkPhone: Bool {
+    updates?.phoneReady == true && scenePhase == .active && !blocked && !trend
+      && detail == nil && store.picker == nil && store.ring.model.phase == .idle
+      && store.exitWarning == nil && store.active == nil && !store.choice
+  }
+
   @State private var detail: SelfWorkout?
   @State private var trend = false
 
@@ -59,6 +68,9 @@ struct SelfHome: View {
         .padding(.top, 16)
       }.padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 20)
     }.refreshable { await store.refresh() }
+      .onChange(of: mayLinkPhone, initial: true) { _, eligible in
+        updates?.considerPhone(eligible: eligible, account: updates?.phone)
+      }
       .selfPage(presented: $trend) { SelfTrendPage(store: store, kind: .e1rm) }
       .selfDetail(store: store, workout: $detail)
   }

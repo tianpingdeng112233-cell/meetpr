@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 import Networking
 import Observation
@@ -12,6 +13,10 @@ enum GlobalAuthValidation {
 
   static func isValidPassword(_ password: String) -> Bool {
     password.count >= 8 && password.utf8.count <= 72
+  }
+
+  static func isValidExistingPassword(_ password: String) -> Bool {
+    password.utf16.count >= 8 && password.utf8.count <= 72
   }
 
   static func asciiDigits(from input: String) -> String {
@@ -43,7 +48,8 @@ enum GlobalAuthErrorMessage {
     switch code {
     case .accountSuspended: return AppShellStrings.accountSuspended
     case .invalidCredentials:
-      return EmailAuthStrings.text("auth.invalidCredentials", track: buildTrack)
+      return EmailAuthStrings.text(
+        buildTrack == .china ? "auth.accountError" : "auth.invalidCredentials", track: buildTrack)
     case .invalidIdentityToken:
       return EmailAuthStrings.text("auth.invalidIdentityToken", track: buildTrack)
     case .emailTaken:
@@ -58,8 +64,23 @@ enum GlobalAuthErrorMessage {
       return EmailAuthStrings.text("auth.rateLimited", track: buildTrack)
     case .validationError:
       return EmailAuthStrings.text("auth.validationError", track: buildTrack)
-    case .invalidRefresh, .phoneTaken, .refreshExpired:
-      return EmailAuthStrings.text("auth.unavailable", track: buildTrack)
+    default:
+      return phoneMessage(code, track: buildTrack)
+        ?? EmailAuthStrings.text("auth.unavailable", track: buildTrack)
+    }
+  }
+
+  private static func phoneMessage(_ code: AuthErrorCode, track: MeetPRBuildTrack) -> String? {
+    guard track == .china else { return nil }
+    switch code {
+    case .studentNotFound: return phoneText("noStudent")
+    case .studentPhoneTaken: return phoneText("registered")
+    case .invalidOTP, .invalidCurrentOTP: return phoneText("invalidOTP")
+    case .smsLimited: return phoneText("smsLimited")
+    case .smsFailed: return phoneText("smsFailed")
+    case .passwordMismatch: return phoneText("wrongPassword")
+    case .alreadyBound, .notBound, .passwordSet: return phoneText("accountChanged")
+    default: return nil
     }
   }
 }
@@ -96,9 +117,17 @@ final class GlobalLoginViewModel {
   }
 
   var canSubmitEmail: Bool {
-    GlobalAuthValidation.isValidEmail(email)
-      && GlobalAuthValidation.isValidPassword(password)
-      && !isSubmitting
+    isValidAccount && validPassword && !isSubmitting
+  }
+
+  var validPassword: Bool {
+    buildTrack == .china
+      ? GlobalAuthValidation.isValidExistingPassword(password)
+      : GlobalAuthValidation.isValidPassword(password)
+  }
+
+  var isValidAccount: Bool {
+    GlobalAuthValidation.isValidEmail(email) || (buildTrack == .china && MainlandPhone.valid(email))
   }
 
   func blockedAccountMessage(for reason: Session.LoginBlockReason?) -> String? {
@@ -125,7 +154,11 @@ final class GlobalLoginViewModel {
   func signInWithEmail(using session: Session) async {
     guard canSubmitEmail else { return }
     await submit(using: session) {
-      try await session.loginWithEmail(email: email, password: password)
+      if buildTrack == .china && MainlandPhone.valid(email) {
+        try await session.login(phone: email, password: password)
+      } else {
+        try await session.loginWithEmail(email: email, password: password)
+      }
     }
   }
 
@@ -196,14 +229,15 @@ final class GlobalRegisterViewModel {
       guard email != oldValue else { return }
       code = ""
       sentEmail = nil
-      cooldownRemaining = 0
+      cooldown.clear()
       toastMessage = nil
       codeError = nil
       shouldOfferSignIn = false
     }
   }
   private(set) var sentEmail: String?
-  private(set) var cooldownRemaining = 0
+  private let cooldown: CodeCooldown
+  var cooldownRemaining: Int { cooldown.remaining }
   private(set) var isSendingCode = false
 
   var canSendCode: Bool {
@@ -212,7 +246,7 @@ final class GlobalRegisterViewModel {
   }
 
   func tickCooldown() {
-    cooldownRemaining = max(0, cooldownRemaining - 1)
+    cooldown.tick()
   }
 
   func sendCode(using session: Session) async {
@@ -226,7 +260,7 @@ final class GlobalRegisterViewModel {
       guard email == recipient else { return }
       codeError = nil
       sentEmail = recipient
-      cooldownRemaining = 60
+      cooldown.start()
     } catch {
       guard email == recipient else { return }
       toastMessage = GlobalAuthErrorMessage.message(for: error, buildTrack: buildTrack)
@@ -237,7 +271,8 @@ final class GlobalRegisterViewModel {
   var code = "" { didSet { if code != oldValue { codeError = nil } } }
   var confirmPassword = ""
 
-  init(buildTrack: MeetPRBuildTrack = .global) {
+  init(buildTrack: MeetPRBuildTrack = .global, now: @escaping () -> Date = Date.init) {
+    cooldown = CodeCooldown(now: now)
     self.buildTrack = buildTrack
   }
   var password = ""
@@ -281,7 +316,7 @@ final class GlobalRegisterViewModel {
         switch code {
         case .invalidSignupCode:
           codeError = GlobalAuthErrorMessage.message(for: error, buildTrack: buildTrack)
-          cooldownRemaining = 0
+          cooldown.clear()
         case .emailTaken:
           shouldOfferSignIn = true
           toastMessage = GlobalAuthErrorMessage.message(for: error, buildTrack: buildTrack)

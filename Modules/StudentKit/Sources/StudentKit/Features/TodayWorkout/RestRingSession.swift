@@ -109,9 +109,11 @@ final class RestRingSession {
     if settings.needsFirstSettings && presentation == nil { presentation = .firstSettings }
   }
 
-  func firstSettingsDidAppear() {
+  func firstSettingsDidAppear(launch: UpdateLaunch = .shared) {
     refreshSettings()
     guard presentation == .firstSettings, settings.needsFirstSettings else { return }
+    // Only the automatic guide defers binding. Plans and update notes keep their priority.
+    launch.defersPhoneBinding = true
     track("guide")
     settings.didPresentFirstSettings()
     saveSettings()

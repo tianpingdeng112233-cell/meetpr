@@ -5,6 +5,7 @@ import SwiftUI
 struct AuthConsentRow: View {
   @Binding var hasAgreed: Bool
   let buildTrack: MeetPRBuildTrack
+  var invalid = false
 
   var body: some View {
     HStack(alignment: .top, spacing: MeetPRSpacing.point10) {
@@ -20,7 +21,9 @@ struct AuthConsentRow: View {
                 .minimumScaleFactor(0.4)
                 .foregroundStyle(.white)
             } else {
-              Circle().stroke(Color.MeetPR.textMuted, lineWidth: MeetPRSpacing.point1)
+              Circle().stroke(
+                invalid ? Color.MeetPR.danger : Color.MeetPR.textMuted,
+                lineWidth: MeetPRSpacing.point1)
             }
           }
           .frame(width: MeetPRSpacing.point18, height: MeetPRSpacing.point18)
@@ -28,7 +31,7 @@ struct AuthConsentRow: View {
           .contentShape(.rect)
       }
       .padding(.horizontal, -13)
-      .accessibilityLabel(String(sentence.characters))
+      .accessibilityLabel(invalid ? text("auth.consentRequired") : String(sentence.characters))
       .accessibilityAddTraits(hasAgreed ? .isSelected : [])
       .accessibilityIdentifier("auth.consent.checkbox")
 
@@ -65,7 +68,9 @@ struct AuthConsentRow: View {
     part[AttributeScopes.FoundationAttributes.LinkAttribute.self] =
       destination ?? URL(string: "meetpr://toggle-consent")
     part[Style.ForegroundColorAttribute.self] =
-      destination == nil ? Color.MeetPR.textSecondary : Color.MeetPR.goldCTA
+      invalid
+      ? Color.MeetPR.danger
+      : (destination == nil ? Color.MeetPR.textSecondary : Color.MeetPR.goldCTA)
     if destination != nil { part[Style.FontAttribute.self] = .footnote.bold() }
     return part
   }

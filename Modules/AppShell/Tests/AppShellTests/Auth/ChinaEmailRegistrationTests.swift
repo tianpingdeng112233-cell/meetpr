@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import ViewInspector
 
@@ -54,11 +55,15 @@ import ViewInspector
 @MainActor
 @Test func signupCooldownExpiresAndNeverBecomesNegative() async {
   let session = Session(auth: InMemoryAuthRepository(), tokenStore: InMemoryTokenStore())
-  let model = GlobalRegisterViewModel(buildTrack: .china)
+  var instant = Date()
+  let model = GlobalRegisterViewModel(buildTrack: .china, now: { instant })
   model.email = "new@example.com"
   await model.sendCode(using: session)
-  for _ in 0..<59 { model.tickCooldown() }
+  instant.addTimeInterval(59)
+  model.tickCooldown()
+  #expect(model.cooldownRemaining == 1)
   #expect(!model.canSendCode)
+  instant.addTimeInterval(5)
   model.tickCooldown()
   #expect(model.canSendCode)
   model.tickCooldown()

@@ -1019,6 +1019,8 @@ public struct TodayWorkoutView: View {
     let eligible: Bool
     let coached: Bool
     let updatesReady: Bool
+    var phoneReady = false
+    var phoneDisabled = false
     let revision: Int?
     let bound: Bool
     let noPlan: Bool
@@ -1038,7 +1040,8 @@ public struct TodayWorkoutView: View {
 
     @MainActor
     func present(plans: PlanNoticeSession?, updates: UpdateNotesSession?) async {
-      let reserved = await plans?.presentIfNeeded(eligible: eligible) == true
+      let reserved =
+        await plans?.presentIfNeeded(eligible: eligible && updates?.blocksPlan != true) == true
       guard !Task.isCancelled else { return }
       updates?.consider(
         eligible: eligible && !inProgress && !dateBlocksUpdates,
@@ -1050,7 +1053,8 @@ public struct TodayWorkoutView: View {
   private var noticeOpportunity: NoticeOpportunity {
     .init(
       eligible: canPresentTrainingNotice, coached: trainingMode?.coachVisible != false,
-      updatesReady: updates?.ready == true,
+      updatesReady: updates?.ready == true, phoneReady: updates?.phoneReady == true,
+      phoneDisabled: updates?.phone?.status == .disabled,
       revision: planNotices?.revision, bound: planNotices?.request != nil,
       noPlan: viewModel.state == .noPlan,
       inProgress: viewModel.currentDay?.completedAt == nil

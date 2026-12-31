@@ -41526,19 +41526,19 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "有教练带你吗？"
+            "value": "你怎么训练？"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Do you have a coach?"
+            "value": "How do you train?"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "有教練帶你嗎？"
+            "value": "你怎麼訓練？"
           }
         }
       }
@@ -41555,7 +41555,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yes, I have a coach"
+            "value": "With a coach"
           }
         },
         "zh-Hant": {
@@ -41595,19 +41595,19 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有，我自己练"
+            "value": "自己练"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No, I train on my own"
+            "value": "On my own"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "沒有，我自己練"
+            "value": "自己練"
           }
         }
       }

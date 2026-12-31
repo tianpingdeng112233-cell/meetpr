@@ -36,7 +36,10 @@ struct AnalyticsRootModifier: ViewModifier {
         needsNotice || !noticeDismissed || FrictionFeedbackController.shared.pendingPrompt != nil
       )
       .onChange(of: shouldShowSheet(splashVisible: splashVisible), initial: true) { _, present in
-        if present { noticeDismissed = false }
+        if present {
+          if BuildConfig.buildTrack == .china { PhoneAccount.privacyPresented() }
+          noticeDismissed = false
+        }
         showingNotice = present
       }
       .sheet(isPresented: $showingNotice, onDismiss: noticeDidDismiss) {
@@ -50,6 +53,9 @@ struct AnalyticsRootModifier: ViewModifier {
       .onChange(of: scenePhase) { _, phase in
         switch phase {
         case .background:
+          if BuildConfig.buildTrack == .china, RootView.isAuthenticated(session.state) {
+            PhoneAccount.backgrounded()
+          }
           Analytics.shared.didEnterBackground()
         case .active:
           if !session.privacyConsent.accepted {
