@@ -32,6 +32,23 @@ public actor TrainingLogCache {
     await store.load(fileName: fileName(studentID: studentID, from: from, endDate: endDate))
   }
 
+  /// Fixed-width UTC dates sort in calendar order. Never widen the start as history does.
+  public func loadEarlierPlanLogs(studentID: UUID, from: String, endDate: String)
+    -> [StudentSetLog]?
+  {
+    let prefix = "student-\(studentID.uuidString)-sets-\(from)-"
+    let limit = fileName(studentID: studentID, from: from, endDate: endDate)
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path),
+      let name = names.filter({
+        $0.hasPrefix(prefix) && $0.hasSuffix(".json") && $0.count == limit.count
+          && $0 > prefix + from + ".json" && $0 < limit
+      }).max()
+    else { return nil }
+    // JSONFileCache.load deletes unreadable files. An older snapshot is strictly read-only.
+    guard let data = try? Data(contentsOf: directory.appending(path: name)) else { return nil }
+    return try? MeetPRCodec.decoder.decode([StudentSetLog].self, from: data)
+  }
+
   /// The workout and calendar screens refresh independent full ledgers.
   /// A newer workout write can supersede even an exact calendar cache hit.
   public func loadLatestHistory(studentID: UUID, from: String, endDate: String) async

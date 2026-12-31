@@ -45,6 +45,16 @@ public struct AuthValidationIssue: Sendable, Equatable {
 }
 
 public enum AuthErrorCode: String, Sendable, Equatable {
+  case studentNotFound = "STUDENT_NOT_FOUND"
+  case studentPhoneTaken = "STUDENT_PHONE_TAKEN"
+  case invalidOTP = "INVALID_OTP"
+  case invalidCurrentOTP = "INVALID_CURRENT_OTP"
+  case smsLimited = "SMS_RATE_LIMITED"
+  case smsFailed = "SMS_SEND_FAILED"
+  case passwordMismatch = "PASSWORD_MISMATCH"
+  case alreadyBound = "PHONE_ALREADY_BOUND"
+  case notBound = "PHONE_NOT_BOUND"
+  case passwordSet = "PASSWORD_ALREADY_SET"
   case accountSuspended = "ACCOUNT_SUSPENDED"
   case invalidCredentials = "AUTH_INVALID_CREDENTIALS"
   case invalidIdentityToken = "AUTH_INVALID_IDENTITY_TOKEN"

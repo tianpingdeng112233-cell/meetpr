@@ -95,9 +95,25 @@ struct MeetPRApp: App {
       emptyConversation: Bool
     ) -> DemoChatDependencies {
       let controller = ChatSessionController()
+      let arguments = ProcessInfo.processInfo.arguments
+      let student = BuildConfig.buildTrack == .china && user.role == .coachedStudent
+      let login = student && arguments.contains("-phone-login")
+      let phoneDemo = login || (student && arguments.contains("-phone-bind"))
+      let store: any TokenStoring
+      if login {
+        store = InMemoryTokenStore()
+      } else if phoneDemo {
+        var seed = user
+        seed.name = nil
+        seed.phone = "lin@example.com"
+        store = InMemoryTokenStore(
+          access: DemoUserSeed.accessToken, refresh: DemoUserSeed.refreshToken, user: seed)
+      } else {
+        store = DemoTokenStore.forLaunch(user: user)
+      }
       let session = Session(
-        auth: DemoAuthRepository(user: user),
-        tokenStore: DemoTokenStore.forLaunch(user: user),
+        auth: DemoAuthRepository(user: user, phoneDemo: phoneDemo),
+        tokenStore: store,
         onLogout: {
           await controller.cancelAllAndWaitForCleanup()
           try? await draftStore.deleteAll()
@@ -570,6 +586,13 @@ struct MeetPRApp: App {
 /// demo student's plan and start from empty logs; otherwise the regular seed applies.
 private func demoStudentPlans(store: InMemoryPlanStore) -> any StudentPlanRepository {
   #if DEMO_MODE && DEMO_USER_STUDENT
+    if ProcessInfo.processInfo.arguments.contains("-demo-day-skip") {
+      let seed = [StudentDemoSeed.studentID: StudentDemoSeed.daySkipPlan()]
+      return InMemoryStudentPlanRepository(
+        store: InMemoryPlanStore(seed: seed),
+        showsUpdateNotes: ProcessInfo.processInfo.arguments.contains("-update-notes"),
+        demoDaySkip: true)
+    }
     if ProcessInfo.processInfo.arguments.contains("-update-notes") {
       return InMemoryStudentPlanRepository(store: store, showsUpdateNotes: true)
     }
@@ -580,6 +603,11 @@ private func demoStudentPlans(store: InMemoryPlanStore) -> any StudentPlanReposi
 private func demoStudentLogs(
   _ seeded: any StudentTrainingLogRepository
 ) -> any StudentTrainingLogRepository {
+  #if DEMO_MODE && DEMO_USER_STUDENT
+    if ProcessInfo.processInfo.arguments.contains("-demo-day-skip") {
+      return InMemoryStudentTrainingLogRepository()
+    }
+  #endif
   if PlanHandoffDemoScenario.enabled { return InMemoryStudentTrainingLogRepository() }
   return ProgressDemoScenario.logRepository(wrapping: seeded)
 }

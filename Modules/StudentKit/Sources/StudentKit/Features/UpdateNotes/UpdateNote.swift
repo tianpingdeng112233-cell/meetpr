@@ -1,6 +1,6 @@
 struct UpdateNote: Sendable, Equatable {
-  enum Demo: Sendable { case dates, history, picker }
-  enum Audience: Sendable { case boundCoach }
+  enum Demo: Sendable { case dates, history, picker, daySkip }
+  enum Audience: Sendable { case boundCoach, daySkip }
 
   let number: Int
   let title: String
@@ -11,6 +11,9 @@ struct UpdateNote: Sendable, Equatable {
 
 extension UpdateNote {
   static let manifest: [Self] = [
+    .init(
+      number: 2, title: StudentStrings.localized(.skipUpdate),
+      caption: StudentStrings.localized(.skipCaption), demo: .daySkip, audience: .daySkip),
     .init(
       number: 1, title: StudentStrings.localized(.updateDates),
       caption: StudentStrings.localized(.updateDatesCaption), demo: .dates, audience: .boundCoach),

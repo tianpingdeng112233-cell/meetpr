@@ -5,6 +5,9 @@ import RepositoryContracts
 /// Student-only execution capability; plan-only repository consumers retain their original contract.
 public protocol StudentAddedLogRepository: StudentTrainingLogRepository {
   func fetchAllLogs(studentID: UUID, in range: ClosedRange<Date>) async throws -> StudentWorkoutLogs
+  /// Display only. An offline plan may be missing the most recent days.
+  func fetchPlanLogs(studentID: UUID, in range: ClosedRange<Date>) async throws
+    -> StudentWorkoutLogs
   func fetchHistoryLogs(studentID: UUID, in range: ClosedRange<Date>) async throws
     -> StudentWorkoutLogs
   func recordAddedSet(_ log: StudentAddedSetLog) async throws -> StudentAddedSetLog
@@ -12,6 +15,12 @@ public protocol StudentAddedLogRepository: StudentTrainingLogRepository {
 }
 
 extension StudentAddedLogRepository {
+  public func fetchPlanLogs(studentID: UUID, in range: ClosedRange<Date>) async throws
+    -> StudentWorkoutLogs
+  {
+    try await fetchAllLogs(studentID: studentID, in: range)
+  }
+
   public func fetchHistoryLogs(studentID: UUID, in range: ClosedRange<Date>) async throws
     -> StudentWorkoutLogs
   {

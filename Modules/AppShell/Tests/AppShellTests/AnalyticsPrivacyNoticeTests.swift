@@ -51,16 +51,10 @@ func analyticsPrivacyBodyScrollsWithoutTruncationAndKeepsActionsOutside(track: M
 
 private func checkNoticeUpdate(in localizations: [String: Any], global: Bool) throws {
   let update = [
-    "zh-Hans": "本次更新：伤病部位和伤病说明改为需要你单独同意后，教练才能看到；使用数据会记录得更细，例如每组的修改、"
-      + "计时器、拍摄与剪辑、查看教练反馈的时长，但不含你输入的文字、聊天内容和视频画面。",
-    "zh-Hant": "本次更新：傷病部位和傷病說明改為需要你單獨同意後，教練才能看到；使用資料會記錄得更細，例如每組的修改、"
-      + "計時器、拍攝與剪輯、查看教練反饋的時長，但不含你輸入的文字、聊天內容和影片畫面。",
-    "en":
-      "What's new: your coach can see your injury areas and notes "
-      + "only after you give separate consent. Usage data is now more detailed, "
-      + "such as edits to each set, the rest timer, recording and trimming, "
-      + "and how long you view coach feedback, but it never includes "
-      + "what you type, chat content or video frames.",
+    "zh-Hans": "本次更新：手机号和短信验证码，用来注册、登录和绑定账号。教练看不到你的完整手机号。",
+    "zh-Hant": "本次更新：手機號碼和簡訊驗證碼，用來註冊、登入和綁定帳號。教練看不到你的完整手機號碼。",
+    "en": "What's new: we use your phone number and SMS codes for registration, sign-in "
+      + "and account linking. Your coach can't see your full number.",
   ]
   for (language, paragraph) in update {
     let locale = try #require(localizations[language] as? [String: Any])

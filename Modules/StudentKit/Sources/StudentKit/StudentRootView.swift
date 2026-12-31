@@ -22,6 +22,7 @@ public struct StudentRootView: View {
   @State private var meetResults: MeetResultStore
   @State private var weightEntry: BodyWeightEntryModel
   @State private var finishConfirmation = FinishConfirmationPresentation()
+  @Environment(PhoneAccount.self) private var phone: PhoneAccount?
   @Environment(UpdateNotesSession.self) private var updates: UpdateNotesSession?
   @State private var planNotices: PlanNoticeSession
   @State private var weekDates: WeekDateSession
@@ -234,6 +235,14 @@ public struct StudentRootView: View {
 }
 
 extension StudentRootView {
+  private var unboundPhoneOpportunity: Bool {
+    invitation != nil && selectedTab == .training && scenePhase == .active
+      && !ancestorPresentationBlocked && selfTrain?.coachVisible != false
+      && !injuryPromptPresented && pendingImportedHistoryReview == nil
+      && !weightEntry.isPresented && meetResults.entry == nil && !profileNavigationActive
+      && updates?.phoneReady == true
+  }
+
   private var showsUpdates: Bool {
     selectedTab == .training && invitation == nil && selfTrain?.coachVisible != false
       && updates?.isPresented == true
@@ -273,6 +282,9 @@ extension StudentRootView {
       .modifier(FinishConfirmationHost(presentation: finishConfirmation))
       .task {
         if invitation == nil { warmupSync.start(network: UploadNetworkMonitor()) }
+      }
+      .onChange(of: unboundPhoneOpportunity, initial: true) { _, eligible in
+        updates?.considerPhone(eligible: eligible, account: phone)
       }
       .onChange(of: invitation != nil, initial: true) { _, unbound in
         if unbound { updates?.dismiss() }
@@ -346,6 +358,7 @@ extension StudentRootView {
           planRevision: planRevision,
           planProjectionUpdate: planProjectionUpdate,
           planRefreshRevision: trainingPlanRefreshTrigger.revision,
+          chatRefreshRevision: trainingPlanRefreshTrigger.chatRevision,
           notifications: notifications,
           onOpenPlanNotification: openPlanNotification,
           onPlanChanged: propagatePlanProjection,
@@ -416,6 +429,7 @@ extension StudentRootView {
       )
       .environment(\.submitStudentAppFeedback, submitAppFeedback)
       .environment(setSyncSession)
+      .environment(phone)
       .environment(selfTrain)
       .environment(meetResults)
       .environment(profileNavigation)
@@ -601,6 +615,7 @@ extension StudentRootView {
     guard invitation == nil, let route else { return }
     switch route {
     case .chatMessage:
+      trainingPlanRefreshTrigger.handlePushRoute(route)
       pushRoute = nil
       if notifications != nil { selectedTab = .coach }
     case .planShifted(let routeStudentID, _), .planShiftUndone(let routeStudentID, _),

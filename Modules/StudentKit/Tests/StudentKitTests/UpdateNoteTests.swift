@@ -35,23 +35,23 @@ struct UpdateNoteSessionTests {
     await first.prepare()
     first.consider(eligible: false, bound: true, planPresented: false)
     #expect(first.pages.isEmpty)
-    first.consider(eligible: true, bound: true, planPresented: false)
-    #expect(first.pages.map(\.demo) == [.dates, .history, .picker])
+    first.consider(eligible: true, bound: true, planPresented: false, daySkipEnabled: true)
+    #expect(first.pages.map(\.demo) == [.daySkip, .dates, .history, .picker])
     let second = launch()
     await second.prepare()
-    second.consider(eligible: true, bound: true, planPresented: false)
-    #expect(second.pages.first?.demo == .dates)
+    second.consider(eligible: true, bound: true, planPresented: false, daySkipEnabled: true)
+    #expect(second.pages.first?.demo == .daySkip)
     await second.acknowledge()
     #expect(second.pages.isEmpty)
-    #expect(await server.writes == [1])
+    #expect(await server.writes == [2])
     await server.recover()
     let third = launch()
     await third.prepare()
     third.consider(eligible: true, bound: true, planPresented: false)
     #expect(third.pages.isEmpty)
-    #expect(await server.writes == [1, 1])
+    #expect(await server.writes == [2, 2])
     await launch().prepare()
-    #expect(await server.writes == [1, 1])
+    #expect(await server.writes == [2, 2])
   }
 }
 
@@ -354,5 +354,40 @@ extension UpdateNoteSessionTests {
     let last = UpdateNotesButton(last: true) { taps += 1 }
     try last.inspect().find(button: StudentStrings.acknowledge).tap()
     #expect(taps == 2)
+  }
+}
+
+extension UpdateNoteTests {
+  @Test func daySkipUpdateAudienceAndOrder() {
+    func pages(coached: Bool = true, bound: Bool = true) -> [UpdateNote] {
+      UpdateNote.unread(
+        UpdateNote.manifest, through: 1,
+        for: UpdateAudienceState(
+          coached: coached, bound: bound, hasHistory: true, daySkipEnabled: true))
+    }
+    #expect(pages().map(\.number) == [2])
+    #expect(pages().first?.title == StudentStrings.localized(.skipUpdate))
+    #expect(pages(coached: false).isEmpty)
+    #expect(pages(bound: false).isEmpty)
+  }
+}
+
+extension UpdateNoteSessionTests {
+  @Test func unavailableSkipNeverConsumesUpdateTwo() async throws {
+    let student = UUID()
+    let defaults = try #require(UserDefaults(suiteName: student.uuidString))
+    defer { defaults.removePersistentDomain(forName: student.uuidString) }
+    let server = NotesServer(remote: 1)
+    let session = UpdateNotesSession(
+      studentID: student, repository: server, defaults: defaults, launch: UpdateLaunch())
+    await session.prepare()
+    session.consider(eligible: true, bound: true, planPresented: false)
+    #expect(session.pages.isEmpty)
+    await session.acknowledge()
+    #expect(await server.writes.isEmpty)
+    session.consider(eligible: true, bound: true, planPresented: false, daySkipEnabled: true)
+    #expect(session.pages.map(\.demo) == [.daySkip])
+    await session.acknowledge()
+    #expect(await server.writes == [2])
   }
 }

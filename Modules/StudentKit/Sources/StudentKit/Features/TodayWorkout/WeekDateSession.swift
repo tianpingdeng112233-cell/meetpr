@@ -28,7 +28,7 @@ extension StudentPlanDay {
       date: scheduledDate, coachDate: target == coach ? nil : coach,
       shiftedToDate: target == scheduledDate ? nil : target, completedAt: completedAt,
       actualCompletionDate: actualCompletionDate, completionSource: completionSource,
-      warmup: warmup, exercises: exercises)
+      skip: skip, warmup: warmup, exercises: exercises)
   }
 }
 
@@ -36,6 +36,7 @@ extension StudentPlanView {
   func updatingDates(_ update: (StudentPlanDay) -> StudentPlanDay) -> Self {
     Self(
       cycleID: cycleID, dateWindow: dateWindow, handoff: handoff,
+      daySkipEnabled: daySkipEnabled,
       actualCompletionDateEnabled: actualCompletionDateEnabled, weekIndex: weekIndex,
       startDate: startDate, endDate: endDate, planKind: planKind, publishedAt: publishedAt,
       totalShiftDays: totalShiftDays, latestShiftCreatedAt: latestShiftCreatedAt,

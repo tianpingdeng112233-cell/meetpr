@@ -8,11 +8,21 @@ protocol UpdateNotesRepository: Sendable {
   func hasTraining(studentID: UUID, before today: String) async throws -> Bool
 }
 
-/// Retain even unsuccessful checks across tab rebuilds and sign-ins in this process.
+/// Retain checks across tab rebuilds. A successful new login gets a separate launch.
 @MainActor
 final class UpdateLaunch {
-  static let shared = UpdateLaunch()
+  static var shared = UpdateLaunch()
   var consumed = false
+  var newAccounts: Set<UUID> = []
+  var blocksPlan = false
+  var defersPhoneBinding = false
+
+  func privacyPresented() {
+    consumed = true
+    blocksPlan = true
+  }
+
+  func backgrounded() { defersPhoneBinding = true }
   var checks: [UUID: Task<Bool, Never>] = [:]
 }
 
@@ -23,6 +33,11 @@ final class UpdateNotesSession {
   private let defaults: UserDefaults
   private let launch: UpdateLaunch
   private let demo: Bool
+  var phone: PhoneAccount?
+  private(set) var checked = false
+  var blocksPlan: Bool { launch.blocksPlan && phone != nil && phone?.status != .disabled }
+  var phoneReady: Bool { checked && phone?.canPrompt == true }
+
   private(set) var ready = false
   private(set) var pages: [UpdateNote] = []
   var isPresented: Bool { !pages.isEmpty }
@@ -52,6 +67,7 @@ final class UpdateNotesSession {
   }
 
   func prepare(storage: (any SetSyncStorage)? = nil, selfTrain: SelfTrainStore? = nil) async {
+    defer { checked = true }
     if demo {
       ready = true
       return
@@ -83,8 +99,9 @@ final class UpdateNotesSession {
         return true
       }
       // First-time users should never need to catch up on older releases.
-      defaults.set(latest, forKey: pendingKey)
-      await sendPending()
+      launch.newAccounts.insert(studentID)
+      await acknowledgeEligible(daySkipEnabled: false)
+      return true
     } catch {
       // An incomplete response cannot distinguish a new account from an existing one.
     }
@@ -115,21 +132,61 @@ final class UpdateNotesSession {
     } || (ledger.active.map { $0.day < today && !$0.checked.isEmpty } ?? false)
   }
 
+  private func acknowledgeEligible(daySkipEnabled: Bool) async {
+    let audience = UpdateAudienceState(
+      coached: true, bound: true, hasHistory: true, daySkipEnabled: daySkipEnabled)
+    guard
+      let number = UpdateNote.manifest.filter({ audience.matches($0.audience) })
+        .map(\.number).max(), number > seen
+    else { return }
+    defaults.set(number, forKey: pendingKey)
+    await sendPending()
+  }
+
   func dismiss() { pages = [] }
 
   func consider(
     eligible: Bool, bound: Bool, planPresented: Bool, planReserved: Bool = false,
-    coached: Bool = true
+    coached: Bool = true, daySkipEnabled: Bool = false, phone: PhoneAccount? = nil
   ) {
     if planPresented { launch.consumed = true }
+    // Runs on every exit, so new accounts that skip the notes can still link a phone.
+    defer {
+      considerPhone(
+        eligible: eligible && coached && !planPresented, reserved: planReserved,
+        account: phone ?? self.phone)
+    }
+    if ready, launch.newAccounts.contains(studentID) {
+      if daySkipEnabled && bound && coached {
+        Task { await acknowledgeEligible(daySkipEnabled: true) }
+      }
+      return
+    }
+    if !daySkipEnabled && pages.contains(where: { $0.audience == .daySkip }) { pages = [] }
     guard eligible, coached, bound || demo, !planPresented, !planReserved || demo else {
       pages = []
       return
     }
     guard ready, !launch.consumed else { return }
-    let student = UpdateAudienceState(coached: coached, bound: bound || demo, hasHistory: true)
+    let student = UpdateAudienceState(
+      coached: coached, bound: bound || demo, hasHistory: true, daySkipEnabled: daySkipEnabled)
     pages = UpdateNote.unread(UpdateNote.manifest, through: seen, for: student)
-    if isPresented { launch.consumed = true }
+    if isPresented {
+      launch.consumed = true
+      if let phone = self.phone, phone.status != .disabled { launch.blocksPlan = true }
+    }
+  }
+
+  func considerPhone(eligible: Bool, reserved: Bool = false, account: PhoneAccount?) {
+    guard let account, account.dialog == nil,
+      PhonePrompt.allowed(
+        eligible: eligible && !launch.defersPhoneBinding, consumed: launch.consumed,
+        reserved: reserved && !account.demo, checkedUpdates: checked,
+        needsPhone: account.canPrompt)
+    else { return }
+    launch.consumed = true
+    launch.blocksPlan = true
+    account.dialog = .bind
   }
 
   func acknowledge() async {
