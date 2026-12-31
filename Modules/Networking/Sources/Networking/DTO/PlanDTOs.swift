@@ -111,6 +111,7 @@ public struct PlansResponseDTO: Codable, Equatable, Sendable {
 
 public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
   public let plan: PlanDTO
+  public var daySkipEnabled = false
   public var actualCompletionDateEnabled = false
   public var dateWindow: TrainingDateWindow?
   var warmupContents: [String: WarmupTemplateDTO]?
@@ -124,6 +125,7 @@ public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
   public init(from decoder: Decoder) throws {
     plan = try PlanDTO(from: decoder)
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    daySkipEnabled = try container.decodeIfPresent(Bool.self, forKey: .daySkipEnabled) ?? false
     actualCompletionDateEnabled =
       try container.decodeIfPresent(Bool.self, forKey: .actualCompletionDateEnabled) ?? false
     dateWindow = try container.decodeIfPresent(
@@ -136,6 +138,7 @@ public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     try plan.encode(to: encoder)
     var container = encoder.container(keyedBy: CodingKeys.self)
+    if daySkipEnabled { try container.encode(true, forKey: .daySkipEnabled) }
     try container.encode(actualCompletionDateEnabled, forKey: .actualCompletionDateEnabled)
     try container.encodeIfPresent(dateWindow, forKey: .dateWindow)
     try container.encodeIfPresent(warmupContents, forKey: .warmupContents)
@@ -143,7 +146,7 @@ public struct PlanWithChildrenDTO: Codable, Equatable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case days, actualCompletionDateEnabled, dateWindow, warmupContents
+    case days, daySkipEnabled, actualCompletionDateEnabled, dateWindow, warmupContents
   }
 }
 
@@ -158,6 +161,8 @@ public struct PlanDayDTO: Codable, Equatable, Sendable {
   public let completedAt: Date?
   public let actualCompletionDate: String?
   public let completionSource: String?
+  private var skip: DaySkipPayload?
+  public var daySkip: DaySkip? { skip?.value }
   var warmup: WarmupReferenceDTO?
   public let exercises: [PlanExerciseDTO]
 
@@ -196,7 +201,7 @@ public struct PlanDayDTO: Codable, Equatable, Sendable {
     case coachDate, shiftedToDate
     case completedAt
     case actualCompletionDate, completionSource
-    case exercises, warmup
+    case exercises, warmup, skip
   }
 }
 

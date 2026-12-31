@@ -27,6 +27,7 @@ struct AllDaySheetView: View {
   let today: Date
   let onVideo: (TodayWorkoutPresentation.Row) -> Void
   let onNote: (TodayWorkoutSetRowDraft) -> Void
+  @Environment(\.skipCoach) private var coach
   @State private var showsPicker = false
   @State private var pickerIsPresented = false
   @State private var removal: UUID?
@@ -56,9 +57,14 @@ struct AllDaySheetView: View {
     let groups = self.groups
     VStack(alignment: .leading, spacing: MeetPRSpacing.space4) {
       let day = presentation.day
-      if day.exercises.contains(where: { !$0.prescribedSets.isEmpty }),
-        let routine = warmup(for: day), !routine.isEmpty
-      {
+      let action = viewModel?.daySkipAction(bound: coach != nil)
+      let status = viewModel?.skipStatus(for: day.id)
+      let approved = status == .approved
+      let routine = warmup(for: day)
+      let hasRoutine =
+        routine?.isEmpty == false
+        && day.exercises.contains(where: { !$0.prescribedSets.isEmpty })
+      if hasRoutine, let routine {
         WarmupEntry(
           presentation: WarmupPresentation(routine),
           animateCompletion: viewModel?.justFinishedWarmupID == day.id,
@@ -66,14 +72,23 @@ struct AllDaySheetView: View {
           open: { viewModel?.showWarmup(for: day) }
         )
         .id(day.id)
+        .disabled(approved)
+        .opacity(approved ? 0.42 : 1)
         .padding(.horizontal, MeetPRSpacing.compactPageHorizontal - MeetPRSpacing.pageHorizontal)
-      } else {
+      }
+      if !hasRoutine || action != nil || status != nil {
         AllDaySummary(
-          isToday: presentation.day.id == viewModel?.defaultDayID
-            || (viewModel?.defaultDayID == nil
-              && Calendar.current.isDate(presentation.day.date, inSameDayAs: today)),
+          isToday: status != .pending && !approved
+            && (presentation.day.id == viewModel?.defaultDayID
+              || (viewModel?.defaultDayID == nil
+                && Calendar.current.isDate(presentation.day.date, inSameDayAs: today))),
           day: presentation.day, planDays: viewModel?.planDays ?? [], exercises: groups.count,
-          sets: groups.flatMap(\.rows).filter { !$0.isWarmup }.count, editable: editable)
+          sets: groups.flatMap(\.rows).filter { !$0.isWarmup }.count,
+          editable: editable || approved,
+          model: viewModel, action: action, coach: coach)
+        if status == .declined, coach != nil {
+          ExerciseCoachNote(note: StudentStrings.localized(.skipDeclined), highlighted: true)
+        }
       }
       ForEach(groups) { group in
         let exercise = presentation.exercises.first { $0.id == group.id }
@@ -116,12 +131,15 @@ struct AllDaySheetView: View {
             },
             onRemove: { removal = group.rows.first?.exerciseID })
         }
+        .disabled(approved)
+        .allowsHitTesting(!approved)
+        .opacity(approved ? 0.42 : 1)
         .id(group.id)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, MeetPRSpacing.compactPageHorizontal - MeetPRSpacing.pageHorizontal)
         .padding(.bottom, group.id == groups.last?.id ? 0 : MeetPRSpacing.point6)
       }
-      if editable, let viewModel {
+      if editable, !approved, let viewModel {
         TrainingAddButton(title: .addedAddExercise, wide: true) {
           showsPicker = true
           pickerIsPresented = true
@@ -163,18 +181,31 @@ private struct AllDaySummary: View {
   let exercises: Int
   let sets: Int
   let editable: Bool
+  let model: TodayWorkoutViewModel?
+  let action: DaySkipAction?
+  let coach: String?
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  private var title: String {
+    if isToday { return StudentStrings.localized(.allDayToday) }
+    if action == .withdraw || action == .restore {
+      let week = planDays.filter { $0.weekNumber == day.weekNumber }
+      if let number = StudentPlanSequence.dayNumbers(inWeek: week)[day.id] { return "D\(number)" }
+    }
+    return TrainingSequenceText.code(for: day, in: planDays)
+  }
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline) {
+    let stacked = typeSize.isAccessibilitySize && action != nil
+    let layout =
+      stacked
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: MeetPRSpacing.space2))
+      : AnyLayout(HStackLayout(alignment: action == nil ? .firstTextBaseline : .center))
+    layout {
       Text(
         StudentStrings.replacing(
           .allDaySummary,
-          values: [
-            isToday
-              ? StudentStrings.localized(.allDayToday)
-              : TrainingSequenceText.code(for: day, in: planDays),
-            String(exercises),
-          ])
+          values: [title, String(exercises)])
       )
       .font(.MeetPR.body(size: MeetPRFontMetrics.size15, weight: .semibold))
       if !isToday, day.coachDate != nil {
@@ -182,8 +213,14 @@ private struct AllDaySummary: View {
           .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
           .foregroundStyle(Color.MeetPR.textSecondary)
       }
-      Spacer(minLength: MeetPRSpacing.space2)
-      if !editable {
+      if !stacked { Spacer(minLength: MeetPRSpacing.space2) }
+      if let model, let action, let coach {
+        DaySkipControls(model: model, action: action, coach: coach)
+          .layoutPriority(1)
+      } else if model?.skipStatus(for: day.id) == .approved {
+        Label(StudentStrings.localized(.skipApproved), systemImage: "forward.end")
+          .font(.subheadline).foregroundStyle(Color.MeetPR.textSecondary)
+      } else if !editable {
         Text(StudentStrings.replacing(.allDaySetCount, values: [String(sets)]))
           .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
           .foregroundStyle(Color.MeetPR.textSecondary)

@@ -19,14 +19,16 @@ struct UpdateDatesDemo: View {
   }
 }
 
-private struct UpdateTrainingDay: View {
+struct UpdateTrainingDay: View {
+  var skipProgress: Double?
   let progress: Double
 
   var body: some View {
     let hold = updateEase(progress, 0.1, 0.17) - updateEase(progress, 0.22, 0.26)
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 11) {
-        Text(verbatim: "W2").font(.MeetPR.body(size: 31, weight: .bold))
+        Text(verbatim: skipProgress == nil ? "W2" : "W3").font(
+          .MeetPR.body(size: 31, weight: .bold))
         Label(StudentStrings.localized(.updateCycle), systemImage: "chevron.right")
           .environment(\.layoutDirection, .rightToLeft)
           .font(.MeetPR.body(size: 14, weight: .semibold))
@@ -40,17 +42,39 @@ private struct UpdateTrainingDay: View {
           let weekday = days[offset]
           VStack(spacing: 7) {
             Text(weekday).font(.caption).foregroundStyle(Color.MeetPR.textMuted)
-            UpdateDateCircle(day: 14 + offset, strip: true, selected: offset == 4)
-              .scaleEffect(offset == 4 ? 1 + 0.15 * hold : 1)
-              .updateTap(offset == 4 ? progress : 0, 0.02, 0.09, 0.21)
+            UpdateDateCircle(
+              day: (skipProgress == nil ? 14 : 21) + offset, strip: true,
+              selected: offset == (skipProgress == nil ? 4 : 2),
+              pending: offset == 2 && (skipProgress ?? 0) >= 0.62
+            )
+            .scaleEffect(offset == 4 ? 1 + 0.15 * hold : 1)
+            .updateTap(offset == 4 ? progress : 0, 0.02, 0.09, 0.21)
           }
           .frame(maxWidth: .infinity)
         }
         Image(systemName: "chevron.right")
       }
       .padding(.top, 22).padding(.bottom, 26)
-      Text(StudentStrings.localized(.updateExercises))
-        .font(.MeetPR.body(size: 18, weight: .bold)).padding(.bottom, 14)
+      HStack {
+        Text(StudentStrings.localized(.updateExercises))
+          .font(.MeetPR.body(size: skipProgress == nil ? 18 : 15, weight: .bold))
+        if let skipProgress {
+          Spacer()
+          if skipProgress >= 0.62 {
+            UpdatePill(
+              text: StudentStrings.replacing(
+                .skipPending, values: [StudentStrings.localized(.exerciseCoach)]),
+              symbol: "clock", selected: true, small: true)
+            UpdatePill(text: StudentStrings.localized(.skipWithdraw), small: true)
+          } else {
+            UpdatePill(
+              text: StudentStrings.localized(.skipRequest), symbol: "forward.end", small: true
+            )
+            .updateTap(skipProgress, 0.02, 0.1, 0.16)
+          }
+        }
+      }
+      .padding(.bottom, 14)
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 8) {
           Text(updateWords(.updateMoves).first ?? "").font(.MeetPR.body(size: 20, weight: .bold))
@@ -167,6 +191,7 @@ private struct UpdateDateCircle: View {
   var selected = false
   var ghost = false
   var moving = false
+  var pending = false
 
   var body: some View {
     let filled = selected || [14, 16, 21, 23, 25, 28, 30, 32].contains(day)
@@ -184,7 +209,9 @@ private struct UpdateDateCircle: View {
     }
     .foregroundStyle(filled ? Color.MeetPR.gold900 : Color.MeetPR.textPrimary)
     .frame(width: strip ? 40 : 44, height: strip ? 40 : 44)
-    .background(filled ? Color.MeetPR.gold200 : .clear, in: .circle)
+    .background(
+      pending ? Color.MeetPR.surfaceCard : (filled ? Color.MeetPR.gold200 : .clear), in: .circle
+    )
     .overlay {
       if selected || ghost {
         Circle().strokeBorder(
@@ -193,7 +220,11 @@ private struct UpdateDateCircle: View {
       }
     }
     .overlay(alignment: .bottomTrailing) {
-      if day == 14 || day == 16 {
+      if pending {
+        Image(systemName: "clock").font(.caption2.bold())
+          .foregroundStyle(Color.MeetPR.inkOnCTAFill).frame(width: 17, height: 17)
+          .background(Color.MeetPR.gold500, in: .circle)
+      } else if day == 14 || day == 16 {
         Image(systemName: "checkmark").font(.MeetPR.system(size: 10, weight: .bold))
           .foregroundStyle(.white).frame(width: 16, height: 16)
           .background(Color.MeetPR.success, in: .circle)
