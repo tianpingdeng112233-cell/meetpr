@@ -14,7 +14,7 @@ enum FeedbackVideoPresentation {
     VideoBadgeInfo(
       exerciseName: StudentExerciseName.display(video),
       weightKg: video.weightKg.flatMap(Double.init),
-      reps: video.reps,
+      reps: video.reps, setType: SetType(toFailure: video.toFailure),
       rpe: video.rpe.flatMap(Double.init),
       setOrdinal: video.setIndex.map(SetIndexDisplay.number(forZeroBasedIndex:))
     )
@@ -44,7 +44,9 @@ enum FeedbackVideoPresentation {
           locale: locale
         )
       },
-      load(weightKg: video.weightKg, reps: video.reps, locale: locale),
+      load(
+        weightKg: video.weightKg, reps: video.reps, setType: SetType(toFailure: video.toFailure),
+        locale: locale),
     ]
     .compactMap { $0 }
     .joined(separator: " · ")
@@ -52,10 +54,14 @@ enum FeedbackVideoPresentation {
 
   static func load(
     weightKg: String?,
-    reps: Int?,
+    reps: Int?, setType: SetType? = nil,
     locale: Locale = .current
   ) -> String? {
-    switch (weightKg, reps) {
+    if let setType, setType.isFailure, setType.enteredReps(reps) == nil {
+      return (weightKg.map { weight($0) + "kg × " } ?? "")
+        + StudentStrings.localizedInLanguage(.loadTypeFailure, locale: locale)
+    }
+    return switch (weightKg, reps) {
     case (let loadKg?, let reps?):
       StudentStrings.replacing(
         .feedbackVideoPresentation002,

@@ -1,6 +1,29 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "chat.failure": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "力竭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "力竭"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failure"
+          }
+        }
+      }
+    },
     "chat.contentBlocked": {
       "extractionState": "manual",
       "localizations": {

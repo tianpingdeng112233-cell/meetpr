@@ -289,19 +289,34 @@ private struct ExerciseCount: View {
 
 private struct AllDaySummaryValues: View {
   let summary: AllDayExerciseSummary
+  @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
+    let wide = summary.segments.contains(where: \.showsFailureCapsule)
     VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
       ForEach(summary.segments.indices, id: \.self) { index in
         let segment = summary.segments[index]
-        AllDaySummaryColumns {
-          Text(segment.reps.isEmpty ? "—" : segment.reps)
-            .foregroundStyle(
-              segment.shortReps
-                ? Color.MeetPR.danger
-                : segment.repsChanged ? Color.MeetPR.goldText : Color.MeetPR.textPrimary
-            )
-            .accessibilityIdentifier("allDay.summary.reps.\(index)")
+        let layout =
+          wide && size > .xLarge
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: MeetPRSpacing.space1))
+          : AnyLayout(AllDaySummaryColumns(wideReps: wide))
+        layout {
+          Group {
+            if segment.showsFailureCapsule {
+              HStack(spacing: 1) {
+                Text("\(segment.setCount)×")
+                FailureCapsule()
+              }.accessibilityElement(children: .ignore).accessibilityLabel(segment.reps)
+            } else {
+              Text(segment.reps.isEmpty ? "—" : segment.reps)
+            }
+          }
+          .foregroundStyle(
+            segment.shortReps
+              ? Color.MeetPR.danger
+              : segment.repsChanged ? Color.MeetPR.goldText : Color.MeetPR.textPrimary
+          )
+          .accessibilityIdentifier("allDay.summary.reps.\(index)")
           AllDaySummaryText(value: segment.displayLoad)
             .foregroundStyle(
               segment.weightChanged ? Color.MeetPR.goldText : Color.MeetPR.textPrimary
@@ -344,7 +359,8 @@ private struct AllDaySummaryText: View {
 
 /// Every exercise receives the same column proportions, independent of its values.
 private struct AllDaySummaryColumns: Layout {
-  private let proportions: [CGFloat] = [0.87, 1.79, 1.34]
+  let wideReps: Bool
+  private var proportions: [CGFloat] { wideReps ? [1.22, 1.44, 1.34] : [0.87, 1.79, 1.34] }
   private let spacing: CGFloat = MeetPRSpacing.space1
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

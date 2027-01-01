@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 
 /// Display-ready training context rendered over a feedback video.
@@ -8,6 +9,7 @@ public struct VideoBadgeInfo: Equatable, Sendable {
   public let exerciseName: String?
   public let weightKg: Double?
   public let reps: Int?
+  public let showsFailure: Bool
   public let rpe: Double?
   public let setOrdinal: Int?
 
@@ -19,13 +21,14 @@ public struct VideoBadgeInfo: Equatable, Sendable {
   public init(
     exerciseName: String? = nil,
     weightKg: Double? = nil,
-    reps: Int? = nil,
+    reps: Int? = nil, setType: SetType? = nil,
     rpe: Double? = nil,
     setOrdinal: Int? = nil
   ) {
     self.exerciseName = exerciseName
     self.weightKg = weightKg
-    self.reps = reps
+    self.reps = (setType ?? .working).enteredReps(reps)
+    showsFailure = setType?.isFailure == true && self.reps == nil
     self.rpe = rpe
     self.setOrdinal = setOrdinal
   }
@@ -35,6 +38,7 @@ struct VideoBadgePresentation: Equatable, Sendable {
   let exerciseName: String?
   let weightText: String?
   let reps: Int?
+  let repsLabel: String?
   let rpeText: String?
   let setOrdinal: Int?
 
@@ -44,12 +48,13 @@ struct VideoBadgePresentation: Equatable, Sendable {
     exerciseName = Self.nonempty(info.exerciseName)
     weightText = Self.metricText(info.weightKg)
     reps = info.reps
+    repsLabel = info.showsFailure ? ChatStrings.failure() : info.reps?.formatted()
     rpeText = Self.metricText(info.rpe)
     setOrdinal = mode == .replay ? info.setOrdinal : nil
   }
 
   var hasLoad: Bool {
-    weightText != nil || reps != nil
+    weightText != nil || repsLabel != nil
   }
 
   private static func nonempty(_ value: String?) -> String? {

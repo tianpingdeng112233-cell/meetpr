@@ -31,6 +31,7 @@ public struct ExerciseSetRecord: Equatable, Sendable {
   public let index: Int
   public let weight: Double?
   public let reps: Int
+  let repsLabel: String?
   public let rpe: Double
   public let status: SetRow.Status
   public let videoState: SetRow.VideoState
@@ -40,7 +41,7 @@ public struct ExerciseSetRecord: Equatable, Sendable {
   public init(
     index: Int,
     weight: Double?,
-    reps: Int,
+    reps: Int, repsLabel: String? = nil,
     rpe: Double,
     status: SetRow.Status,
     videoState: SetRow.VideoState,
@@ -50,6 +51,7 @@ public struct ExerciseSetRecord: Equatable, Sendable {
     self.index = index
     self.weight = weight
     self.reps = reps
+    self.repsLabel = repsLabel
     self.rpe = rpe
     self.status = status
     self.videoState = videoState
@@ -165,7 +167,7 @@ public struct ExerciseCard: View {
           SetRow(
             index: set.index,
             weight: set.weight,
-            reps: set.reps,
+            reps: set.reps, repsLabel: set.repsLabel,
             rpe: set.rpe,
             status: set.status,
             videoState: set.videoState,
@@ -260,7 +262,7 @@ public struct ExerciseCard: View {
     let failedCount = completedSets.filter { $0.status == .failed }.count
     let failure = failedCount > 0 ? DesignSystemStrings.incompleteSets(failedCount) : ""
     let weight = last.weight.map { "\(numberText($0))kg" } ?? "—"
-    let prescription = "\(weight)×\(last.reps) @\(numberText(last.rpe))"
+    let prescription = "\(weight)×\(last.repsLabel ?? String(last.reps)) @\(numberText(last.rpe))"
     return DesignSystemStrings.exerciseSummary(
       completed: completedSets.count,
       prescription: prescription,

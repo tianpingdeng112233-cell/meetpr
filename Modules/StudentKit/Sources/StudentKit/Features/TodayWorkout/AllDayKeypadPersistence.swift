@@ -11,15 +11,17 @@ extension TodayWorkoutViewModel {
   func updateAllDayValue(
     cell: WorkoutKeypadCell, text: String, dayID: UUID?, unit: UnitPreference
   ) {
-    let input = NumberPadTextInput(value: text, field: cell.field)
-    guard input.isValid, !text.isEmpty || cell.field != .reps,
-      currentDay?.id == dayID,
+    guard currentDay?.id == dayID,
       let index = currentDrafts?.firstIndex(where: { $0.id == cell.rowID }),
-      let draft = currentDrafts?[index], canWriteRow(draft),
+      let draft = currentDrafts?[index], canWriteRow(draft)
+    else { return }
+    let reps = RepCountInput(text, allowsEmpty: draft.prescribed.isFailure)
+    let input = NumberPadTextInput(value: cell.field == .reps ? reps.text : text, field: cell.field)
+    guard cell.field == .reps ? reps.value != nil : input.isValid,
       !text.isEmpty || cell.field != .weight || allowsEmptyAllDayWeight(for: draft),
       applyAllDayInput(input, draft: draft, index: index, unit: unit)
     else { return }
-    Task {
+    allDaySave = Task {
       guard currentDay?.id == dayID,
         let latestIndex = currentDrafts?.firstIndex(where: { $0.id == cell.rowID })
       else { return }
@@ -38,7 +40,7 @@ extension TodayWorkoutViewModel {
       guard weight != draft.actualWeight else { return false }
       updateWeight(rowIndex: index, weight: weight)
     case .reps:
-      let reps = Int(input.committedText)
+      let reps = draft.prescribed.keptReps(Int(input.committedText))
       guard reps != draft.actualReps else { return false }
       updateReps(rowIndex: index, reps: reps)
     case .rpe, .rir:

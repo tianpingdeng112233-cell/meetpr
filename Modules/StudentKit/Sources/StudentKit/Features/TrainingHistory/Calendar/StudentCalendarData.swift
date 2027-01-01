@@ -121,7 +121,10 @@ struct StudentCalendarData: Sendable {
         let match = actual.removeValue(forKey: set.setIndex)?.max { $0.loggedAt < $1.loggedAt }
         return CalendarSet(plan: set, log: match)
       }
-      sets += actual.values.flatMap { $0 }.map { CalendarSet(plan: nil, log: $0) }
+      sets += actual.values.flatMap { $0 }.map {
+        CalendarSet(
+          plan: nil, log: $0, extraType: $0.setType(in: entry))
+      }
       moves.append(
         CalendarMove(entry: entry, sets: sets))
     }

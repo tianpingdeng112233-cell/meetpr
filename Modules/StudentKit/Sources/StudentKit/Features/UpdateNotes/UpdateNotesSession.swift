@@ -33,6 +33,7 @@ final class UpdateNotesSession {
   private let defaults: UserDefaults
   private let launch: UpdateLaunch
   private let demo: Bool
+  private let demoSeenUpdate: Int
   var phone: PhoneAccount?
   private(set) var checked = false
   var blocksPlan: Bool { launch.blocksPlan && phone != nil && phone?.status != .disabled }
@@ -46,24 +47,28 @@ final class UpdateNotesSession {
     self.init(
       studentID: studentID, repository: plans as? any UpdateNotesRepository,
       defaults: .standard, launch: .shared,
-      demo: (plans as? InMemoryStudentPlanRepository)?.showsUpdateNotes == true)
+      demo: (plans as? InMemoryStudentPlanRepository)?.showsUpdateNotes == true,
+      demoSeenUpdate: (plans as? InMemoryStudentPlanRepository)?.demoSeenUpdate ?? 0)
   }
 
   init(
     studentID: UUID, repository: (any UpdateNotesRepository)?, defaults: UserDefaults,
-    launch: UpdateLaunch, demo: Bool = false
+    launch: UpdateLaunch, demo: Bool = false, demoSeenUpdate: Int = 0
   ) {
     self.studentID = studentID
     self.repository = repository
     self.defaults = defaults
     self.launch = launch
     self.demo = demo
+    self.demoSeenUpdate = demoSeenUpdate
   }
 
   private var confirmedKey: String { "meetpr.updates.confirmed.\(studentID)" }
   private var pendingKey: String { "meetpr.updates.pending.\(studentID)" }
   private var seen: Int {
-    demo ? 0 : max(defaults.integer(forKey: confirmedKey), defaults.integer(forKey: pendingKey))
+    demo
+      ? demoSeenUpdate
+      : max(defaults.integer(forKey: confirmedKey), defaults.integer(forKey: pendingKey))
   }
 
   func prepare(storage: (any SetSyncStorage)? = nil, selfTrain: SelfTrainStore? = nil) async {

@@ -173,3 +173,23 @@ import Testing
   #expect(dto.video?.rpe == "8.5")
   #expect(dto.toDomain().video?.rpe == "8.5")
 }
+
+@Test func videoFailureFlagUsesWireSpellingAndSurvivesCache() throws {
+  let json = """
+    {"id":"\(UUID())","to_failure":true,"reps":1,"content_type":"video/mp4","size_bytes":10,
+     "created_at":"2026-12-30T10:00:00Z"}
+    """
+  let data = Data(json.utf8)
+  let feedback = try MeetPRCodec.decoder.decode(FeedbackVideoDTO.self, from: data)
+  let payload = try MeetPRCodec.encoder.encode(feedback)
+  let fields = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+  #expect(fields["to_failure"] as? Bool == true)
+  #expect(fields["set_type"] == nil)
+  #expect(feedback.toDomain().toFailure == true)
+  let video = try MeetPRCodec.decoder.decode(StudentVideoDTO.self, from: data).toDomain()
+  let cached = try JSONDecoder().decode(StudentVideo.self, from: JSONEncoder().encode(video))
+  #expect(cached.toFailure == true)
+  let legacy = Data(json.replacing("\"to_failure\":true,", with: "").utf8)
+  #expect(
+    try MeetPRCodec.decoder.decode(StudentVideoDTO.self, from: legacy).toDomain().toFailure == nil)
+}

@@ -163,8 +163,8 @@ private struct VideoBadgeMetrics: View {
               .font(.MeetPR.body(size: 20 * scale, weight: .medium))
               .foregroundStyle(.white.opacity(0.58))
           }
-          if let reps = presentation.reps {
-            Text("× \(reps.formatted())")
+          if let reps = presentation.repsLabel {
+            Text("× \(reps)")
               .font(
                 .MeetPR.body(
                   size: (presentation.weightText == nil ? 38 : 29) * scale, weight: .semibold))

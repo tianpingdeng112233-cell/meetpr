@@ -172,7 +172,9 @@ final class VideoFeedbackDetailModel {
     guard accepts(requestID: requestID, itemID: item.id, kind: .setInfo) else {
       return
     }
-    if let info = VideoSetInfo.resolve(setLogID: setLogID, from: logs) {
+    if let info = VideoSetInfo.resolve(
+      setLogID: setLogID, from: logs, exercise: item.planExercise, videoFlag: item.toFailure)
+    {
       setInfoState = .loaded(info)
     } else {
       setInfoState = .failed

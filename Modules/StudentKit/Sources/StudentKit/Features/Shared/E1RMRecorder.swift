@@ -92,7 +92,8 @@ struct E1RMRecorder: Sendable {
   /// by set-log identity. Persistence remains best-effort and never blocks set
   /// logging.
   func record(_ input: Input) async -> PRBreakthroughEvent? {
-    guard input.completed, !input.failed, let family = input.family, let weightKg = input.weightKg
+    guard input.completed, !input.failed, input.reps > 0, let family = input.family,
+      let weightKg = input.weightKg
     else {
       return nil
     }

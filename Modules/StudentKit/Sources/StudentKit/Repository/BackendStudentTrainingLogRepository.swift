@@ -49,7 +49,7 @@ public actor BackendStudentTrainingLogRepository: StudentTrainingLogRepository {
       planDayNumber: log.planDayNumber, planWeekNumber: log.planWeekNumber,
       planSessionID: log.planSessionID, loggedDate: log.loggedDate,
       weightKg: log.weightKg,
-      reps: log.reps,
+      reps: log.reps, toFailure: log.toFailure,
       rpe: log.rpe, actualRIR: log.actualRIR,
       coachRPE: log.coachRPE,
       completed: log.completed,

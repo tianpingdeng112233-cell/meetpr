@@ -7,6 +7,7 @@ struct AllDayInlineEditor: View {
   let viewModel: TodayWorkoutViewModel?
   let keypad: WorkoutKeypadSession?
   let suggestion: AllDayWeightHint?
+  @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
     let effort: MeetPRNumberPad.Field =
@@ -16,12 +17,16 @@ struct AllDayInlineEditor: View {
     let cells: [WorkoutKeypadCell] = WorkoutKeypadCell.allDayCells(
       draft: draft, unit: viewModel?.onboardingProfile?.unitPreference ?? .kg,
       effortOverride: effort, rows: viewModel?.currentDrafts ?? [])
+    let stacked = draft.prescribed.isFailure && size > .xLarge
     let layout =
-      suggestion == nil
-      ? AnyLayout(HStackLayout(spacing: MeetPRSpacing.space2))
-      : AnyLayout(SuggestedFieldsLayout())
+      stacked
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+      : suggestion == nil
+        ? AnyLayout(HStackLayout(spacing: MeetPRSpacing.space2))
+        : AnyLayout(SuggestedFieldsLayout())
     layout {
       ForEach(cells) { cell in
+        let failure = draft.prescribed.isFailure && cell.field == .reps
         let selected: Bool = keypad?.current?.id == cell.id
         let value: String? = selected ? keypad?.previewText : cell.value
         let hint = cell.placeholder(suggestion, value: value)
@@ -30,7 +35,9 @@ struct AllDayInlineEditor: View {
           cell.isBodyweight && hint != nil
           ? StudentStrings.localized(.loadTypeBodyweight) : suggestion?.spokenWeight
         VStack(alignment: .leading, spacing: MeetPRSpacing.space1) {
-          HStack(spacing: suggestion == nil ? MeetPRSpacing.space2 : MeetPRSpacing.space1) {
+          HStack(
+            spacing: failure ? 3 : suggestion == nil ? MeetPRSpacing.space2 : MeetPRSpacing.space1
+          ) {
             if suggestion != nil {
               Text(title ?? cell.inlineTitle)
                 .font(
@@ -46,7 +53,11 @@ struct AllDayInlineEditor: View {
                 switchEffort(cell.field == .rir ? .rpe : .rir)
               } label: {
                 HStack(spacing: 0) {
-                  Text(cell.inlineTitle)
+                  if draft.prescribed.isFailure {
+                    Text(cell.inlineTitle).lineLimit(1).minimumScaleFactor(0.6)
+                  } else {
+                    Text(cell.inlineTitle)
+                  }
                   if draft.isAccessory, cell.field == .rpe || cell.field == .rir {
                     Image(systemName: "chevron.down")
                   }
@@ -60,6 +71,7 @@ struct AllDayInlineEditor: View {
               .buttonStyle(.plain)
               .disabled(!draft.isAccessory || (cell.field != .rpe && cell.field != .rir))
               .accessibilityIdentifier("allDay.label.\(draft.id).\(cell.field)")
+              if failure { FailureCapsule(compact: true) }
             }
             if cell.field == .rpe || cell.field == .rir {
               EffortExplainerButton(kind: cell.field == .rir ? .rir : .rpe, isInlineHeader: true)
@@ -73,7 +85,7 @@ struct AllDayInlineEditor: View {
             HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.space1) {
               InlineCellValue(
                 draft: draft, cell: cell, text: value ?? "", hint: hint,
-                focused: selected && suggestion != nil)
+                focused: selected && (suggestion != nil || failure))
             }
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .padding(.horizontal, hint == nil ? MeetPRSpacing.space2 : MeetPRSpacing.space1)
@@ -91,15 +103,21 @@ struct AllDayInlineEditor: View {
             }
           }
           .buttonStyle(.plain)
-          .accessibilityLabel(title ?? cell.inlineTitle)
+          .accessibilityLabel(
+            failure ? FailureRepsValue.spoken(value.flatMap { Int($0) }) : title ?? cell.inlineTitle
+          )
           .accessibilityValue(
-            cell.field == .weight
-              ? spokenWeight ?? value ?? "—"
-              : hint ?? value ?? "—"
+            failure
+              ? ""
+              : cell.field == .weight
+                ? spokenWeight ?? value ?? "—"
+                : hint ?? value ?? "—"
           )
           .accessibilityIdentifier("allDay.cell.\(draft.id).\(cell.field)")
         }
-        .frame(maxWidth: suggestion != nil || cell.field == .weight ? .infinity : 62)
+        .frame(
+          maxWidth: stacked || suggestion != nil || cell.field == .weight
+            ? .infinity : draft.prescribed.isFailure && cell.field == .reps ? 73 : 62)
       }
     }
   }
@@ -128,17 +146,20 @@ private struct InlineCellValue: View {
         .padding(.leading, focused ? MeetPRSpacing.point3 : 0)
         .overlay(alignment: .leading) { if focused { InlineCaret() } }
     } else {
-      Text(text.isEmpty ? (focused ? " " : "—") : text)
-        .font(.MeetPR.mono(size: MeetPRFontMetrics.size15, weight: .semibold))
-        .lineLimit(1)
-        .minimumScaleFactor(focused ? 0.5 : 0.75)
-        .foregroundStyle(
-          cell.field == .weight && draft.isHistoryWeightPrefill == true && !draft.hasSavedRecord
-            ? Color.MeetPR.goldText : Color.MeetPR.textPrimary
-        )
-        .overlay(alignment: text.isEmpty ? .leading : .trailing) {
-          if focused { InlineCaret().offset(x: text.isEmpty ? 0 : MeetPRSpacing.point2) }
-        }
+      Text(
+        text.isEmpty
+          ? (focused || (cell.field == .reps && draft.prescribed.isFailure) ? " " : "—") : text
+      )
+      .font(.MeetPR.mono(size: MeetPRFontMetrics.size15, weight: .semibold))
+      .lineLimit(1)
+      .minimumScaleFactor(focused ? 0.5 : 0.75)
+      .foregroundStyle(
+        cell.field == .weight && draft.isHistoryWeightPrefill == true && !draft.hasSavedRecord
+          ? Color.MeetPR.goldText : Color.MeetPR.textPrimary
+      )
+      .overlay(alignment: text.isEmpty ? .leading : .trailing) {
+        if focused { InlineCaret().offset(x: text.isEmpty ? 0 : MeetPRSpacing.point2) }
+      }
       if cell.field == .weight, draft.isHistoryWeightPrefill == true, !draft.hasSavedRecord {
         Text(StudentStrings.localized(.accessoryLast))
           .font(.MeetPR.body(size: MeetPRFontMetrics.size10))

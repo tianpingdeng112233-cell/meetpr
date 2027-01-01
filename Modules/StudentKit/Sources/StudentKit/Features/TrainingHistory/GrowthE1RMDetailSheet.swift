@@ -56,7 +56,7 @@ struct GrowthE1RMDetailSheet: View {
           }
         }
         block(.e1rmSourceRecord) {
-          Text("\(number(detail.point.sourceWeightKg)) kg × \(detail.point.sourceReps)")
+          Text("\(number(detail.point.sourceWeightKg)) kg × \(reps)")
             .font(.MeetPR.mono(size: MeetPRFontMetrics.size22, weight: .semibold))
           rpeRow(.e1rmSourceStudentRPE, value: detail.point.sourceRPE)
           if let coachRPE = detail.point.sourceCoachRPE {
@@ -92,6 +92,11 @@ struct GrowthE1RMDetailSheet: View {
     )
   }
 
+  private var reps: String {
+    detail.missingFailureReps
+      ? StudentStrings.localized(.loadTypeFailure) : "\(detail.point.sourceReps)"
+  }
+
   private var sourceTitle: String {
     let name = detail.exerciseName ?? StudentStrings.localized(.e1rmSourceMissingExercise)
     guard let setNumber = detail.setNumber else { return name }
@@ -101,20 +106,21 @@ struct GrowthE1RMDetailSheet: View {
   @ViewBuilder private var calculation: some View {
     switch detail.calculation {
     case .rts(let intensity):
+      let rpe = number(detail.point.effectiveSourceRPE ?? 0)
+      let percent = number(intensity * 100)
       Text(
-        StudentStrings.replacing(
-          .e1rmSourceRTS,
-          values: [
-            "\(detail.point.sourceReps)", number(detail.point.effectiveSourceRPE ?? 0),
-            number(intensity * 100),
-          ])
+        detail.missingFailureReps
+          ? "\(reps) @ RPE \(rpe) → \(percent)% 1RM"
+          : StudentStrings.replacing(.e1rmSourceRTS, values: [reps, rpe, percent])
       )
       .font(.MeetPR.body(size: MeetPRFontMetrics.size12))
       .foregroundStyle(Color.MeetPR.textSecondary)
       equation("\(number(detail.point.sourceWeightKg)) ÷ \(number(intensity))")
     case .epley:
       note(.e1rmSourceEpley)
-      equation("\(number(detail.point.sourceWeightKg)) × (1 + \(detail.point.sourceReps) ÷ 30)")
+      if !detail.missingFailureReps {
+        equation("\(number(detail.point.sourceWeightKg)) × (1 + \(reps) ÷ 30)")
+      }
     case .unavailable:
       note(.e1rmSourceUnavailable)
     }

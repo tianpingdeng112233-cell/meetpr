@@ -69,7 +69,7 @@ struct WorkoutCompletionPresentation: Equatable, Sendable {
     previousVolumeChangePercent: Int? = nil,
     locale: Locale = .current
   ) {
-    let drafts = drafts.filter { !$0.isWarmup }
+    let drafts = drafts.filter { !$0.isWarmup && !$0.isBlankFailureExtra }
     let completed = drafts.filter(\.completed)
     let failedCount = completed.filter(\.failed).count
     let mainExerciseID = day.exercises.first?.id
@@ -155,7 +155,7 @@ struct WorkoutCompletionPresentation: Equatable, Sendable {
     drafts: [TodayWorkoutViewModel.SetRowDraft],
     reference: ExerciseReference?
   ) -> ExercisePerformance {
-    let best = drafts.max { lhs, rhs in
+    let best = drafts.filter { resolvedReps($0) > 0 }.max { lhs, rhs in
       let left = (resolvedWeight(lhs), resolvedReps(lhs))
       let right = (resolvedWeight(rhs), resolvedReps(rhs))
       return left < right
@@ -172,7 +172,7 @@ struct WorkoutCompletionPresentation: Equatable, Sendable {
     return ExercisePerformance(
       id: exercise.id,
       name: StudentExerciseName.display(exercise.exercise),
-      bestSetText: best.map(Self.bestSetText) ?? "—",
+      bestSetText: (best ?? drafts.first).map(Self.bestSetText) ?? "—",
       isPersonalRecord: isPersonalRecord,
       completedSetCount: drafts.count,
       failedSetCount: drafts.filter(\.failed).count
@@ -181,7 +181,8 @@ struct WorkoutCompletionPresentation: Equatable, Sendable {
 
   private static func bestSetText(_ draft: TodayWorkoutViewModel.SetRowDraft) -> String {
     let rpe = resolvedRPE(draft).map(compactDecimal) ?? "—"
-    return "\(compactDecimal(resolvedWeight(draft)))kg × \(resolvedReps(draft)) @\(rpe)"
+    let reps = draft.prescribed.isFailure ? draft.repsText : String(resolvedReps(draft))
+    return "\(compactDecimal(resolvedWeight(draft)))kg × \(reps) @\(rpe)"
   }
 
   private static func resolvedWeight(_ draft: TodayWorkoutViewModel.SetRowDraft) -> Decimal {
@@ -189,7 +190,7 @@ struct WorkoutCompletionPresentation: Equatable, Sendable {
   }
 
   private static func resolvedReps(_ draft: TodayWorkoutViewModel.SetRowDraft) -> Int {
-    draft.actualReps ?? draft.prescribed.reps ?? draft.prescribed.repsMax ?? 0
+    draft.logReps
   }
 
   private static func resolvedRPE(_ draft: TodayWorkoutViewModel.SetRowDraft) -> Decimal? {

@@ -69,3 +69,19 @@ struct NumberPadTextInputTests {
   }
 
 }
+
+extension NumberPadTextInputTests {
+  @Test func optionalCountDropsLeadingZeroWithoutReplacingFirstDigit() {
+    var input = NumberPadTextInput(value: "8", field: .reps, allowsEmptyReps: true)
+    for (digit, expected) in [("0", ""), ("1", "1"), ("2", "12")] {
+      input.append(digit)
+      #expect(input.text == expected)
+    }
+    input.deleteLast()
+    #expect(input.text == "1")
+    input.deleteLast()
+    #expect(input.text.isEmpty && input.isValid)
+    let display = MeetPRNumberPadInputValue(value: 8, field: .reps, emptyRepsLabel: "Failure")
+    #expect(display.display("0") == "Failure")
+  }
+}

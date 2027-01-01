@@ -11,17 +11,20 @@ public enum TrainingLogCSVExporter {
     logs: [StudentSetLog],
     names: [UUID: (name: String, nameEn: String?)],
     added: [StudentAddedSetLog] = [], catalog: [Exercise] = [],
-    calendar: Calendar = .current
+    exercises: [StudentPlanExercise] = [], calendar: Calendar = .current
   ) -> String {
+    let plans = Dictionary(exercises.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let rows = logs.sorted { $0.loggedAt < $1.loggedAt }.map { log in
+      let type = log.setType(in: plans[log.planExerciseID])
       let resolved = names[log.planExerciseID]
-      let fields = [
+      let reps = type.enteredReps(log.reps).map { String($0) } ?? ""
+      let fields: [String] = [
         dayString(log.loggedAt, calendar: calendar),
         resolved?.name ?? log.planExerciseID.uuidString,
         resolved?.nameEn ?? "",
         String(log.setIndex),
         log.weightKg.map { "\($0)" } ?? "",
-        String(log.reps),
+        reps,
         log.rpe.map { "\($0)" } ?? "",
         log.completed ? "true" : "false",
         log.failed ? "true" : "false",

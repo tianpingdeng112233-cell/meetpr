@@ -61,7 +61,10 @@ struct AccessoryLogRow: View {
           placeholder: row.isBodyweight ? "0" : row.weightPlaceholder,
           invalid: row.weightKg == nil
             && (!row.input.weight.isEmpty || editedWeight || showsValidation))
-        field(.reps, text: $row.input.reps, placeholder: "", invalid: row.reps == nil)
+        field(
+          .reps, text: $row.input.reps,
+          placeholder: row.draft.prescribed.isFailure
+            ? StudentStrings.localized(.loadTypeFailure) : "", invalid: row.reps == nil)
         field(
           .rpe, text: $row.input.rpe, placeholder: row.isRecorded ? "" : row.rpePlaceholder,
           invalid: !row.isRPEValid)

@@ -22,6 +22,7 @@ public struct SetRow: View {
   let index: Int
   let weight: Double?
   let reps: Int
+  let repsLabel: String?
   let rpe: Double
   let status: Status
   let videoState: VideoState
@@ -33,7 +34,7 @@ public struct SetRow: View {
   public init(
     index: Int,
     weight: Double?,
-    reps: Int,
+    reps: Int, repsLabel: String? = nil,
     rpe: Double,
     status: Status,
     videoState: VideoState,
@@ -45,6 +46,7 @@ public struct SetRow: View {
     self.index = index
     self.weight = weight
     self.reps = reps
+    self.repsLabel = repsLabel
     self.rpe = rpe
     self.status = status
     self.videoState = videoState
@@ -89,7 +91,7 @@ public struct SetRow: View {
 
       weightMetric
 
-      Text(reps.formatted())
+      Text(repsLabel ?? reps.formatted())
         .font(.MeetPR.mono(size: MeetPRFontMetrics.size14))
         .foregroundStyle(valueColor)
         .frame(maxWidth: .infinity)
@@ -269,7 +271,7 @@ public struct SetRow: View {
       ?? DesignSystemStrings.noSuggestedWeight
     let metrics = DesignSystemStrings.setMetrics(
       weight: weightText,
-      reps: reps,
+      reps: repsLabel ?? String(reps),
       rpe: prescriptionDisplay?.rpeText ?? numberText(rpe, alwaysShowsFraction: true)
     )
     return DesignSystemStrings.setAccessibilityLabel(

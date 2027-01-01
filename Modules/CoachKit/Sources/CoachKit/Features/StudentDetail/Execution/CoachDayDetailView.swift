@@ -74,7 +74,7 @@ private struct CoachPlannedExerciseCard: View {
           Text(CoachLocalization.localized("coach.execution.addedByStudent"))
             .font(Font.MeetPR.footnote)
             .foregroundStyle(Color.MeetPR.fgSecondary)
-          CoachReadOnlySets(logs: group.extra)
+          CoachReadOnlySets(logs: group.extra, extraExercise: group.exercise)
         }
         if group.prescribed.isEmpty && group.extra.isEmpty {
           Text(CoachStudentDetailStrings.text("coach.execution.noLoggedSets"))
@@ -116,12 +116,14 @@ private struct CoachReadOnlySets: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   let logs: [CoachSetLogDTO]
   var prescriptions: [PrescribedSet] = []
+  var extraExercise: StudentPlanExercise?
 
   var body: some View {
     ForEach(logs) { log in
       CoachSetReadOnlyRow(
         log: log, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
-        prescribed: prescriptions.first { $0.setIndex == log.setIndex })
+        prescribed: prescriptions.first { $0.setIndex == log.setIndex },
+        extraType: extraExercise?.setType(at: log.setIndex))
     }
   }
 }
