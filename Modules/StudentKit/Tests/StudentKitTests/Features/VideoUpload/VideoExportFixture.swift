@@ -129,19 +129,22 @@ struct VideoExportFixture: Sendable {
     configuration: VideoFixtureConfiguration
   ) async throws {
     for frameIndex in 0..<configuration.frameCount {
-      while !input.isReadyForMoreMediaData {
+      while writer.status == .writing && !input.isReadyForMoreMediaData {
         try await Task.sleep(for: .milliseconds(1))
       }
-      let pixelBuffer = try makePixelBuffer(
-        adaptor: adaptor,
-        frameIndex: frameIndex,
-        highEntropy: configuration.highEntropy
-      )
+      guard writer.status == .writing else {
+        throw FixtureError.unavailable(
+          writer.error?.localizedDescription ?? "Fixture writer stopped before frame \(frameIndex)"
+        )
+      }
+      let pixelBuffer = try makePixelBuffer(configuration: configuration, frameIndex: frameIndex)
       let presentationTime = CMTime(
         value: CMTimeValue(frameIndex),
         timescale: configuration.frameRate
       )
-      guard adaptor.append(pixelBuffer, withPresentationTime: presentationTime) else {
+      guard writer.status == .writing,
+        adaptor.append(pixelBuffer, withPresentationTime: presentationTime)
+      else {
         throw FixtureError.unavailable(
           writer.error?.localizedDescription ?? "Unable to append fixture frame"
         )
@@ -150,23 +153,14 @@ struct VideoExportFixture: Sendable {
   }
 
   private func makePixelBuffer(
-    adaptor: AVAssetWriterInputPixelBufferAdaptor,
-    frameIndex: Int,
-    highEntropy: Bool
+    configuration: VideoFixtureConfiguration,
+    frameIndex: Int
   ) throws -> CVPixelBuffer {
-    // The host's pixel-buffer pool intermittently fails under parallel test
-    // load; a short bounded retry keeps that infrastructure noise out of CI.
+    // The adaptor pool has crashed inside Core Video under parallel test load.
     var pixelBuffer: CVPixelBuffer?
-    for attempt in 0..<3 {
-      if let pool = adaptor.pixelBufferPool,
-        case kCVReturnSuccess = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer),
-        pixelBuffer != nil
-      {
-        break
-      }
-      if attempt < 2 { usleep(50_000) }
-    }
-    guard let pixelBuffer else {
+    let status = CVPixelBufferCreate(
+      nil, configuration.width, configuration.height, kCVPixelFormatType_32BGRA, nil, &pixelBuffer)
+    guard status == kCVReturnSuccess, let pixelBuffer else {
       throw FixtureError.unavailable("Unable to allocate a fixture pixel buffer")
     }
 
@@ -177,7 +171,7 @@ struct VideoExportFixture: Sendable {
     }
     let byteCount = CVPixelBufferGetBytesPerRow(pixelBuffer) * CVPixelBufferGetHeight(pixelBuffer)
     memset(baseAddress, Int32(frameIndex % 255), byteCount)
-    if highEntropy {
+    if configuration.highEntropy {
       // Fresh per-frame noise in the top quarter defeats intra- and
       // inter-frame prediction there, forcing the encoder to spend real bits
       // (a flat fill compresses to almost nothing regardless of settings).
