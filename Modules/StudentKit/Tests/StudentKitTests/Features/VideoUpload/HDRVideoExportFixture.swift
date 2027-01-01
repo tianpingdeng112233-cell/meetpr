@@ -5,6 +5,10 @@ import Foundation
 import VideoToolbox
 
 struct HDRVideoExportFixture {
+  private static let width = 320
+  private static let height = 180
+  private static let pixelFormat = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+
   static func make() async throws -> VideoExportFixture {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -26,8 +30,8 @@ struct HDRVideoExportFixture {
       mediaType: .video,
       outputSettings: [
         AVVideoCodecKey: AVVideoCodecType.hevc,
-        AVVideoWidthKey: 320,
-        AVVideoHeightKey: 180,
+        AVVideoWidthKey: width,
+        AVVideoHeightKey: height,
         AVVideoColorPropertiesKey: [
           AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
           AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG,
@@ -40,24 +44,27 @@ struct HDRVideoExportFixture {
     let adaptor = AVAssetWriterInputPixelBufferAdaptor(
       assetWriterInput: input,
       sourcePixelBufferAttributes: [
-        kCVPixelBufferPixelFormatTypeKey as String:
-          kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
-        kCVPixelBufferWidthKey as String: 320,
-        kCVPixelBufferHeightKey as String: 180,
+        kCVPixelBufferPixelFormatTypeKey as String: pixelFormat,
+        kCVPixelBufferWidthKey as String: width,
+        kCVPixelBufferHeightKey as String: height,
       ])
     writer.add(input)
     guard writer.startWriting() else { throw FixtureError.unavailable("HEVC writer start failed") }
     writer.startSession(atSourceTime: .zero)
     for frame in 0..<10 {
-      while !input.isReadyForMoreMediaData {
-        guard writer.status == .writing else {
-          throw FixtureError.unavailable("HEVC writer failed")
-        }
+      while writer.status == .writing && !input.isReadyForMoreMediaData {
         try await Task.sleep(for: .milliseconds(1))
       }
-      let buffer = try makeBuffer(pool: adaptor.pixelBufferPool)
-      guard adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(frame), timescale: 30))
-      else { throw FixtureError.unavailable("HEVC frame failed") }
+      guard writer.status == .writing else {
+        throw FixtureError.unavailable(
+          writer.error?.localizedDescription ?? "HEVC writer stopped before frame \(frame)")
+      }
+      let buffer = try makeBuffer()
+      guard writer.status == .writing,
+        adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(frame), timescale: 30))
+      else {
+        throw FixtureError.unavailable(writer.error?.localizedDescription ?? "HEVC frame failed")
+      }
     }
     input.markAsFinished()
     await writer.finishWriting()
@@ -66,10 +73,9 @@ struct HDRVideoExportFixture {
     }
   }
 
-  private static func makeBuffer(pool: CVPixelBufferPool?) throws -> CVPixelBuffer {
+  private static func makeBuffer() throws -> CVPixelBuffer {
     var buffer: CVPixelBuffer?
-    guard let pool,
-      CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
+    guard CVPixelBufferCreate(nil, width, height, pixelFormat, nil, &buffer) == kCVReturnSuccess,
       let buffer
     else { throw FixtureError.unavailable("No 10-bit pixel buffer") }
     CVPixelBufferLockBaseAddress(buffer, [])
