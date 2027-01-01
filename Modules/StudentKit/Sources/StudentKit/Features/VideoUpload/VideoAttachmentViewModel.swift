@@ -284,7 +284,7 @@ public final class VideoAttachmentViewModel {
   private static func message(for error: VideoUploadError) -> String {
     switch error {
     case .durationExceedsLimit(_, let maxSeconds):
-      StudentStrings.replacing(.videoAttachmentViewModel003, values: ["\(Int(maxSeconds))"])
+      StudentStrings.replacing(.videoAttachmentViewModel003, values: ["\(Int(maxSeconds / 60))"])
     case .exportFailed:
       StudentStrings.localized(.videoAttachmentViewModel004)
     default:

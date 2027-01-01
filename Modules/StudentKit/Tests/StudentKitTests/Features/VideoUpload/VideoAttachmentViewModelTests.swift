@@ -27,7 +27,7 @@ import Testing
 
 @MainActor
 @Test func viewModelSurfacesDurationLimitError() async throws {
-  let harness = VideoUploadHarness(exporter: MockVideoExporter(duration: 150))
+  let harness = VideoUploadHarness(exporter: MockVideoExporter(duration: 1_801))
   let viewModel = VideoAttachmentViewModel(
     manager: harness.manager,
     consentDefaults: makeDefaults()
@@ -36,7 +36,9 @@ import Testing
 
   await viewModel.attach(sourceURL: harness.sourceURL, setLogID: setLogID, studentID: UUID())
 
-  #expect(viewModel.lastErrorMessage?.contains("120") == true)
+  #expect(
+    viewModel.lastErrorMessage
+      == StudentStrings.replacing(.videoAttachmentViewModel003, values: ["30"]))
   #expect(viewModel.rowStates[setLogID] == nil)
 }
 

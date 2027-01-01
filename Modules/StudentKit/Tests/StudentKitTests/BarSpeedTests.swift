@@ -226,9 +226,12 @@ let barSpeedSample = BarSpeedRequest(
   let submission = VideoSubmission(studentID: UUID(), target: nil)
   let session = VideoTrimSession(
     sourceURL: URL.temporaryDirectory.appending(path: UUID().uuidString),
-    maxDurationSeconds: 120, submission: submission, onSave: { _ in }, onCancel: {}, onFailure: {})
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds, submission: submission,
+    onSave: { _ in }, onCancel: {}, onFailure: {})
   await session.exportTrim(
-    selection: .init(sourceDurationSeconds: 1, maxDurationSeconds: 120), measurement: record,
+    selection: .init(
+      sourceDurationSeconds: 1,
+      maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds), measurement: record,
     using: Failing())
   #expect(submission.speedRecord == nil)
 }

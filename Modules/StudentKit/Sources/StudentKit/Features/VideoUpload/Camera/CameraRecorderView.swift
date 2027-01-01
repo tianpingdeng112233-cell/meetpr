@@ -30,7 +30,6 @@
     @State private var isApplyingTrim = false
     @State private var recordingToTrim: VideoTrimSession?
     @State private var activeRecordingTrimSession: VideoTrimSession?
-    @State private var trimSuggestionState: RecorderTrimSuggestionState
     @State private var didRequestShutdown = false
 
     init(
@@ -55,12 +54,6 @@
       _controller = State(
         initialValue: RecorderSessionController(
           maximumDuration: maxDurationSeconds, startVisit: startVisit))
-      _trimSuggestionState = State(
-        initialValue: RecorderTrimSuggestionState(
-          isPermanentlyDisabled:
-            RecorderTrimSuggestionPreference.isPermanentlyDisabled()
-        )
-      )
     }
 
     static var isAvailable: Bool {
@@ -83,17 +76,16 @@
               onRecordToggle: toggleRecording
             )
           case .review:
-            if let url = controller.reviewURL {
+            // Dismantle the looping review player while the editor owns playback.
+            if activeRecordingTrimSession == nil, let url = controller.reviewURL {
               RecorderReviewView(
                 url: url,
                 badge: badge(),
                 duration: controller.recordedDuration,
                 saveToPhotoLibrary: saveToggleBinding(using: permissionPrompt),
                 isBusy: isUsingRecording || isApplyingTrim,
-                showsTrimSuggestion: trimSuggestionState.shouldShow,
                 onRetake: { Task { await controller.retake() } },
                 onTrim: { prepareTrim(of: url) },
-                onNeverSuggestTrim: disableTrimSuggestion,
                 onUse: { useRecording(url) },
                 onClose: close
               )
@@ -322,7 +314,6 @@
     private func applyTrim(_ editedURL: URL) {
       isApplyingTrim = true
       recordingToTrim = nil
-      trimSuggestionState.completeTrim()
       Task {
         await controller.replaceReviewFile(with: editedURL)
         isApplyingTrim = false
@@ -355,11 +346,6 @@
       controller.visit?.record("exit")
       isPresented = false
       shutdownRecorder()
-    }
-
-    private func disableTrimSuggestion() {
-      trimSuggestionState.disablePermanently()
-      RecorderTrimSuggestionPreference.disablePermanently()
     }
 
     private func finishRecordingTrimPresentation() {

@@ -196,6 +196,7 @@ extension VideoUploadManager {
       initiated.transfer.sampleStartedAt = now()
       initiated.transfer.sampleBytes = 0
       initiated.transfer.sessionPartSize = sessionSize
+      initiated.transfer.sessionUsesWeakNetwork = usesWeakNetworkParts(for: record)
       initiated.uploadPartCount = partCount
       initiated.uploadPartTargets = partURLs.map { partNumber, url in
         VideoUploadPartTarget(partNumber: partNumber, url: url)

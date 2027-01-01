@@ -77,7 +77,6 @@ struct VideoUploadHarness {
   static func testConfiguration(maxConcurrentParts: Int = 1) -> VideoUploadConfiguration {
     VideoUploadConfiguration(
       partSizeBytes: 1_024,
-      maxDurationSeconds: 120,
       maxConcurrentParts: maxConcurrentParts
     )
   }

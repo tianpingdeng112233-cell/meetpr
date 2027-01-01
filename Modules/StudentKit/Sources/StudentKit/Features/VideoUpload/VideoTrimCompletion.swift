@@ -144,7 +144,8 @@ final class VideoTrimSession: Identifiable {
   @MainActor
   func exportTrim(
     selection: VideoTrimSelection, measurement: BarSpeedRecord? = nil,
-    using exporter: any VideoTrimExporting = PassthroughVideoTrimExporter()
+    using exporter: any VideoTrimExporting = PassthroughVideoTrimExporter(),
+    suggestionDefaults: UserDefaults = .standard
   ) async {
     do {
       let outputURL = try await exporter.export(sourceURL: sourceURL, selection: selection)
@@ -158,6 +159,7 @@ final class VideoTrimSession: Identifiable {
       // Dismissal may have claimed the session while the export ran; the
       // orphaned output is ours to delete in that case.
       let accepted = completion.saved(editedVideoPath: outputURL.path) {
+        RecorderTrimSuggestionPreference.completeTrim(selection, in: suggestionDefaults)
         #if MEETPR_VBT
           submission?.speedRecord = measurement
         #endif

@@ -22,6 +22,10 @@ struct VideoTrimSelection: Equatable, Sendable {
     max(0, endSeconds - startSeconds)
   }
 
+  var isShortened: Bool {
+    durationSeconds < min(sourceDurationSeconds, maxDurationSeconds)
+  }
+
   var isValid: Bool {
     durationSeconds > 0 && durationSeconds <= maxDurationSeconds
   }

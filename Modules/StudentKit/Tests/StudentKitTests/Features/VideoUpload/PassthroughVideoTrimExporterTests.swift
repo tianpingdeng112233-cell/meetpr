@@ -96,7 +96,9 @@ import Testing
     .init(frameCount: 60, sourceBitRate: 600_000, highEntropy: true)
   )
   defer { fixture.remove() }
-  let selection = VideoTrimSelection(sourceDurationSeconds: 2, maxDurationSeconds: 120)
+  let selection = VideoTrimSelection(
+    sourceDurationSeconds: 2,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds)
 
   let outputURL = try await PassthroughVideoTrimExporter().export(
     sourceURL: fixture.sourceURL,
@@ -138,7 +140,7 @@ import Testing
 
 /// The recorder stops one frame *past* the cap, so a full-length recording is
 /// clamped by the selection to exactly `maxDurationSeconds` — and `enqueue`
-/// rejects anything longer than the cap outright ("视频超过 120 秒上限").
+/// rejects anything longer than the cap beyond the recording grace period.
 /// A passthrough export that overshot its range by even a few milliseconds
 /// would therefore make a just-recorded video unsendable, so pin the contract.
 @Test func passthroughTrimOutputNeverOvershootsTheSelectionCap() async throws {
@@ -158,4 +160,22 @@ import Testing
 
   #expect(selection.durationSeconds == selection.maxDurationSeconds)
   #expect(outputDuration <= selection.maxDurationSeconds)
+}
+
+@Test(arguments: [181, 1_801])
+func nativeTrimExportsLongSelectionUpToThirtyMinutes(seconds: Int) async throws {
+  // Low cadence keeps the fixture small while exercising real media timestamps.
+  let fixture = try await VideoExportFixture.make(
+    .init(frameCount: seconds, width: 96, height: 96, frameRate: 1))
+  defer { fixture.remove() }
+  let source = AVURLAsset(url: fixture.sourceURL)
+  let selection = VideoTrimSelection(
+    sourceDurationSeconds: try await source.load(.duration).seconds,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds)
+  let file = try await PassthroughVideoTrimExporter().export(
+    sourceURL: fixture.sourceURL, selection: selection)
+  defer { try? FileManager.default.removeItem(at: file) }
+  let result = AVURLAsset(url: file)
+  #expect(try await result.load(.isPlayable))
+  #expect(try await result.load(.duration).seconds == Double(min(seconds, 1_800)))
 }

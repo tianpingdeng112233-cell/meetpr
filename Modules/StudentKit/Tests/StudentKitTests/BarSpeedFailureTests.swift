@@ -85,7 +85,9 @@ func barSpeedAlbumExportInterruptedWhileUploading() async throws {
   }
   let record = try await barSpeedReading(student: owner, draft: UUID())
   let submission = VideoSubmission(studentID: owner, target: nil, speedSet: record.set)
-  let selection = VideoTrimSelection(sourceDurationSeconds: 1, maxDurationSeconds: 120)
+  let selection = VideoTrimSelection(
+    sourceDurationSeconds: 1,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds)
   let source = try RecorderVideoTrimFiles.makeWorkingCopy(of: fixture.sourceURL)
   let preview = try await PassthroughVideoTrimExporter().export(
     sourceURL: source, selection: selection)
@@ -98,7 +100,8 @@ func barSpeedAlbumExportInterruptedWhileUploading() async throws {
   try FileManager.default.removeItem(at: preview)
   var trimmed: URL?
   let session = VideoTrimSession(
-    sourceURL: source, maxDurationSeconds: 120, submission: submission,
+    sourceURL: source, maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds,
+    submission: submission,
     onSave: { trimmed = $0 }, onCancel: {}, onFailure: { Issue.record("Upload trim failed") })
   await session.exportTrim(selection: selection, measurement: record)
   let upload = try #require(trimmed)

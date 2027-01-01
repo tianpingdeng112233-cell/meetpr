@@ -9477,29 +9477,6 @@
         }
       }
     },
-    "student.cameraRecorderComponents.copy002": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} seconds remaining"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剩余 {0} 秒"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剩餘 {0} 秒"
-          }
-        }
-      }
-    },
     "student.cameraRecorderComponents.copy003": {
       "extractionState": "manual",
       "localizations": {
@@ -9588,52 +9565,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "儲存到相簿"
-          }
-        }
-      }
-    },
-    "student.cameraRecorderComponents.copy007": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trim the waiting time at the start and end for faster uploads and playback"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪掉前后等待，上传和查看都更快"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪掉前後等待，上傳和檢視都更快"
-          }
-        }
-      }
-    },
-    "student.cameraRecorderComponents.copy008": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Do not remind me again"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "不再提醒"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "不再提醒"
           }
         }
       }
@@ -27745,19 +27676,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The video exceeds the {0}-second limit. Trim it before uploading"
+            "value": "The video exceeds the {0}-minute limit. Trim it before uploading"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "视频超过 {0} 秒上限,请截短后再上传"
+            "value": "视频超过 {0} 分钟上限，请截短后再上传"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "影片超過 {0} 秒上限,請截短後再上傳"
+            "value": "影片超過 {0} 分鐘上限，請截短後再上傳"
           }
         }
       }
@@ -28862,29 +28793,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "{0}已收到你的訓練日誌"
-          }
-        }
-      }
-    },
-    "student.cameraRecorderComponents.copy002.one": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{0} second remaining"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剩余 {0} 秒"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剩餘 {0} 秒"
           }
         }
       }
@@ -47657,6 +47565,98 @@
           "stringUnit": {
             "state": "translated",
             "value": "Progress → Training history\nPinch to see lifts and weights"
+          }
+        }
+      }
+    },
+    "student.trimSuggestion.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trim the waiting, upload faster"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪掉前后等待，上传更快"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪掉前後等待，上傳更快"
+          }
+        }
+      }
+    },
+    "student.trimSuggestion.never": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don’t remind"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不再提醒"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不再提醒"
+          }
+        }
+      }
+    },
+    "student.update.videoLength": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Film past 2 minutes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍摄不再限 2 分钟"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍攝不再限 2 分鐘"
+          }
+        }
+      }
+    },
+    "student.update.videoCaption": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long sets now fit in one video\nLong videos from Photos upload in full too"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次数多的组，一条拍完\n相册里的长视频，也能整条上传"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次數多的組，一條拍完\n相簿裡的長影片，也能整條上傳"
           }
         }
       }

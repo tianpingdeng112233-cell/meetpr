@@ -188,8 +188,6 @@ extension VideoUploadManager {
         await abandonRemoteSession(record: &record),
         isLiveRetryContext(recordID: recordID, generation: generation)
       else { throw CancellationError() }
-      record.transfer.invalidPartsRetries = 0
-      record.transfer.sessionPartSize = nil
       let completeRestarts = rejectedComplete ? record.transfer.completeSessionRestarts ?? 0 : 0
       if max(record.transfer.sessionRestarts, completeRestarts) >= 3 {
         classification = .actionable

@@ -24,11 +24,7 @@
           HStack {
             RecorderCloseButton(action: onClose)
             Spacer()
-            RecorderTimeView(
-              isRecording: phase == .recording || phase == .stopping,
-              recordedDuration: controller.recordedDuration,
-              maximumDuration: controller.maximumDuration
-            )
+            RecorderTimeView(recordedDuration: controller.recordedDuration)
           }
           .padding()
 
@@ -109,38 +105,15 @@
   }
 
   struct RecorderTimeView: View {
-    let isRecording: Bool
     let recordedDuration: TimeInterval
-    let maximumDuration: TimeInterval
 
     var body: some View {
-      VStack(alignment: .trailing, spacing: 4) {
-        Text(RecorderTimeFormatter.string(from: recordedDuration))
-          .font(.title3.monospacedDigit().bold())
-          .foregroundStyle(.white)
-        if isRecording {
-          let remaining = max(0, maximumDuration - recordedDuration)
-          Text(
-            StudentStrings.replacing(
-              .cameraRecorderComponents001,
-              values: ["\(RecorderTimeFormatter.string(from: maximumDuration))"])
-          )
-          .font(.caption)
-          .foregroundStyle(.white.opacity(0.8))
-          if remaining <= 10 {
-            Text(
-              StudentStrings.replacing(
-                .cameraRecorderComponents002, values: ["\(Int(remaining.rounded(.up)))"])
-            )
-            .font(.caption.bold())
-            .foregroundStyle(.yellow)
-          }
-        }
-      }
-      .padding(.horizontal, 12)
-      .padding(.vertical, 8)
-      .background(.black.opacity(0.52))
-      .clipShape(.rect(cornerRadius: 12))
+      Text(RecorderTimeFormatter.string(from: recordedDuration))
+        .font(.title3.monospacedDigit().bold())
+        .foregroundStyle(.white)
+        .padding(.horizontal, MeetPRSpacing.space3)
+        .padding(.vertical, MeetPRSpacing.space2)
+        .background(.black.opacity(0.52), in: .rect(cornerRadius: MeetPRRadius.control))
     }
   }
 
@@ -181,10 +154,8 @@
     let duration: TimeInterval
     @Binding var saveToPhotoLibrary: Bool
     let isBusy: Bool
-    let showsTrimSuggestion: Bool
     let onRetake: () -> Void
     let onTrim: () -> Void
-    let onNeverSuggestTrim: () -> Void
     let onUse: () -> Void
     let onClose: () -> Void
 
@@ -213,24 +184,6 @@
           Toggle(StudentStrings.localized(.cameraRecorderComponents006), isOn: $saveToPhotoLibrary)
             .tint(.yellow)
             .foregroundStyle(.white)
-
-          if showsTrimSuggestion {
-            HStack(spacing: MeetPRSpacing.space1) {
-              Text(StudentStrings.localized(.cameraRecorderComponents007))
-                .font(.MeetPR.body(size: MeetPRFontMetrics.size11))
-                .foregroundStyle(Color.MeetPR.textTertiary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-
-              Spacer(minLength: MeetPRSpacing.space1)
-
-              Button(
-                StudentStrings.localized(.cameraRecorderComponents008), action: onNeverSuggestTrim
-              )
-              .font(.MeetPR.body(size: MeetPRFontMetrics.size11, weight: .semibold))
-              .foregroundStyle(Color.MeetPR.textSecondary)
-            }
-          }
 
           HStack(spacing: 16) {
             Button(StudentStrings.localized(.coachPhotoRetake), action: onRetake)

@@ -159,6 +159,7 @@ func backgroundSpeedSampleExcludesPausedTime(elapsed: Int) async throws {
 
 @Test func newWeakSessionsUseSmallerSerialPartsAndExistingGeometrySurvivesFailure() async throws {
   let harness = VideoUploadHarness(configuration: VideoUploadConfiguration())
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
   var record = VideoAttachment(
     id: UUID(), setLogID: UUID(), studentID: UUID(), status: .pending,
     contentType: "video/mp4", durationSeconds: 30, sizeBytes: 7 * 1_048_576,
@@ -166,16 +167,23 @@ func backgroundSpeedSampleExcludesPausedTime(elapsed: Int) async throws {
     recordedAt: Date())
   let normal = try await harness.manager.initiate(record, partCount: 2)
   #expect(normal.transfer.sessionPartSize == 5 * 1_048_576)
+  #expect(normal.transfer.sessionUsesWeakNetwork == false)
   #expect(await harness.manager.concurrency(for: normal) == 3)
   var interrupted = normal
   interrupted.transfer.hadNetworkFailure = true
   #expect(await harness.manager.partSize(for: interrupted) == 5 * 1_048_576)
   #expect(await harness.manager.concurrency(for: interrupted) == 3)
+  #expect(await harness.manager.abandonRemoteSession(record: &interrupted))
+  #expect(interrupted.transfer.sessionPartSize == nil)
+  #expect(interrupted.transfer.sessionUsesWeakNetwork == nil)
+  #expect(await harness.manager.concurrency(for: interrupted) == 1)
+  #expect(await harness.manager.partSize(for: interrupted) == 1_048_576)
   for low in [false, true] {
     record.transfer.hadNetworkFailure = !low
     record.transfer.usesLowRendition = low
     let weak = try await harness.manager.initiate(record, partCount: 7)
     #expect(weak.transfer.sessionPartSize == 1_048_576)
+    #expect(weak.transfer.sessionUsesWeakNetwork == true)
     #expect(await harness.manager.concurrency(for: weak) == 1)
   }
 }
@@ -243,4 +251,89 @@ private struct FailedLowExporter: VideoExporting {
     if interrupted { throw VideoExportInterruption() }
     throw LowVideoExportError.frameRateUnavailable
   }
+}
+
+@Test(arguments: [false, true])
+func weakUploadsRespectPartLimitAndRemainSerial(low: Bool) async throws {
+  let harness = VideoUploadHarness(configuration: .default)
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  let unit = 1_048_576
+  var record = VideoAttachment(
+    id: UUID(), setLogID: UUID(), studentID: UUID(), status: .pending,
+    contentType: "video/mp4", durationSeconds: 1_800, sizeBytes: 0, recordedAt: Date())
+  record.transfer.usesLowRendition = low
+  record.transfer.hadNetworkFailure = !low
+  for (bytes, expected) in [
+    (1, 1), (200 * unit, 1), (200 * unit + 1, 2), (400 * unit, 2),
+    (400 * unit + 1, 3), (800 * unit, 4), (820 * unit, 5), (1_000 * unit, 5),
+  ] {
+    record.sizeBytes = Int64(bytes)
+    let size = await harness.manager.partSize(for: record)
+    #expect(size == expected * unit)
+    let count = try VideoFileChunker(partSizeBytes: size).partCount(totalBytes: record.sizeBytes)
+    #expect(count <= 200)
+    let initiated = try await harness.manager.initiate(record, partCount: count)
+    #expect(initiated.transfer.sessionPartSize == size)
+    #expect(await harness.manager.concurrency(for: initiated) == 1)
+  }
+}
+
+@Test func legacySessionsInferConcurrencyFromStoredPartSize() async throws {
+  let harness = VideoUploadHarness(configuration: .default)
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  var record = try makeRestoredRecord(
+    id: UUID(), remoteID: harness.service.remoteAttachmentID, fileName: "legacy.mp4")
+  record.transfer.hadNetworkFailure = true
+  #expect(await harness.manager.concurrency(for: record) == 3)
+  record.transfer.hadNetworkFailure = false
+  record.transfer.sessionPartSize = 2 * 1_048_576
+  #expect(await harness.manager.concurrency(for: record) == 1)
+  record.transfer.sessionPartSize = 5 * 1_048_576
+  record.transfer.usesLowRendition = true
+  #expect(await harness.manager.concurrency(for: record) == 1)
+}
+
+@Test func weakFiveMiBSessionStaysSerialAfterRelaunch() async throws {
+  let harness = VideoUploadHarness(configuration: .default)
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  var record = VideoAttachment(
+    id: UUID(), setLogID: UUID(), studentID: UUID(), status: .pending,
+    contentType: "video/mp4", durationSeconds: 1_800, sizeBytes: 820 * 1_048_576, recordedAt: Date()
+  )
+  record.transfer.hadNetworkFailure = true
+  #expect(await harness.manager.concurrency(for: record) == 1)
+  let initiated = try await harness.manager.initiate(record, partCount: 164)
+  let data = try JSONEncoder().encode(initiated)
+  var restored = try JSONDecoder().decode(VideoAttachment.self, from: data)
+  #expect(restored.transfer.sessionPartSize == 5 * 1_048_576)
+  #expect(restored.transfer.sessionUsesWeakNetwork == true)
+  restored.transfer.hadNetworkFailure = false
+  #expect(await harness.manager.concurrency(for: restored) == 1)
+}
+
+@Test func backgroundRetryKeepsStoredPartsAndResumesNormalConcurrency() async throws {
+  let harness = VideoUploadHarness(configuration: .default)
+  defer { try? FileManager.default.removeItem(at: harness.filesDirectory) }
+  var record = try makeRestoredRecord(
+    id: UUID(), remoteID: harness.service.remoteAttachmentID, fileName: "interrupted.mp4")
+  record.transfer.hadNetworkFailure = true
+  record.transfer.sessionPartSize = 5 * 1_048_576
+  record.sizeBytes = 13 * 1_048_576
+  let data = try JSONEncoder().encode(record)
+  record = try JSONDecoder().decode(VideoAttachment.self, from: data)
+  #expect(record.transfer.sessionUsesWeakNetwork == nil)
+  let file = await harness.manager.fileURL(for: record)
+  try Data().write(to: file)
+  let handle = try FileHandle(forWritingTo: file)
+  try handle.truncate(atOffset: UInt64(record.sizeBytes))
+  try handle.close()
+  try await harness.repository.save(record)
+
+  await harness.manager.continueDuringBackgroundWake(recordID: record.id)
+
+  let restored = try #require(try await harness.repository.fetch(id: record.id))
+  #expect(restored.uploadedParts == record.uploadedParts)
+  #expect(restored.remoteAttachmentID == record.remoteAttachmentID)
+  #expect(restored.transfer.sessionPartSize == 5 * 1_048_576)
+  #expect(await harness.service.scheduledPartIdentifiers.map(\.partNumber) == [2, 3])
 }

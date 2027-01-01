@@ -337,6 +337,7 @@ extension VideoUploadManager {
     record.transfer.retryRequestAfter = nil
     record.transfer.retryCompleteAfter = nil
     record.transfer.sessionPartSize = nil
+    record.transfer.sessionUsesWeakNetwork = nil
     record.transfer.invalidPartsRetries = 0
     record.remoteAttachmentID = nil
     record.uploadPartCount = 0
