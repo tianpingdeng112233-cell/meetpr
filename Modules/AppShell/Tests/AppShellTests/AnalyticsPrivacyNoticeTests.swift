@@ -159,7 +159,7 @@ func analyticsPrivacyConsentFollowsTheAcceptedVersion(restoring: Bool, legacy: B
 }
 
 @MainActor
-@Test(arguments: ["2026-12-12", "2026-12-14", "declined:2026-12-14"], [true, false])
+@Test(arguments: ["2026-12-12", "2026-12-15", "declined:2026-12-15"], [true, false])
 func restoredNoticeDecisionSurvivesRedrawAndRelaunch(previous: String, agree: Bool) async throws {
   let suite = UUID().uuidString
   let defaults = try #require(UserDefaults(suiteName: suite))
@@ -189,7 +189,7 @@ func restoredNoticeDecisionSurvivesRedrawAndRelaunch(previous: String, agree: Bo
   #expect(!visible(relaunched))
   #expect(relaunched.privacyConsent.accepted == agree)
   #expect(canSend() == agree)
-  #expect(defaults.string(forKey: key) == (agree ? "2026-12-15" : "declined:2026-12-15"))
+  #expect(defaults.string(forKey: key) == (agree ? "2027-01-06" : "declined:2027-01-06"))
   AnalyticsRootModifier.applyDecision(false, session: relaunched)
   #expect(!canSend())
   #expect(!visible(relaunched))

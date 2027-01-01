@@ -7,8 +7,8 @@ import SwiftUI
 
 @available(iOS 17.0, macOS 14.0, *)
 struct AnalyticsRootModifier: ViewModifier {
-  // Privacy policy v2.4 effective date, shared with Android CN26 LEGAL_VERSION.
-  nonisolated static let currentNoticeVersion = "2026-12-15"
+  // Privacy policy v2.5 effective date, shared with Android LEGAL_VERSION.
+  nonisolated static let currentNoticeVersion = "2027-01-06"
 
   let session: Session
   let mode: AnalyticsMode
