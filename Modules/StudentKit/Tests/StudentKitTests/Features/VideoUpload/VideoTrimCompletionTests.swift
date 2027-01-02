@@ -67,12 +67,14 @@ private func makeTempMovieFile() throws -> URL {
   var outcomes: [VideoTrimCompletion.Outcome] = []
   let session = VideoTrimSession(
     sourceURL: sourceURL,
-    maxDurationSeconds: 120,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds,
     onSave: { outcomes.append(.saved($0)) },
     onCancel: { outcomes.append(.cancelled) },
     onFailure: { outcomes.append(.failed) }
   )
-  let selection = VideoTrimSelection(sourceDurationSeconds: 1, maxDurationSeconds: 120)
+  let selection = VideoTrimSelection(
+    sourceDurationSeconds: 1,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds)
 
   await session.exportTrim(selection: selection, using: FailingVideoTrimExporter())
   await session.exportTrim(selection: selection, using: FailingVideoTrimExporter())
@@ -114,31 +116,30 @@ private func makeTempMovieFile() throws -> URL {
   try? FileManager.default.removeItem(at: editedURL)
 }
 
-@Test func trimSuggestionHidesForCurrentSessionAfterCompletedTrim() {
+@Test func trimSuggestionRequiresReadyLongSourceAndResetsForEachVideo() {
   var state = RecorderTrimSuggestionState(isPermanentlyDisabled: false)
-
-  #expect(state.shouldShow)
-  state.completeTrim()
-
-  #expect(!state.shouldShow)
-  #expect(!state.isPermanentlyDisabled)
+  #expect(!state.shouldShow(sourceDuration: 59, isReady: true))
+  #expect(!state.shouldShow(sourceDuration: 60, isReady: true))
+  #expect(!state.shouldShow(sourceDuration: 61, isReady: false))
+  #expect(state.shouldShow(sourceDuration: 61, isReady: true))
+  state.dismiss()
+  #expect(!state.shouldShow(sourceDuration: 61, isReady: true))
+  let next = RecorderTrimSuggestionState(isPermanentlyDisabled: false)
+  #expect(next.shouldShow(sourceDuration: 61, isReady: true))
 }
 
-@Test func trimSuggestionPermanentDismissalPersists() throws {
-  let suiteName = "RecorderTrimSuggestionPreferenceTests.\(UUID().uuidString)"
-  let defaults = try #require(UserDefaults(suiteName: suiteName))
-  defer { defaults.removePersistentDomain(forName: suiteName) }
-
-  #expect(!RecorderTrimSuggestionPreference.isPermanentlyDisabled(in: defaults))
+@Test func trimSuggestionHonorsPreviousAndNewOptOut() throws {
+  let suite = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  defaults.set(true, forKey: "videoRecorder.neverSuggestTrim")
+  let upgraded = RecorderTrimSuggestionState(
+    isPermanentlyDisabled: RecorderTrimSuggestionPreference.isPermanentlyDisabled(in: defaults))
+  #expect(!upgraded.shouldShow(sourceDuration: 61, isReady: true))
+  defaults.removePersistentDomain(forName: suite)
   RecorderTrimSuggestionPreference.disablePermanently(in: defaults)
-
-  let reloadedDefaults = try #require(UserDefaults(suiteName: suiteName))
-  #expect(RecorderTrimSuggestionPreference.isPermanentlyDisabled(in: reloadedDefaults))
-  let state = RecorderTrimSuggestionState(
-    isPermanentlyDisabled:
-      RecorderTrimSuggestionPreference.isPermanentlyDisabled(in: reloadedDefaults)
-  )
-  #expect(!state.shouldShow)
+  let reloaded = try #require(UserDefaults(suiteName: suite))
+  #expect(reloaded.bool(forKey: "videoRecorder.neverSuggestTrim"))
 }
 
 @Test func trimSessionDismissalAndRecorderShutdownCleanBothOwnedFilesOnce() throws {
@@ -147,7 +148,7 @@ private func makeTempMovieFile() throws -> URL {
   var outcomes: [VideoTrimCompletion.Outcome] = []
   let session = VideoTrimSession(
     sourceURL: workingURL,
-    maxDurationSeconds: 120,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds,
     onSave: { outcomes.append(.saved($0)) },
     onCancel: { outcomes.append(.cancelled) },
     onFailure: { outcomes.append(.failed) }
@@ -175,7 +176,7 @@ private func makeTempMovieFile() throws -> URL {
   var appliedTrimURL: URL?
   let session = VideoTrimSession(
     sourceURL: workingURL,
-    maxDurationSeconds: 120,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds,
     onSave: { appliedTrimURL = $0 },
     onCancel: {},
     onFailure: {}
@@ -219,13 +220,15 @@ private struct FailingVideoTrimExporter: VideoTrimExporting {
   var outcomes: [VideoTrimCompletion.Outcome] = []
   let session = VideoTrimSession(
     sourceURL: sourceURL,
-    maxDurationSeconds: 120,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds,
     onSave: { outcomes.append(.saved($0)) },
     onCancel: { outcomes.append(.cancelled) },
     onFailure: { outcomes.append(.failed) }
   )
   let exporter = GatedVideoTrimExporter()
-  let selection = VideoTrimSelection(sourceDurationSeconds: 1, maxDurationSeconds: 120)
+  let selection = VideoTrimSelection(
+    sourceDurationSeconds: 1,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds)
 
   let exportTask = Task { @MainActor in
     await session.exportTrim(selection: selection, using: exporter)
@@ -248,12 +251,14 @@ private struct FailingVideoTrimExporter: VideoTrimExporting {
   var outcomes: [VideoTrimCompletion.Outcome] = []
   let session = VideoTrimSession(
     sourceURL: sourceURL,
-    maxDurationSeconds: 120,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds,
     onSave: { outcomes.append(.saved($0)) },
     onCancel: { outcomes.append(.cancelled) },
     onFailure: { outcomes.append(.failed) }
   )
-  let selection = VideoTrimSelection(sourceDurationSeconds: 1, maxDurationSeconds: 120)
+  let selection = VideoTrimSelection(
+    sourceDurationSeconds: 1,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds)
 
   await session.exportTrim(selection: selection, using: CancellingVideoTrimExporter())
 
@@ -266,13 +271,15 @@ private struct FailingVideoTrimExporter: VideoTrimExporting {
   var outcomes: [VideoTrimCompletion.Outcome] = []
   let session = VideoTrimSession(
     sourceURL: sourceURL,
-    maxDurationSeconds: 120,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds,
     onSave: { outcomes.append(.saved($0)) },
     onCancel: { outcomes.append(.cancelled) },
     onFailure: { outcomes.append(.failed) }
   )
   let exporter = GatedVideoTrimExporter()
-  let selection = VideoTrimSelection(sourceDurationSeconds: 1, maxDurationSeconds: 120)
+  let selection = VideoTrimSelection(
+    sourceDurationSeconds: 1,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds)
 
   let exportTask = Task { @MainActor in
     await session.exportTrim(selection: selection, using: exporter)
@@ -314,5 +321,36 @@ private actor GatedVideoTrimExporter: VideoTrimExporting {
 private struct CancellingVideoTrimExporter: VideoTrimExporting {
   func export(sourceURL: URL, selection: VideoTrimSelection) async throws -> URL {
     throw CancellationError()
+  }
+}
+
+@Test(arguments: [false, true])
+@MainActor func trimSuggestionOnlyRetiresAfterShortenedExport(succeeds: Bool) async throws {
+  let suite = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  var selection = VideoTrimSelection(sourceDurationSeconds: 100, maxDurationSeconds: 90)
+  for shorten in [false, true] {
+    if shorten { selection.moveEnd(to: 72) }
+    let session = VideoTrimSession(
+      sourceURL: try makeTempMovieFile(), maxDurationSeconds: 90,
+      onSave: { try? FileManager.default.removeItem(at: $0) }, onCancel: {}, onFailure: {})
+    if succeeds {
+      await session.exportTrim(
+        selection: selection, using: SuccessfulTrimExporter(), suggestionDefaults: defaults)
+    } else {
+      await session.exportTrim(
+        selection: selection, using: FailingVideoTrimExporter(), suggestionDefaults: defaults)
+    }
+    let reloaded = try #require(UserDefaults(suiteName: suite))
+    #expect(
+      RecorderTrimSuggestionPreference.isPermanentlyDisabled(in: reloaded)
+        == (succeeds && shorten))
+  }
+}
+
+private struct SuccessfulTrimExporter: VideoTrimExporting {
+  func export(sourceURL: URL, selection: VideoTrimSelection) async throws -> URL {
+    try makeTempMovieFile()
   }
 }

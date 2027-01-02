@@ -2,19 +2,29 @@ import CoreModels
 import Foundation
 
 extension VideoUploadManager {
+  func usesWeakNetworkParts(for record: VideoAttachment) -> Bool {
+    let transfer = record.transfer
+    if transfer.usesLowRendition { return true }
+    if let weak = transfer.sessionUsesWeakNetwork { return weak }
+    if let size = transfer.sessionPartSize { return size < configuration.partSizeBytes }
+    // A failure changes the next session, never one already opened at normal speed.
+    return record.remoteAttachmentID == nil && transfer.hadNetworkFailure
+  }
+
   func partSize(for record: VideoAttachment) -> Int {
     if let size = record.transfer.sessionPartSize { return size }
-    guard
-      record.remoteAttachmentID == nil
-        && (record.transfer.usesLowRendition || record.transfer.hadNetworkFailure)
-    else { return configuration.partSizeBytes }
-    return min(1_048_576, configuration.partSizeBytes)
+    guard record.remoteAttachmentID == nil, usesWeakNetworkParts(for: record) else {
+      return configuration.partSizeBytes
+    }
+    // Round up to whole MiB so even a weak transfer fits the 200-part contract.
+    let unit = 1_048_576
+    let bytesPerStep = Int64(200 * unit)
+    let steps = (max(1, record.sizeBytes) - 1) / bytesPerStep + 1
+    return steps == 1 ? min(unit, configuration.partSizeBytes) : Int(steps) * unit
   }
 
   func concurrency(for record: VideoAttachment) -> Int {
-    if record.transfer.usesLowRendition || record.transfer.sessionPartSize == 1_048_576 {
-      return 1
-    }
+    if usesWeakNetworkParts(for: record) { return 1 }
     #if DEBUG
       if faults.stopAfter != nil { return 1 }
     #endif
@@ -213,8 +223,6 @@ extension VideoUploadManager {
     guard await abandonRemoteSession(record: &record) else { throw URLError(.cannotConnectToHost) }
     try requireLiveWakeContext(recordID: record.id, generation: generation)
     record.transfer.usesLowRendition = true
-    record.transfer.sessionPartSize = nil
-    record.transfer.invalidPartsRetries = 0
     record.sizeBytes = size
     reportUpload("video.upload.tier_low", record: &record)
     try await repository.save(record)

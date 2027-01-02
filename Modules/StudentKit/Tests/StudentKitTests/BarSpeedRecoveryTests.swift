@@ -26,11 +26,14 @@ func barSpeedReading(student: UUID, draft: UUID) async throws -> BarSpeedRecord 
   let measurement = try await barSpeedReading(student: owner, draft: UUID())
   let submission = VideoSubmission(studentID: owner, target: nil)
   let session = VideoTrimSession(
-    sourceURL: try makeTemporaryVideoSource(), maxDurationSeconds: 120, submission: submission,
+    sourceURL: try makeTemporaryVideoSource(),
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds, submission: submission,
     onSave: { _ in Issue.record("Cancelled trim was saved") }, onCancel: {}, onFailure: {})
   session.cancelled()
   await session.exportTrim(
-    selection: .init(sourceDurationSeconds: 1, maxDurationSeconds: 120),
+    selection: .init(
+      sourceDurationSeconds: 1,
+      maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds),
     measurement: measurement, using: LateExport())
   #expect(submission.speedRecord == nil)
 }
@@ -151,7 +154,9 @@ private actor ReadOnlyVideoRepository: VideoAttachmentRepository {
   let context = try await barSpeedReading(student: UUID(), draft: UUID())
   let source = BarSpeedSource(
     set: context.set, original: movie.sourceURL,
-    selection: VideoTrimSelection(sourceDurationSeconds: 1, maxDurationSeconds: 120))
+    selection: VideoTrimSelection(
+      sourceDurationSeconds: 1,
+      maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds))
   let frame = try await source.frame(at: 1)
   #expect(frame.actualTime.seconds < 1)
   #expect(frame.actualTime.seconds >= 0.9)
@@ -260,7 +265,9 @@ func barSpeedTrimmedReplayKeepsTimeAfterLocalCleanup() async throws {
 @MainActor private func measuredTrim(_ movie: VideoExportFixture, owner: UUID) async throws
   -> (URL, VideoSubmission)
 {
-  var selection = VideoTrimSelection(sourceDurationSeconds: 3, maxDurationSeconds: 120)
+  var selection = VideoTrimSelection(
+    sourceDurationSeconds: 3,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds)
   selection.moveStart(to: 1)
   selection.moveEnd(to: 2.5)
   let initial = try await barSpeedReading(student: owner, draft: UUID())
@@ -277,9 +284,13 @@ func barSpeedTrimmedReplayKeepsTimeAfterLocalCleanup() async throws {
   let reading = BarSpeedRecord(set: source.set, request: request, result: output)
   var trimmed: URL?
   let session = VideoTrimSession(
-    sourceURL: movie.sourceURL, maxDurationSeconds: 120, submission: submission,
+    sourceURL: movie.sourceURL,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds, submission: submission,
     onSave: { trimmed = $0 }, onCancel: {}, onFailure: { Issue.record("Trim failed") })
-  await session.exportTrim(selection: selection, measurement: reading)
+  let suite = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  await session.exportTrim(selection: selection, measurement: reading, suggestionDefaults: defaults)
   let upload = try #require(trimmed)
   return (upload, submission)
 }

@@ -1,23 +1,19 @@
 import Foundation
 
 struct RecorderTrimSuggestionState: Equatable, Sendable {
-  private(set) var isPermanentlyDisabled: Bool
-  private(set) var hasCompletedTrim = false
+  private let isPermanentlyDisabled: Bool
+  private var dismissed = false
 
   init(isPermanentlyDisabled: Bool) {
     self.isPermanentlyDisabled = isPermanentlyDisabled
   }
 
-  var shouldShow: Bool {
-    !isPermanentlyDisabled && !hasCompletedTrim
+  func shouldShow(sourceDuration: Double, isReady: Bool) -> Bool {
+    isReady && sourceDuration > 60 && !isPermanentlyDisabled && !dismissed
   }
 
-  mutating func completeTrim() {
-    hasCompletedTrim = true
-  }
-
-  mutating func disablePermanently() {
-    isPermanentlyDisabled = true
+  mutating func dismiss() {
+    dismissed = true
   }
 }
 
@@ -26,6 +22,12 @@ enum RecorderTrimSuggestionPreference {
 
   static func isPermanentlyDisabled(in defaults: UserDefaults = .standard) -> Bool {
     defaults.bool(forKey: key)
+  }
+
+  static func completeTrim(_ selection: VideoTrimSelection, in defaults: UserDefaults) {
+    // An automatic cap or a shifted full-width window is not a user trim.
+    guard selection.isValid, selection.isShortened else { return }
+    disablePermanently(in: defaults)
   }
 
   static func disablePermanently(in defaults: UserDefaults = .standard) {

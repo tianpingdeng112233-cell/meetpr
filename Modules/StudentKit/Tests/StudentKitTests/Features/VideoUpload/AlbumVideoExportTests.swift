@@ -77,7 +77,9 @@ func albumHDRExportConvertsToSDR() async throws {
       .init(frameCount: 30, audioChannelCount: 2, audioSampleRate: 48_000))
     defer { fixture.remove() }
     let movie = try await albumWithDisabledFirstAudio(fixture, enableMono: hasAudio)
-    var selection = VideoTrimSelection(sourceDurationSeconds: 1, maxDurationSeconds: 120)
+    var selection = VideoTrimSelection(
+      sourceDurationSeconds: 1,
+      maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds)
     selection.moveStart(to: 0.13)
     let trimmed = try await PassthroughVideoTrimExporter().export(
       sourceURL: movie, selection: selection)
@@ -116,7 +118,9 @@ func albumHDRExportConvertsToSDR() async throws {
       .init(frameCount: 30, audioChannelCount: 2, audioSampleRate: 48_000, audioEncoding: .aac))
     defer { fixture.remove() }
     let movie = try await albumWithDisabledFirstAudio(fixture, enableMono: true)
-    var selection = VideoTrimSelection(sourceDurationSeconds: 1, maxDurationSeconds: 120)
+    var selection = VideoTrimSelection(
+      sourceDurationSeconds: 1,
+      maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds)
     selection.moveStart(to: 0.13)
     selection.moveEnd(to: 0.83)
     let trimmed = try await PassthroughVideoTrimExporter().export(

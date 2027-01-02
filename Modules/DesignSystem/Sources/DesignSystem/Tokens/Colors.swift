@@ -329,15 +329,15 @@ extension Color.MeetPR {
   // SE_SPEC / SetEntry barbell markup (lines 438–450, 972–973); specifically,
   // lever/knob are line 447 and sleeve is line 450. Physical
   // plate and steel colors are theme-invariant; 5kg/2.5kg consume tokens.
-  static let plate25Gradient = [
+  public static let plate25Gradient = [
     rgb(58, 21, 18), rgb(110, 42, 38), rgb(193, 90, 82), rgb(210, 104, 95),
     rgb(166, 66, 60), rgb(138, 52, 46), rgb(94, 36, 31), rgb(56, 19, 15),
   ]
-  static let plate20Gradient = [
+  public static let plate20Gradient = [
     rgb(14, 29, 56), rgb(24, 46, 82), rgb(62, 107, 181), rgb(78, 123, 197),
     rgb(51, 89, 155), rgb(39, 71, 119), rgb(20, 38, 68), rgb(12, 24, 48),
   ]
-  static let plate15Gradient = [
+  public static let plate15Gradient = [
     rgb(62, 50, 10), rgb(119, 98, 26), rgb(211, 180, 70), rgb(227, 197, 87),
     rgb(185, 154, 49), rgb(142, 117, 34), rgb(99, 80, 15), rgb(58, 47, 10),
   ]

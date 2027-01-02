@@ -92,11 +92,11 @@ import Testing
 }
 
 @Test func uploadManagerRejectsVideosOverTheDurationLimit() async throws {
-  let harness = VideoUploadHarness(exporter: MockVideoExporter(duration: 121))
+  let harness = VideoUploadHarness(exporter: MockVideoExporter(duration: 1_801))
   let studentID = UUID()
   let sourceURL = try makeTemporaryVideoSource()
 
-  await #expect(throws: VideoUploadError.durationExceedsLimit(seconds: 121, maxSeconds: 120)) {
+  await #expect(throws: VideoUploadError.durationExceedsLimit(seconds: 1_801, maxSeconds: 1_800)) {
     try await harness.manager.enqueue(
       sourceURL: sourceURL,
       setLogID: UUID(),

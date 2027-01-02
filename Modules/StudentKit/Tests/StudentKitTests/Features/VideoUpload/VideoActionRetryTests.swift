@@ -52,7 +52,7 @@ func rowRetryBindsPendingVideoToCanonicalSet(tooLong: Bool) async throws {
   #expect(await workout.commitSet(rowIndex: 0))
   let draft = try #require(workout.currentDrafts?.first)
   let canonical = try #require(draft.loggedSetID)
-  let harness = VideoUploadHarness(exporter: MockVideoExporter(duration: tooLong ? 600 : 30))
+  let harness = VideoUploadHarness(exporter: MockVideoExporter(duration: tooLong ? 1_801 : 30))
   var record = try await harness.manager.retainForSet(
     sourceURL: harness.sourceURL, draftID: draft.id, studentID: student,
     trainingDate: day.scheduledDate)

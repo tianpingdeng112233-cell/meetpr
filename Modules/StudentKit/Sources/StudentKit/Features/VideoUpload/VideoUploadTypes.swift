@@ -65,7 +65,7 @@ public struct VideoUploadConfiguration: Sendable {
 
   public init(
     partSizeBytes: Int = 5 * 1024 * 1024,
-    maxDurationSeconds: Double = 120,
+    maxDurationSeconds: Double = 1_800,
     maxConcurrentParts: Int = 3
   ) {
     self.partSizeBytes = partSizeBytes

@@ -8,6 +8,7 @@ extension UpdateNote.Demo {
     case .history: 5.6
     case .picker: 5.2
     case .failure, .daySkip: 6
+    case .videoLength: 6.4
     }
   }
 }
@@ -66,6 +67,7 @@ private struct UpdateFrame: View {
     case .history: UpdateHistoryDemo(progress: progress)
     case .picker: UpdatePickerDemo(progress: progress)
     case .failure: UpdateFailureDemo(progress: progress)
+    case .videoLength: UpdateVideoDemo(progress: progress)
     case .daySkip: UpdateSkipDemo(progress: progress)
     }
   }

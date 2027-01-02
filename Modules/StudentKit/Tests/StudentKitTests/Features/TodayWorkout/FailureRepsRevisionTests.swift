@@ -157,13 +157,13 @@ extension FailureRepsTests {
 }
 
 extension FailureRepsTests {
-  @Test func failureDemoOpensOnlyTheSecondPage() async {
+  @Test func failureDemoOpensOnlyUpdateTwo() async {
     let session = UpdateNotesSession(
       studentID: UUID(), repository: nil, defaults: .standard, launch: UpdateLaunch(),
       demo: true, demoSeenUpdate: 1)
     await session.prepare()
     session.consider(eligible: true, bound: true, planPresented: false)
-    #expect(session.pages.map(\.demo) == [.failure])
+    #expect(session.pages.map(\.demo) == [.failure, .videoLength])
   }
 }
 

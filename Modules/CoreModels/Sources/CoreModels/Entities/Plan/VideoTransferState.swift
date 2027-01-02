@@ -13,6 +13,8 @@ public struct VideoTransferState: Codable, Hashable, Sendable {
   public var retryPartAfter: Date?
   public var retryCompleteAfter: Date?
   public var sessionPartSize: Int?
+  /// Fixed at initiation. Older sessions only recorded their part size.
+  public var sessionUsesWeakNetwork: Bool?
   public var usesLowRendition = false
   public var lowUnavailable = false
   public var sampleStartedAt: Date?

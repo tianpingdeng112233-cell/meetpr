@@ -80,9 +80,9 @@ final class EventSample: @unchecked Sendable {
   let events = EventSample()
   let session = VideoTrimSession(
     sourceURL: URL.temporaryDirectory.appending(path: UUID().uuidString),
-    maxDurationSeconds: 120, source: .camera, recorder: events.recorder, onSave: { _ in },
+    maxDurationSeconds: 90, source: .camera, recorder: events.recorder, onSave: { _ in },
     onCancel: {}, onFailure: {})
-  var range = VideoTrimSelection(sourceDurationSeconds: 180, maxDurationSeconds: 120)
+  var range = VideoTrimSelection(sourceDurationSeconds: 180, maxDurationSeconds: 90)
   session.measure?.prepare(range)
   session.measure?.end(.start, selection: range)
   range.moveEnd(to: 150)
@@ -128,7 +128,7 @@ final class EventSample: @unchecked Sendable {
     observer: { _ in (owner, events.recorder) })
   let session = VideoTrimSession(
     sourceURL: URL.temporaryDirectory.appending(path: UUID().uuidString),
-    maxDurationSeconds: 120, submission: send,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds, submission: send,
     onSave: { _ in }, onCancel: {}, onFailure: {})
   session.confirmUpload()
   session.confirmUpload()

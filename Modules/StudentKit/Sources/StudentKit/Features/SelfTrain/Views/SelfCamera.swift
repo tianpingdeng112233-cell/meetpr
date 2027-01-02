@@ -47,7 +47,8 @@ import os
     let onSaved: (String) async -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
-    @State private var controller = RecorderSessionController(maximumDuration: 120)
+    @State private var controller = RecorderSessionController(
+      maximumDuration: VideoUploadConfiguration.default.maxDurationSeconds)
     @State private var prompt = PermissionNoticePrompt()
     @State private var saving = false
     @State private var failure: String?

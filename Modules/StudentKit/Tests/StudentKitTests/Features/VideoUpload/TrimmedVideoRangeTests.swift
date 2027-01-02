@@ -22,7 +22,9 @@ func trimmedUploadExcludesHiddenFrames() async throws {
     start += 1
   }
   try #require(!cursor.currentSampleSyncInfo.sampleIsFullSync.boolValue)
-  var range = VideoTrimSelection(sourceDurationSeconds: 1, maxDurationSeconds: 120)
+  var range = VideoTrimSelection(
+    sourceDurationSeconds: 1,
+    maxDurationSeconds: VideoUploadConfiguration.default.maxDurationSeconds)
   range.moveStart(to: Double(start) / 30)
   range.moveEnd(to: Double(start + 18) / 30)
   let input = try await PassthroughVideoTrimExporter().export(

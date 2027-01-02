@@ -21,6 +21,8 @@
     @State private var previewAudio: UploadVideoAudio?
     @State private var selection: VideoTrimSelection
     @State private var thumbnails = [CGImage?](repeating: nil, count: 10)
+    @State private var suggestion = RecorderTrimSuggestionState(
+      isPermanentlyDisabled: RecorderTrimSuggestionPreference.isPermanentlyDisabled())
     @State private var isReady = false
     @State private var isPlaying = false
     @State private var isExporting = false
@@ -74,7 +76,11 @@
             if let recordingBadge, recordingBadge.hasContent {
               RecordingBadgePreview(url: session.sourceURL, badge: recordingBadge)
             }
-            if isReady {
+            if suggestion.shouldShow(
+              sourceDuration: selection.sourceDurationSeconds, isReady: isReady)
+            {
+              VideoTrimSuggestion { suggestion.dismiss() }
+            } else if isReady {
               Button(action: togglePlayback) {
                 ZStack {
                   Color.clear
@@ -212,12 +218,14 @@
     }
 
     private func moveStart(_ seconds: Double) {
+      suggestion.dismiss()
       pausePlayback()
       selection.moveStart(to: seconds)
       previewSeeker?.show(selection.startSeconds)
     }
 
     private func moveEnd(_ seconds: Double) {
+      suggestion.dismiss()
       pausePlayback()
       selection.moveEnd(to: seconds)
       previewSeeker?.show(selection.endSeconds)
@@ -284,6 +292,7 @@
     private func save() {
       guard isReady, selection.isValid, !isExporting else { return }
       pausePlayback()
+      suggestion.dismiss()
       if uploadsOnSave { session.confirmUpload() }
       isExporting = true
       let selection = selection
@@ -327,47 +336,6 @@
         .first { $0.activationState == .foregroundActive }?
         .keyWindow?
         .safeAreaInsets.top ?? 0
-    }
-  }
-
-  private struct VideoTrimToolbar: View {
-    let uploadsOnSave: Bool
-    let canSave: Bool
-    let canCancel: Bool
-    let isExporting: Bool
-    let onCancel: () -> Void
-    let onSave: () -> Void
-
-    var body: some View {
-      HStack {
-        Button(action: onCancel) {
-          Image(systemName: "xmark")
-            .font(.system(size: MeetPRFontMetrics.size17, weight: .semibold))
-            .frame(width: MeetPRSpacing.minimumHitTarget, height: MeetPRSpacing.minimumHitTarget)
-        }
-        .disabled(!canCancel)
-        Spacer()
-        Text(StudentStrings.localized(.videoTrimView002))
-          .font(.MeetPR.body(size: MeetPRFontMetrics.size17, weight: .semibold))
-          .foregroundStyle(Color.MeetPR.textPrimary)
-        Spacer()
-        Button(action: onSave) {
-          if isExporting {
-            ProgressView()
-              .tint(Color.MeetPR.gold500)
-              .frame(width: MeetPRSpacing.minimumHitTarget, height: MeetPRSpacing.minimumHitTarget)
-          } else {
-            Text(StudentStrings.localized(uploadsOnSave ? .allDayUpload : .videoTrimView003))
-              .font(.MeetPR.body(size: MeetPRFontMetrics.size16, weight: .semibold))
-              .frame(
-                minWidth: MeetPRSpacing.minimumHitTarget, minHeight: MeetPRSpacing.minimumHitTarget)
-          }
-        }
-        .foregroundStyle(Color.MeetPR.gold500)
-        .disabled(!canSave)
-      }
-      .padding(.horizontal, MeetPRSpacing.space2)
-      .background(Color.MeetPR.surfaceCard)
     }
   }
 

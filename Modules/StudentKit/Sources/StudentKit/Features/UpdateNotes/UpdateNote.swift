@@ -1,5 +1,5 @@
 struct UpdateNote: Sendable, Equatable {
-  enum Demo: Sendable { case dates, history, picker, failure, daySkip }
+  enum Demo: Sendable { case dates, history, picker, failure, videoLength, daySkip }
   enum Audience: Sendable { case boundCoach, daySkip }
 
   let number: Int
@@ -17,6 +17,10 @@ extension UpdateNote {
     .init(
       number: 2, title: StudentStrings.localized(.failureUpdate),
       caption: StudentStrings.localized(.failureCaption), demo: .failure, audience: .boundCoach),
+    .init(
+      number: 2, title: StudentStrings.localized(.updateVideoLength),
+      caption: StudentStrings.localized(.updateVideoCaption), demo: .videoLength,
+      audience: .boundCoach),
     .init(
       number: 1, title: StudentStrings.localized(.updateDates),
       caption: StudentStrings.localized(.updateDatesCaption), demo: .dates, audience: .boundCoach),
