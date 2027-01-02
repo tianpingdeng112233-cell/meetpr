@@ -148,6 +148,7 @@
       .modifier(TopSafeAreaFallback())
       .interactiveDismissDisabled(isExporting || measuring || replaying)
       .task(id: session.id) { await prepare() }
+      .task(id: session.id, priority: .utility) { await session.preloadFrameRate() }
       .onDisappear {
         playbackTask?.cancel()
         // The export holds the source file; cancelling lets its cancellation

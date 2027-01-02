@@ -9,6 +9,7 @@ import RepositoryContracts
 public actor VideoUploadManager {
   // Internal (not private): the upload pipeline lives in
   // VideoUploadManager+Pipeline.swift and needs these.
+  var deliveryBuildTrack = BuildConfig.buildTrack
   var deliveryObserver: DeliveryObserver = { Analytics.shared.deliveryRecorder(for: $0) }
   let service: any VideoUploadService
   let exportDiagnostics: VideoProcessingDiagnostics

@@ -97,6 +97,7 @@
                 onUse: { useRecording(url) },
                 onClose: close
               )
+              .task(id: url, priority: .utility) { await submission.preloadFrameRate(from: url) }
             }
           case .permissionDenied:
             RecorderStatusView(
@@ -332,7 +333,7 @@
 
     private func useRecording(_ url: URL) {
       guard isPresented, !isUsingRecording else { return }
-      if allDayFlow { submission.confirm() }
+      if allDayFlow { submission.confirm(sourceURL: url) }
       isUsingRecording = true
       Task {
         let accepted = await RecordingAlbumSave.authorizeAndUse(
