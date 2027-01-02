@@ -53,6 +53,7 @@ public struct FeedbackVideoDTO: Codable, Equatable, Sendable {
   public let setIndex: Int?
   public let weightKg: String?
   public let reps: Int?
+  public let toFailure: Bool?
   public let rpe: String?
   public let loggedAt: Date?
   public let posterURL: URL?
@@ -64,7 +65,7 @@ public struct FeedbackVideoDTO: Codable, Equatable, Sendable {
     exerciseNameEn: String? = nil,
     setIndex: Int? = nil,
     weightKg: String? = nil,
-    reps: Int? = nil,
+    reps: Int? = nil, toFailure: Bool? = nil,
     rpe: String? = nil,
     loggedAt: Date? = nil,
     posterURL: URL? = nil,
@@ -76,13 +77,15 @@ public struct FeedbackVideoDTO: Codable, Equatable, Sendable {
     self.setIndex = setIndex
     self.weightKg = weightKg
     self.reps = reps
+    self.toFailure = toFailure
     self.rpe = rpe
     self.loggedAt = loggedAt
     self.posterURL = posterURL
     self.durationSeconds = durationSeconds
   }
   private enum CodingKeys: String, CodingKey {
-    case id, exerciseName, exerciseNameEn, setIndex, weightKg, reps, rpe, loggedAt, durationSeconds
+    case id, exerciseName, exerciseNameEn, setIndex, weightKg, reps, toFailure, rpe, loggedAt,
+      durationSeconds
     case posterURL = "posterUrl"
   }
 }

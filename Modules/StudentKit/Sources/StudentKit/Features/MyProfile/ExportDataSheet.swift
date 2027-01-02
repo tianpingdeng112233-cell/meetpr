@@ -55,7 +55,8 @@ public final class ExportDataViewModel {
         try await (plans as? any ExerciseCatalogReading)?.fetchExerciseCatalog()
         ?? days.flatMap(\.exercises).map(\.exercise)
       let csv = TrainingLogCSVExporter.csv(
-        logs: allLogs.planned, names: names, added: allLogs.added, catalog: catalog)
+        logs: allLogs.planned, names: names, added: allLogs.added, catalog: catalog,
+        exercises: days.flatMap(\.exercises))
       let stamp = TrainingLogCSVExporter.compactDayString(now(), calendar: .current)
       let url = FileManager.default.temporaryDirectory
         .appending(path: "meetpr-training-log-\(stamp).csv")

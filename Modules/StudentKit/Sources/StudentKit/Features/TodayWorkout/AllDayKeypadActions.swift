@@ -53,7 +53,7 @@ extension WorkoutKeypadSession {
     guard let day = viewModel.currentDay, viewModel.canWrite(day), let cell = current,
       let source = viewModel.currentDrafts?.first(where: { $0.id == cell.rowID })
     else { return }
-    dismiss()
+    commitCurrentCell()
     let existing = Set((viewModel.currentDrafts ?? []).map(\.id))
     if source.isWarmup {
       viewModel.addWarmupSet(exerciseID: source.planExerciseID)
@@ -102,12 +102,15 @@ extension WorkoutKeypadSession {
       },
       onDone: { [weak self, weak viewModel] in
         guard let self, let viewModel, current?.id == address else { return }
-        dismiss()
+        // Finish the extra set before testing whether the exercise can advance.
+        let extra = draft.isExtra && draft.canCycleResult
+        if !extra { dismiss() }
         Task {
+          defer { if extra, self.current?.id == address { self.dismiss() } }
           // The circle can change the result while the pad is open. Never cycle an existing one.
           guard viewModel.currentDay?.id == dayID,
             let row = viewModel.currentDrafts?.first(where: { $0.id == rowID }),
-            TrainingSetProgress.isPrescribed(row), row.needsTrainingResult, !row.failed
+            row.canCycleResult, row.needsTrainingResult, !row.failed
           else { return }
           await viewModel.cycleSetResult(id: rowID)
         }

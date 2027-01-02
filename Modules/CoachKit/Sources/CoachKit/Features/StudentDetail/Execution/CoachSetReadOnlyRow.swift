@@ -9,11 +9,14 @@ struct CoachSetReadOnlyRow: View {
   let log: CoachSetLogDTO
   let isAccessibilitySize: Bool
   var prescribed: PrescribedSet?
+  var extraType: SetType?
 
   var body: some View {
-    if prescribed != nil || log.actualRIR != nil {
+    let type = prescribed?.setType ?? extraType ?? SetType(toFailure: log.toFailure)
+    if prescribed != nil || log.actualRIR != nil || type.isFailure {
       CoachActualSetValues(
-        log: log, prescribed: prescribed, isAccessibilitySize: isAccessibilitySize)
+        log: log, prescribed: prescribed, setType: type,
+        isAccessibilitySize: isAccessibilitySize)
     } else if isAccessibilitySize {
       VStack(alignment: .leading, spacing: MeetPRSpacing.sm) {
         HStack {

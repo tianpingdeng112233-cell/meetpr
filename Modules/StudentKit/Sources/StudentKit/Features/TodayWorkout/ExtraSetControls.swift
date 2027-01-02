@@ -30,7 +30,7 @@ struct ExtraSetControls: View {
                   kg: row.draft.actualWeight,
                   unit: viewModel.onboardingProfile?.unitPreference ?? .kg),
                 UnitDisplay.weightUnitSuffix(viewModel.onboardingProfile?.unitPreference ?? .kg),
-                "×", row.draft.actualReps.map(String.init) ?? "—",
+                "×", row.draft.repsText,
               ].joined(separator: " ")
             )
             .font(.callout.monospacedDigit())

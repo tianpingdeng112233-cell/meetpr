@@ -4,11 +4,12 @@ import Foundation
 public enum ChatSetRefDisplayFormatter {
   static func load(for setRef: SetRefV1) -> String? {
     let weight = setRef.weightKg.map { "\($0)kg" }
-    let reps = setRef.reps.map { lower in
-      setRef.repsMax.map { "\(lower)–\($0)" } ?? String(lower)
-    }
-    if let weight, let reps { return "\(weight) × \(reps)" }
-    return weight ?? reps
+    let reps =
+      setRef.reps.map { lower in
+        setRef.repsMax.map { "\(lower)–\($0)" } ?? String(lower)
+      } ?? ChatStrings.failure()
+    if let weight { return "\(weight) × \(reps)" }
+    return reps
   }
 
   public static func firstLine(
@@ -27,7 +28,7 @@ public enum ChatSetRefDisplayFormatter {
     if let lowerBound = setRef.reps, let upperBound = setRef.repsMax {
       reps = "\(lowerBound)-\(upperBound)"
     } else {
-      reps = setRef.reps.map(String.init) ?? "—"
+      reps = setRef.reps.map(String.init) ?? copy.failure
     }
     let rpe = setRef.rpe.map { " @RPE\($0)" } ?? ""
     return
@@ -38,6 +39,7 @@ public enum ChatSetRefDisplayFormatter {
 
 extension ChatSetRefDisplayFormatter {
   struct Copy {
+    var failure = ChatStrings.failure()
     let loggedTag: String
     let plannedTag: String
     let plannedMarker: String
@@ -45,6 +47,7 @@ extension ChatSetRefDisplayFormatter {
 
     static func localized(locale: Locale) -> Self {
       Self(
+        failure: ChatStrings.failure(locale: locale),
         loggedTag: ChatStrings.setReferenceLoggedTag(locale: locale),
         plannedTag: ChatStrings.setReferencePlannedTag(locale: locale),
         plannedMarker: ChatStrings.setReferencePlannedMarker(locale: locale),

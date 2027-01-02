@@ -29,7 +29,8 @@ extension TodaySetRefSharingSource {
           source: .logged, exerciseName: exercise.exercise.name,
           setNumber: SetIndexDisplay.number(forZeroBasedIndex: log.setIndex),
           setTotal: exercise.prescribedSets.count, weightKg: log.weightKg.map(Self.decimalSource),
-          reps: log.reps, repsMax: nil, rpe: log.rpe.map(Self.decimalSource),
+          reps: log.sharedReps(for: set.setType), repsMax: nil,
+          rpe: log.rpe.map(Self.decimalSource),
           dayDate: dayDate, setLogId: log.id, planSetId: nil)
       },
       resolve: {
@@ -38,6 +39,13 @@ extension TodaySetRefSharingSource {
       })
   }
 
+}
+
+extension StudentSetLog {
+  func sharedReps(for type: SetType) -> Int? {
+    if type.isFailure && !completed && !failed { return nil }
+    return type.enteredReps(reps)
+  }
 }
 
 extension SharingLogs {

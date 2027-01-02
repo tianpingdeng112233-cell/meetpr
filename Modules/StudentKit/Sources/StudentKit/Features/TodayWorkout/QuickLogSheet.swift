@@ -181,6 +181,8 @@ struct QuickLogSheet: View {
       field: activeCell.field == .rpe && row.effortMode == .rir ? .rir : activeCell.field,
       value: numberPadValue(activeCell.field, row: row),
       minimumWeight: row.draft.isAccessory ? 0 : 20,
+      emptyRepsLabel: row.draft.prescribed.isFailure
+        ? StudentStrings.localized(.loadTypeFailure) : nil,
       contextText: QuickLogCellLabel.text(for: row, field: activeCell.field),
       syncTitle: activeCell.field == .weight ? syncTitle(for: row) : nil,
       nextTitle: StudentStrings.localized(.quickLog021),
@@ -201,7 +203,7 @@ struct QuickLogSheet: View {
   private func numberPadValue(_ field: QuickLogField, row: QuickLogPlan.Row) -> Double {
     switch field {
     case .weight: NSDecimalNumber(decimal: row.draft.actualWeight ?? 0).doubleValue
-    case .reps: Double(row.draft.actualReps ?? 1)
+    case .reps: Double(row.draft.enteredReps ?? (row.draft.prescribed.isFailure ? 0 : 1))
     case .rpe, .rir:
       row.effortMode == .rir
         ? Double(row.draft.actualRIR ?? 0)
@@ -502,7 +504,10 @@ private struct QuickLogExerciseCard: View {
               HStack {
                 Text(StudentStrings.localized(.addedExtra))
                 Text(UnitDisplay.weightText(kg: row.draft.actualWeight, unit: .kg))
-                Text("× " + String(row.draft.actualReps ?? 0))
+                Text(
+                  "× "
+                    + (row.draft.prescribed.isFailure
+                      ? row.draft.repsText : String(row.draft.actualReps ?? 0)))
                 Spacer()
                 if row.draft.completed { Image(systemName: "checkmark") }
               }.font(.callout).foregroundStyle(Color.MeetPR.textMuted)
@@ -626,7 +631,7 @@ private struct QuickLogSetRow: View {
         field: .weight,
         showsAutomatic: row.usesAutomaticWeight
       )
-      metric(row.draft.actualReps.map(String.init) ?? "—", unit: nil, field: .reps)
+      metric(row.draft.repsText, unit: nil, field: .reps)
       metric(
         row.effortMode == .rir
           ? row.draft.actualRIR.map(String.init) ?? "—"

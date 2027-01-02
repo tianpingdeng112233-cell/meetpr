@@ -6,6 +6,7 @@ import SwiftUI
 struct CoachActualSetValues: View {
   let log: CoachSetLogDTO
   let prescribed: PrescribedSet?
+  let setType: SetType
   var isAccessibilitySize = false
 
   private var originalWeight: String? {
@@ -46,7 +47,9 @@ struct CoachActualSetValues: View {
   }
 
   private var repsChanged: Bool {
-    guard let prescribed, let reps = prescribed.reps else { return false }
+    guard let prescribed, !prescribed.setType.isFailure, let reps = prescribed.reps else {
+      return false
+    }
     return !(reps...(prescribed.repsMax ?? reps)).contains(log.reps)
   }
 
@@ -71,8 +74,10 @@ struct CoachActualSetValues: View {
         actual: log.weightKg.map { "\($0.formatted()) kg" } ?? "—",
         original: originalWeight, changed: weightChanged)
       CoachSetMetric(
-        actual: String(log.reps),
+        actual: setType.enteredReps(log.reps).map(String.init)
+          ?? CoachLocalization.localized("coach.execution.failure"),
         original: prescribed.flatMap { set in
+          if set.setType.isFailure { return CoachLocalization.localized("coach.execution.failure") }
           guard let reps = set.reps else {
             return nil
           }

@@ -18,6 +18,8 @@ public struct PendingVideoItem: Hashable, Identifiable, Sendable {
   /// Display only; nil when the inbox can't resolve a name (e.g. the live
   /// aggregate path, which carries metadata but not the plan).
   public let exerciseName: String?
+  public let planExercise: StudentPlanExercise?
+  public let toFailure: Bool?
   public let isCatalogExercise: Bool
   /// Feedback scope — the training day the linked set was logged (nil if unlinked).
   public let dayDate: Date?
@@ -32,6 +34,7 @@ public struct PendingVideoItem: Hashable, Identifiable, Sendable {
     setLogID: UUID? = nil,
     planExerciseID: UUID? = nil,
     exerciseName: String? = nil,
+    planExercise: StudentPlanExercise? = nil, toFailure: Bool? = nil,
     isCatalogExercise: Bool = false,
     dayDate: Date? = nil,
     uploadedAt: Date,
@@ -43,6 +46,8 @@ public struct PendingVideoItem: Hashable, Identifiable, Sendable {
     self.setLogID = setLogID
     self.planExerciseID = planExerciseID
     self.exerciseName = exerciseName
+    self.planExercise = planExercise
+    self.toFailure = toFailure
     self.isCatalogExercise = isCatalogExercise
     self.dayDate = dayDate
     self.uploadedAt = uploadedAt

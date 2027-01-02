@@ -13,6 +13,7 @@ public struct StudentVideoDTO: Codable, Equatable, Sendable {
   public let filename: String?
   public let createdAt: Date
   public let loggedAt: Date?
+  public let toFailure: Bool?
 
   public init(
     id: UUID,
@@ -22,7 +23,7 @@ public struct StudentVideoDTO: Codable, Equatable, Sendable {
     sizeBytes: Int64,
     filename: String?,
     createdAt: Date,
-    loggedAt: Date?
+    loggedAt: Date?, toFailure: Bool? = nil
   ) {
     self.id = id
     self.setLogId = setLogId
@@ -32,6 +33,7 @@ public struct StudentVideoDTO: Codable, Equatable, Sendable {
     self.filename = filename
     self.createdAt = createdAt
     self.loggedAt = loggedAt
+    self.toFailure = toFailure
   }
 
   public func toDomain() -> StudentVideo {
@@ -43,7 +45,7 @@ public struct StudentVideoDTO: Codable, Equatable, Sendable {
       sizeBytes: sizeBytes,
       filename: filename,
       createdAt: createdAt,
-      loggedAt: loggedAt
+      loggedAt: loggedAt, toFailure: toFailure
     )
   }
 }

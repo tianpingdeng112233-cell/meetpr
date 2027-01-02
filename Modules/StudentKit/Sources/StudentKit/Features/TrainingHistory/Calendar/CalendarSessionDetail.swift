@@ -109,7 +109,9 @@ private struct CalendarSessionSummary: View {
         if planned {
           CalendarMetric(
             label: .calendarPlannedReps,
-            value: String(sets.compactMap(\.reps).reduce(0, +)), unit: "")
+            value: !sets.isEmpty && sets.allSatisfy { $0.setType.isFailure && $0.reps == nil }
+              ? StudentStrings.localized(.loadTypeFailure)
+              : String(sets.compactMap(\.reps).reduce(0, +)), unit: "")
         } else {
           CalendarMetric(
             label: session.state == .active ? .calendarElapsed : .calendarDuration,

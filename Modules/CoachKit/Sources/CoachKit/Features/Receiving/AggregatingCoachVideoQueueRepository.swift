@@ -39,7 +39,7 @@ public struct AggregatingCoachVideoQueueRepository: CoachVideoQueueRepository {
       )
       // The video's exercise name comes from the coach's authored plan (the main
       // lift / variation the set was logged against), not a free-form string.
-      let exerciseNamesByID = try await exerciseNames(forStudent: student.id)
+      let exercises = try await planExercises(forStudent: student.id)
       for video in studentVideos {
         // Unlinked uploads (no plan slot) can't be feedback-tracked by
         // planExerciseID — including them would leave a clip that never drops
@@ -55,9 +55,10 @@ public struct AggregatingCoachVideoQueueRepository: CoachVideoQueueRepository {
             studentDisplayName: student.displayName,
             setLogID: video.setLogID,
             planExerciseID: exerciseID,
-            exerciseName: exerciseNamesByID[exerciseID]?.name,
-            isCatalogExercise: exerciseNamesByID[exerciseID]?.createdByCoachID == nil
-              && exerciseNamesByID[exerciseID] != nil,
+            exerciseName: exercises[exerciseID]?.exercise.name,
+            planExercise: exercises[exerciseID], toFailure: video.toFailure,
+            isCatalogExercise: exercises[exerciseID]?.exercise.createdByCoachID == nil
+              && exercises[exerciseID] != nil,
             dayDate: video.loggedAt.map { Calendar(identifier: .gregorian).startOfDay(for: $0) },
             uploadedAt: video.displayDate,
             sizeBytes: video.sizeBytes
@@ -71,7 +72,8 @@ public struct AggregatingCoachVideoQueueRepository: CoachVideoQueueRepository {
   /// `[planExerciseID: exercise name]` from the student's current plan — maps a
   /// video's linked slot to the coach-programmed 主项/变式 name. Empty when the
   /// plan can't be fetched (the row then shows time + size only).
-  private func exerciseNames(forStudent studentID: UUID) async throws -> [UUID: Exercise] {
+  private func planExercises(forStudent studentID: UUID) async throws -> [UUID: StudentPlanExercise]
+  {
     let plan: StudentPlanView?
     do {
       plan = try await plans.fetchCurrentPlan(studentID: studentID)
@@ -82,7 +84,7 @@ public struct AggregatingCoachVideoQueueRepository: CoachVideoQueueRepository {
     guard let plan else { return [:] }
     return Dictionary(
       plan.days.flatMap(\.exercises).map {
-        ($0.id, $0.exercise)
+        ($0.id, $0)
       },
       uniquingKeysWith: { first, _ in first }
     )

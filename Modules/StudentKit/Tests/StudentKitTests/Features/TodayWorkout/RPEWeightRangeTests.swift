@@ -48,6 +48,10 @@ struct RPEWeightRangeTests {
       return RPEWeightRange.suggest(
         for: row(set), today: today, history: [point(base)], unit: unit, now: now)
     }
+    let failure = row(.init(id: UUID(), setIndex: 0, setType: .failed, reps: 1, rpe: 9))
+    #expect(
+      RPEWeightRange.suggest(for: failure, today: [], history: [point(100)], unit: .kg, now: now)
+        == nil)
     #expect(range(133.3) == 112.5...117.5)
     #expect(range(133.3, .rpeRange(7, 8)) == 110...117.5)
     #expect(range(133.3, today: [completed(9)]) == 107.5...115)
@@ -77,6 +81,7 @@ struct RPEWeightRangeTests {
       .init(id: UUID(), setIndex: 0, intensity: .rpeRange(7, 11), reps: 3),
       .init(id: UUID(), setIndex: 0, intensity: .rpeRange(9, 8), reps: 3),
       .init(id: UUID(), setIndex: 0, setType: .warmup, reps: 3, rpe: 8),
+      .init(id: UUID(), setIndex: 0, setType: .failed, reps: 1, rpe: 9),
       .init(id: UUID(), setIndex: 0, setType: .amrap, reps: 3, rpe: 8),
       .init(id: UUID(), setIndex: 0, rpe: 8),
       .init(id: UUID(), setIndex: 0, reps: 0, rpe: 8),

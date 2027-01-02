@@ -33,6 +33,11 @@ enum StudentStrings {
 
   // swiftlint:disable:next type_body_length
   struct Key {
+    static let failureUpdate = Key("student.failureUpdate")
+    static let failureCaption = Key("student.failureCaption")
+    static let failurePullUp = Key("student.failurePullUp")
+    static let failureCount = Key("student.failureCount")
+    static let failurePending = Key("student.failurePending")
     static let skipRequest = Key("student.daySkip.request")
     static let skipSend = Key("student.daySkip.send")
     static let skipReason = Key("student.daySkip.reason")

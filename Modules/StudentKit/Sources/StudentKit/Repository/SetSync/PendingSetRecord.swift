@@ -38,7 +38,8 @@ struct PendingSetRecord: Codable, Equatable, Sendable, Identifiable {
   var plannedLog: StudentSetLog {
     TodayWorkoutViewModel.makeLog(
       from: draft, studentID: studentID, completed: draft.completed,
-      failed: draft.failed, loggedAt: recordedAt, loggedDate: loggedDate)
+      failed: draft.failed, loggedAt: recordedAt, loggedDate: loggedDate,
+      queuedReps: draft.actualReps)
   }
 }
 
@@ -123,7 +124,7 @@ func overlayPendingSets(
       // Keep the receipt until the real log arrives, but never its unfinished state.
       if result[index].filledBy == "hold" {
         result[index].actualWeight = record.draft.actualWeight
-        result[index].actualReps = record.draft.actualReps
+        result[index].actualReps = result[index].prescribed.keptReps(record.draft.actualReps)
         result[index].actualRPE = record.draft.actualRPE
         result[index].actualRIR = record.draft.actualRIR
       }
@@ -132,13 +133,14 @@ func overlayPendingSets(
     if record.deleting || record.restoredAfterRefusal == true {
       record.applyRemoval(at: index, to: &result)
     } else if let index, record.draftOnly == true {
-      result[index] = record.draft
+      result[index] = record.draft.projectingFailure(in: result)
     } else if let index {
       // Prescriptions belong to the server; only local execution fields overlay them.
       result[index].isWarmup = record.draft.isWarmup
       result[index].allDayOriginalWeight = record.draft.allDayOriginalWeight
       result[index].actualWeight = record.draft.actualWeight
-      result[index].actualReps = record.draft.actualReps
+      result[index].actualReps = result[index].prescribed.restoredReps(
+        record.draft.actualReps, recorded: record.draft.completed || record.draft.failed)
       result[index].actualRPE = record.draft.actualRPE
       result[index].actualRIR = record.draft.actualRIR
       result[index].completed = record.draft.completed
@@ -150,7 +152,7 @@ func overlayPendingSets(
       result[index].loggedSetID = record.draft.loggedSetID ?? result[index].loggedSetID
       if let slot = record.fallbackSetIndex { result[index].useAddedSlot(slot, dayID: dayID) }
     } else {
-      var draft = record.draft
+      var draft = record.draft.projectingFailure(in: result)
       if let index = record.fallbackSetIndex {
         draft.useAddedSlot(index, dayID: dayID)
       }
@@ -167,6 +169,22 @@ enum SetSyncFailure: Error {
 }
 
 extension TodayWorkoutSetRowDraft {
+  /// Older versions persisted extra rows as working sets. Only adapt the visible copy.
+  fileprivate func projectingFailure(in rows: [Self]) -> Self {
+    guard isExtra, !isWarmup, !isStudentAdded else { return self }
+    let sets = rows.filter {
+      $0.planExerciseID == planExerciseID && !$0.isExtra && !$0.isWarmup
+    }.map(\.prescribed)
+    let type = SetType.resolved(
+      at: prescribed.setIndex, in: sets, toFailure: prescribed.isFailure)
+    guard type.isFailure else { return self }
+    var row = self
+    row.prescribed = PrescribedSet(
+      id: prescribed.id, setIndex: prescribed.setIndex, setType: type)
+    row.actualReps = row.prescribed.restoredReps(actualReps, recorded: completed || failed)
+    return row
+  }
+
   mutating func useAddedSlot(_ index: Int, dayID: UUID) {
     studentAddedDayID = dayID
     let old = prescribed

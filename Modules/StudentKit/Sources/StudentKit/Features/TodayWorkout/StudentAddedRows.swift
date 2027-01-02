@@ -19,11 +19,12 @@ enum StudentAddedRows {
     let last = exercise.prescribedSets.last
     let index = max(
       exercise.prescribedSets.count, (rows.map(\.prescribed.setIndex).max() ?? -1) + 1)
+    let type = exercise.setType(at: index)
     return makeExtra(
       exercise: exercise,
-      set: PrescribedSet(id: UUID(), setIndex: index),
+      set: PrescribedSet(id: UUID(), setIndex: index, setType: type.isFailure ? type : .working),
       weight: previous?.actualWeight ?? last?.weightKg,
-      reps: previous?.actualReps ?? last?.reps ?? last?.repsMax)
+      reps: type.isFailure ? nil : previous?.actualReps ?? last?.reps ?? last?.repsMax)
   }
 
   static func restoredExtras(
@@ -32,9 +33,11 @@ enum StudentAddedRows {
     logs.filter {
       $0.planExerciseID == exercise.id && $0.setIndex >= exercise.prescribedSets.count
     }.sorted { $0.setIndex < $1.setIndex }.map { log in
+      let type = exercise.setType(at: log.setIndex, warmup: log.isWarmup)
+      let set = PrescribedSet(
+        id: log.id, setIndex: log.setIndex, setType: type.isFailure ? type : .working)
       var draft = makeExtra(
-        exercise: exercise, set: PrescribedSet(id: log.id, setIndex: log.setIndex),
-        weight: log.weightKg, reps: log.reps)
+        exercise: exercise, set: set, weight: log.weightKg, reps: set.initialReps(log))
       draft.isWarmup = log.isWarmup
       draft.actualRPE = log.rpe
       draft.actualRIR = log.actualRIR

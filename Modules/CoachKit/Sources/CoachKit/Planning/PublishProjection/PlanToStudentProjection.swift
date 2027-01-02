@@ -102,7 +102,7 @@ public enum PlanToStudentProjection {
     let isRange = planSet.targetRepsMax != nil
     return PrescribedSet(
       id: planSet.id,
-      setIndex: planSet.setNumber - 1,
+      setIndex: planSet.setNumber - 1, setType: planSet.setType,
       weightKg: prescription.weightKg,
       weightRange: prescription.weightRange,
       usesLegacyBodyweightMarker: planSet.loadMode == nil && mode == .bodyweight,

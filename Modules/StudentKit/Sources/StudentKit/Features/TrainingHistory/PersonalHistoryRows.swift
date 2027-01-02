@@ -32,16 +32,20 @@ struct PersonalHistoryRows: View {
           }
           VStack(alignment: .leading, spacing: MeetPRSpacing.sm) {
             if let name { Text(name).font(.subheadline.bold()) }
+            let plan = previewExercises.first { $0.id == id }
             ForEach(sets) { log in
               HistorySetRow(
                 label: HistoryEntriesView.setLabel(forZeroBasedIndex: log.setIndex),
                 result: StudentFormatting.result(
-                  weightKg: log.weightKg, reps: log.reps, rpe: log.rpe, actualRIR: log.actualRIR),
+                  weightKg: log.weightKg, reps: log.reps, rpe: log.rpe, actualRIR: log.actualRIR,
+                  setType: log.setType(in: plan)),
                 completed: log.completed, setLogID: log.id, setIndex: log.setIndex,
                 badge: VideoBadgeInfo(
                   exerciseName: name,
                   weightKg: log.weightKg.map { NSDecimalNumber(decimal: $0).doubleValue },
-                  reps: log.reps, rpe: log.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
+                  reps: log.reps,
+                  setType: log.setType(in: plan),
+                  rpe: log.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
                   setOrdinal: log.setIndex + 1))
             }
           }

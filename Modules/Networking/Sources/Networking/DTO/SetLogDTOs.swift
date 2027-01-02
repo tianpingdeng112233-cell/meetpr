@@ -103,6 +103,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
   public let setIndex: Int
   public let weightKg: Decimal?
   public let reps: Int
+  public let toFailure: Bool?
   public let actualRIR: Int?
   public let rpe: Decimal?
   public let coachRPE: Decimal?
@@ -126,7 +127,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     planDayID: UUID? = nil,
     setIndex: Int,
     weightKg: Decimal?,
-    reps: Int,
+    reps: Int, toFailure: Bool? = nil,
     rpe: Decimal? = nil,
     actualRIR: Int? = nil,
     coachRPE: Decimal? = nil,
@@ -151,6 +152,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     self.setIndex = setIndex
     self.weightKg = weightKg
     self.reps = reps
+    self.toFailure = toFailure
     self.rpe = rpe
     self.actualRIR = actualRIR
     self.coachRPE = coachRPE
@@ -178,6 +180,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     setIndex = try container.decode(Int.self, forKey: .setIndex)
     weightKg = try container.decodeDecimalIfPresent(forKey: .weightKg)
     reps = try container.decode(Int.self, forKey: .reps)
+    toFailure = try container.decodeIfPresent(Bool.self, forKey: .toFailure)
     rpe = try container.decodeDecimalIfPresent(forKey: .rpe)
     actualRIR = try container.decodeIfPresent(Int.self, forKey: .actualRIR)
     coachRPE = try container.decodeDecimalIfPresent(forKey: .coachRPE)
@@ -208,6 +211,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
       try container.encodeNil(forKey: .weightKg)
     }
     try container.encode(reps, forKey: .reps)
+    try container.encodeIfPresent(toFailure, forKey: .toFailure)
     try container.encodeDecimalStringIfPresent(rpe, forKey: .rpe)
     try container.encodeIfPresent(actualRIR, forKey: .actualRIR)
     try container.encodeDecimalStringIfPresent(coachRPE, forKey: .coachRPE)
@@ -233,6 +237,7 @@ public struct SetLogDTO: Codable, Equatable, Sendable {
     case setIndex
     case weightKg
     case reps
+    case toFailure
     case rpe
     case actualRIR = "actualRir"
     case coachRPE = "coachRpe"

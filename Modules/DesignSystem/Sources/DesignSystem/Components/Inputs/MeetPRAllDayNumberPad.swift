@@ -2,14 +2,14 @@ import SwiftUI
 
 struct MeetPRAllDayNumberPad: View {
   let field: MeetPRNumberPad.Field
-  let initialText: String
+  let initialInput: NumberPadTextInput
   let context: String
   let actions: MeetPRAllDayPadActions
   let onChange: (String) -> Void
   @State private var feedback = 0
 
   private var currentInput: NumberPadTextInput {
-    actions.editedInput ?? NumberPadTextInput(value: initialText, field: field)
+    actions.editedInput ?? initialInput
   }
 
   var body: some View {
@@ -80,6 +80,7 @@ struct MeetPRAllDayNumberPad: View {
             .foregroundStyle(Color.MeetPR.inkOnCTAFill)
             .background(Color.MeetPR.success, in: .rect(cornerRadius: MeetPRRadius.control))
           }
+          .overlay { NumberPadDemoTouch(key: "done") }
           .accessibilityIdentifier("numberPad.done")
         }
         .containerRelativeFrame(.horizontal, count: 4, spacing: MeetPRSpacing.space2)
@@ -164,6 +165,23 @@ public struct MeetPRNumberPadQuickPicks: View {
         .accessibilityIdentifier("numberPad.quick.\(value)")
         .accessibilityAddTraits(Double(selected) == Double(value) ? .isSelected : [])
       }
+    }
+  }
+}
+
+extension EnvironmentValues {
+  @Entry public var numberPadDemoKey: String?
+}
+
+/// Draw inside the actual key so the demo follows layout, scaling and localization.
+struct NumberPadDemoTouch: View {
+  let key: String
+  @Environment(\.numberPadDemoKey) private var selected
+
+  var body: some View {
+    if selected == key {
+      Circle().fill(Color.MeetPR.gold500.opacity(0.35)).frame(width: 34, height: 34)
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
   }
 }

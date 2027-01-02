@@ -155,12 +155,14 @@ struct HistoryEntriesView: View {
         HistorySetRow(
           label: StudentStrings.localized(.addedExtra),
           result: StudentFormatting.result(
-            weightKg: log.weightKg, reps: log.reps, rpe: log.rpe, actualRIR: log.actualRIR),
+            weightKg: log.weightKg, reps: log.reps, rpe: log.rpe, actualRIR: log.actualRIR,
+            setType: log.setType(in: exercise)),
           completed: log.completed, setLogID: log.id, setIndex: log.setIndex,
           reservesVideoSpace: reservesVideoSpace,
           badge: VideoBadgeInfo(
             exerciseName: StudentExerciseName.display(exercise.exercise),
             weightKg: log.weightKg.map { NSDecimalNumber(decimal: $0).doubleValue }, reps: log.reps,
+            setType: log.setType(in: exercise),
             rpe: log.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
             setOrdinal: log.setIndex + 1)
         )

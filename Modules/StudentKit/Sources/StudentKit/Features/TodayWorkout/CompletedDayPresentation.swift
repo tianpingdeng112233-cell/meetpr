@@ -58,7 +58,7 @@ struct CompletedDayPresentation: Equatable, Sendable {
         return
       }
       let weight = draft.actualWeight.map { UnitDisplay.weightText(kg: $0, unit: unit) } ?? "—"
-      let reps = draft.actualReps.map(String.init) ?? "—"
+      let reps = draft.repsText
       let rpe =
         draft.actualRIR.map { " · RIR \($0)" } ?? draft.actualRPE.map {
           " · RPE \(StudentFormatting.decimal($0))"
@@ -121,7 +121,8 @@ extension TodayWorkoutSetRowDraft {
     return VideoBadgeInfo(
       exerciseName: displayExerciseName,
       weightKg: addedWeight.map { NSDecimalNumber(decimal: $0).doubleValue },
-      reps: reps, rpe: rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
+      reps: reps, setType: prescribed.setType,
+      rpe: rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
       setOrdinal: setNumber)
   }
 }
