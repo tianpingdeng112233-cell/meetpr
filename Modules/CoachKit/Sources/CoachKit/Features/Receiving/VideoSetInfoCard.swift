@@ -15,7 +15,8 @@ struct VideoSetInfoCard: View {
       divider
       VideoSetMetric(
         label: CoachVideoFeedbackStrings.reps,
-        value: CoachVideoFeedbackStrings.repsValue(info.reps)
+        value: info.setType.enteredReps(info.reps).map(CoachVideoFeedbackStrings.repsValue)
+          ?? CoachLocalization.localized("coach.execution.failure")
       )
       .padding(.leading, MeetPRSpacing.point14)
       divider

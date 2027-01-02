@@ -94,21 +94,9 @@ enum StudentFormatting {
     }
     // Legacy rows (load_mode == null) keep the pre-072 string byte-for-byte;
     // only new-form rows get the six-form rendering (spec 072 §1.4).
+    let reps = prescriptionReps(set)
     if set.isLegacyPrescription {
-      let reps: String
-      if let lowerBound = set.reps, let upperBound = set.repsMax {
-        reps = "\(lowerBound)-\(upperBound)"
-      } else {
-        reps = set.reps.map(String.init) ?? "-"
-      }
       return "\(decimal(set.weightKg))kg x \(reps)"
-    }
-
-    let reps: String
-    if let lowerBound = set.reps, let upperBound = set.repsMax {
-      reps = "\(lowerBound)–\(upperBound)"
-    } else {
-      reps = set.reps.map(String.init) ?? "-"
     }
     if let range = set.weightRange {
       let weight = intensityText(.weightRange(range.lowerBound, range.upperBound))
@@ -136,8 +124,17 @@ enum StudentFormatting {
     return set.intensity.map(intensityText)
   }
 
+  private static func prescriptionReps(_ set: PrescribedSet) -> String {
+    if set.isFailure { return loadTypeReps(set) }
+    guard let count = set.reps else { return "-" }
+    guard let upper = set.repsMax else { return String(count) }
+    return String(count) + (set.isLegacyPrescription ? "-" : "–") + String(upper)
+  }
+
   static func loadTypeReps(_ set: PrescribedSet) -> String {
-    guard let reps = set.reps, reps > 0 else { return StudentStrings.localized(.loadTypeFailure) }
+    guard !set.isFailure, let reps = set.reps, reps > 0 else {
+      return StudentStrings.localized(.loadTypeFailure)
+    }
     if let maximum = set.repsMax { return "\(reps)–\(maximum)" }
     return String(reps)
   }
@@ -270,15 +267,16 @@ enum StudentFormatting {
 extension StudentFormatting {
   /// A logged/achieved set line, e.g. "142.5kg × 5 @ RPE 7.5". Weight and RPE are
   /// dropped when absent (RPE-only or bodyweight work).
-  static func result(weightKg: Decimal?, reps: Int, rpe: Decimal?, actualRIR: Int? = nil) -> String
-  {
+  static func result(
+    weightKg: Decimal?, reps: Int, rpe: Decimal?, actualRIR: Int? = nil, setType: SetType = .working
+  ) -> String {
     var line = ""
     if let weightKg {
       line += "\(decimal(weightKg))kg × "
     } else {
       line += "— × "
     }
-    line += "\(reps)"
+    line += setType.enteredReps(reps).map(String.init) ?? StudentStrings.localized(.loadTypeFailure)
     if let actualRIR {
       line += " @ RIR \(actualRIR)"
     } else if let rpe {

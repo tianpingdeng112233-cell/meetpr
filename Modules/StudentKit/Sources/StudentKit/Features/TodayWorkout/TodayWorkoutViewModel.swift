@@ -78,6 +78,10 @@ public final class TodayWorkoutViewModel {
   private(set) var exerciseScrollTarget: UUID?
   private(set) var addedScrollTarget: UUID?
   @ObservationIgnored private var exerciseInteraction = 0
+  @ObservationIgnored private(set) var automaticRepsRow: UUID?
+  @ObservationIgnored var allDaySave: Task<Void, Never>?
+  @ObservationIgnored private var editingFailure: FailureSlot?
+  @ObservationIgnored private var heldResults: [FailureSlot: SavedSetResult] = [:]
   var allDayWriting = false
   var allDayEffortChoices: [UUID: ActualEffortMode] = [:]
   let swipeHint: AllDaySwipeHint
@@ -470,6 +474,8 @@ public final class TodayWorkoutViewModel {
     finishedOpenSetsDayID = nil
     retryLaterDayID = nil
     deferredCompletions.removeAll()
+    editingFailure = nil
+    heldResults.removeAll()
     needsSkipRefresh = false
     skipConflictDayID = nil
     catchUpSkip = false
@@ -1345,6 +1351,8 @@ public final class TodayWorkoutViewModel {
   ) async {
     guard let source = snapshot.ledger else { return }
     planLogsSnapshot?.lastReconciliation = nil
+    // A refresh can land on a partial count. The next load reconciles the final one.
+    guard editingFailure == nil, heldResults.isEmpty else { return }
     guard hasLoadedExerciseCatalog, source.records.isAuthoritative,
       source.records.isCompleteLedger
     else { return }
@@ -1419,15 +1427,17 @@ public final class TodayWorkoutViewModel {
     _ = await persist(rowIndex: rowIndex, completed: !drafts[rowIndex].completed)
   }
 
-  func cycleSetResult(id: UUID) async {
+  func cycleSetResult(id: UUID, keypad: WorkoutKeypadSession? = nil) async {
     guard let day = currentDay, let rows = currentDrafts,
       let index = rows.firstIndex(where: { $0.id == id }), !allDayWriting
     else { return }
     let row = rows[index]
-    guard !row.isStudentAdded, !row.isExtra, !row.isWarmup else { return }
+    guard row.canCycleResult else { return }
     let operation = telemetry.operation("single", day: day.id)
     let failed = row.completed && !row.failed && !row.needsTrainingResult
-    let saved = await persist(rowIndex: index, completed: !row.failed, failed: failed)
+    if row.failed, row.prescribed.isFailure, keypad?.current?.rowID == id { keypad?.dismiss() }
+    let saved = await persist(
+      rowIndex: index, completed: !row.failed, failed: failed, keypad: keypad)
     telemetry.finish(operation, affected: saved ? 1 : 0)
     guard saved else { return }
     if failed {
@@ -1654,7 +1664,7 @@ public final class TodayWorkoutViewModel {
       guard TrainingSetProgress(currentDrafts ?? []).done > 0 else { return false }
       return await completeDay(day, presentsCelebration: true, later: true)
     }
-    for row in (currentDrafts ?? []) where row.isWarmup && row.actualWeight == nil {
+    for row in (currentDrafts ?? []) where row.incompleteWarmup && !row.hasSavedRecord {
       guard await removeStudentRow(id: row.id) else { return false }
     }
     // Extra sets and student-added exercises have no prescription to fill on the server.
@@ -1671,12 +1681,13 @@ public final class TodayWorkoutViewModel {
     let operation = telemetry.operation(hadResults ? "partial_all" : "all", day: day.id)
     let fill = completionWrites.filter { row in
       !row.isExtra && !row.isStudentAdded
-        && (editedDraftFields[draftIdentity(for: row)] != nil
+        && (row.prescribed.isFailure || editedDraftFields[draftIdentity(for: row)] != nil
           || row.hasSavedRecord || row.actualWeight != row.prescribed.weightKg)
     }.map { row in
       DayCompletionFill(
         planExerciseID: row.planExerciseID, setIndex: row.prescribed.setIndex,
-        weightKg: row.actualWeight, reps: row.actualReps ?? row.prescribed.reps ?? 0,
+        weightKg: row.actualWeight,
+        reps: row.prescribed.isFailure ? row.logReps : row.actualReps ?? row.prescribed.reps ?? 0,
         rpe: row.actualRPE)
     }
     let success = await completeDay(day, presentsCelebration: true, fill: fill)
@@ -1699,7 +1710,7 @@ public final class TodayWorkoutViewModel {
     else { return }
     if day.completedAt == nil, allPrescribedSetsRecorded {
       cancelExerciseAdvance()
-      allDayExpansion[dayID] = nil
+      collapseCompletedExercise(dayID)
       restRing.completeToday()
       _ = await completeDay(day, presentsCelebration: true, later: retriesLater(day.id))
     }
@@ -1739,7 +1750,7 @@ public final class TodayWorkoutViewModel {
       if try await deferForPendingDelivery(day, at: requestedAt) {
         retryLaterDayID = nil
         planNotices?.acceptAll(studentID: studentID, binding: binding)
-        if currentDay?.id == day.id { completionPhase = .celebration }
+        requestCelebration(for: day.id)
         return true
       }
     } catch {
@@ -1764,9 +1775,19 @@ public final class TodayWorkoutViewModel {
     return succeeded
   }
 
+  private func collapseCompletedExercise(_ dayID: UUID) {
+    if automaticRepsRow == nil { allDayExpansion[dayID] = nil }
+  }
+
+  private func requestCelebration(for dayID: UUID) {
+    guard currentDay?.id == dayID else { return }
+    completionDayID = dayID
+    if automaticRepsRow == nil { completionPhase = .celebration }
+  }
+
   private func presentCompletion(for day: StudentPlanDay, at date: Date, source: String) {
     guard currentDay?.id == day.id else { return }
-    completionPhase = .celebration
+    requestCelebration(for: day.id)
     replaceCurrentDay(
       day.replacingCompletion(completedAt: date, source: source), updatesPlanDays: false)
   }
@@ -1804,7 +1825,7 @@ public final class TodayWorkoutViewModel {
           && $0.setIndex == drafts[index].prescribed.setIndex
       }) {
         drafts[index].actualWeight = value.weightKg.flatMap { Decimal(string: $0) }
-        drafts[index].actualReps = value.reps
+        drafts[index].actualReps = drafts[index].prescribed.keptReps(value.reps)
         drafts[index].actualRPE = value.rpe.flatMap { Decimal(string: $0) }
       }
       drafts[index].completed = true
@@ -1829,7 +1850,7 @@ public final class TodayWorkoutViewModel {
     for index in drafts.indices where drafts[index].filledBy != nil {
       let prescription = drafts[index].prescribed
       drafts[index].actualWeight = drafts[index].allDayComparisonWeight
-      drafts[index].actualReps = prescription.reps ?? prescription.repsMax
+      drafts[index].actualReps = prescription.initialReps()
       drafts[index].actualRPE = prescription.initialRPE
       drafts[index].actualRIR = prescription.initialRIR
       editedDraftFields.removeValue(forKey: draftIdentity(for: drafts[index]))
@@ -2112,7 +2133,7 @@ public final class TodayWorkoutViewModel {
       let index = drafts.firstIndex(where: { $0.id == draft.id })
     else { return }
     drafts[index].actualWeight = persisted.weightKg
-    drafts[index].actualReps = persisted.reps
+    drafts[index].actualReps = draft.prescribed.keptReps(persisted.reps)
     drafts[index].isRPEPlaceholder = nil
     drafts[index].actualRPE = persisted.rpe
     drafts[index].actualRIR = persisted.actualRIR
@@ -2291,7 +2312,7 @@ public final class TodayWorkoutViewModel {
     // Reset local student-added checks once when the day becomes complete.
     if currentDay?.id == day.id, currentDay?.completedAt == nil, day.completedAt != nil {
       exerciseChecks[day.id] = nil
-      allDayExpansion[day.id] = nil
+      collapseCompletedExercise(day.id)
     }
     if updatesPlanDays, let index = planDays.firstIndex(where: { $0.id == day.id }) {
       planDays[index] = day
@@ -2435,7 +2456,7 @@ public final class TodayWorkoutViewModel {
 
   private func validateCompletion(_ draft: TodayWorkoutSetRowDraft, completed: Bool) -> Bool {
     // Empty weight is a valid execution value in the all-day sheet.
-    draft.actualWeight.map { !$0.isNaN && $0 >= 0 } ?? true
+    !draft.incompleteWarmup && (draft.actualWeight.map { !$0.isNaN && $0 >= 0 } ?? true)
   }
 
   // Keeping the repository write, durable e1RM effects, and generation-gated
@@ -2443,7 +2464,7 @@ public final class TodayWorkoutViewModel {
   // swiftlint:disable:next function_body_length
   private func performPersist(
     rowIndex: Int, completed: Bool, failed: Bool, generation: Int, startsRestTimer: Bool,
-    interaction: Int? = nil
+    interaction: Int? = nil, keypad: WorkoutKeypadSession? = nil
   ) async -> Bool {
     guard let studentID = currentStudentID else {
       actionErrorMessage = StudentStrings.localized(.todayWorkoutViewModel003)
@@ -2482,25 +2503,9 @@ public final class TodayWorkoutViewModel {
       let persisted = try await logs.recordSet(log)
       planNotices?.recorded(persisted, binding: binding, replacing: draft)
       telemetry.logged(draft, completed: completed, failed: failed, recorder: recorder)
-      mergePersistedLog(persisted)
-      await repairChangedSetHistory(draft, setID: persisted.id, studentID: studentID)
-      let prEvent: PRBreakthroughEvent?
-      if Self.shouldRecordE1RM(
-        draft: draft, completed: completed, previouslyCompleted: previouslyCompleted)
-      {
-        prEvent = await recordE1RMPoint(
-          for: draft,
-          log: persisted,
-          studentID: studentID,
-          family: family,
-          registeredOneRMKg: registeredOneRMKg
-        )
-      } else {
-        prEvent = nil
-      }
-      if let prEvent {
-        try? await e1rmRepo.acknowledgePR(eventId: prEvent.id)
-      }
+      await applySavedSet(
+        persisted, for: draft, family: family, registeredOneRMKg: registeredOneRMKg,
+        previouslyCompleted: previouslyCompleted)
       // The page moved to another day while recordSet was in flight: the log
       // and its domain side effects are safely persisted. The reload owns UI
       // state, so don't merge stale flags or surface its PR in the new day.
@@ -2519,7 +2524,7 @@ public final class TodayWorkoutViewModel {
       state = .loaded(plan: plan, drafts: latestDrafts)
       didSaveSet(
         draft, replacing: drafts[rowIndex], startsRestTimer: startsRestTimer,
-        canAdvance: interaction == exerciseInteraction)
+        canAdvance: interaction == exerciseInteraction, keypad: keypad)
 
       await finishIfAllRecorded(dayID: plan.id)
 
@@ -2537,15 +2542,100 @@ public final class TodayWorkoutViewModel {
     }
   }
 
-  private func repairChangedSetHistory(_ draft: SetRowDraft, setID: UUID, studentID: UUID) async {
-    guard draft.loggedSetID != nil, draft.isExtra || draft.actualWeight == nil else { return }
-    await repairStudentDerived(setID: setID, studentID: studentID)
+  /// Direct writes and sync receipts share the same first-completion and cleanup rules.
+  private func applySavedSet(
+    _ log: StudentSetLog, for draft: SetRowDraft, family: LiftFamily?,
+    registeredOneRMKg: Decimal?, previouslyCompleted: Bool = false, occurredAt: Date? = nil
+  ) async {
+    var result = SavedSetResult(
+      previous: displayedLogs[log.planExerciseID]?.first { $0.setIndex == log.setIndex },
+      log: log, draft: draft, family: family, registeredOneRMKg: registeredOneRMKg,
+      previouslyCompleted: previouslyCompleted, occurredAt: occurredAt)
+    mergePersistedLog(log)
+    if draft.prescribed.isFailure {
+      let slot = FailureSlot(exercise: log.planExerciseID, index: log.setIndex)
+      if let held = heldResults.removeValue(forKey: slot) { result.previous = held.previous }
+      if editingFailure != nil || awaitsSync(slot) {
+        heldResults[slot] = result
+        return
+      }
+    }
+    await applyDerivedResult(result)
   }
 
-  private static func shouldRecordE1RM(
-    draft: SetRowDraft, completed: Bool, previouslyCompleted: Bool
-  ) -> Bool {
-    completed && (!previouslyCompleted || draft.isExtra || draft.filledBy != nil)
+  /// Every digit is saved at once, but a count is final only when the keypad has closed
+  /// and its last write is confirmed. A partial number must not create or remove a PR.
+  func beginFailureEdit(_ draft: SetRowDraft) {
+    let slot =
+      draft.prescribed.isFailure
+      ? FailureSlot(exercise: draft.planExerciseID, index: draft.prescribed.setIndex) : nil
+    guard let slot else { return endFailureEdit() }
+    editingFailure = slot
+  }
+
+  private func endFailureEdit() {
+    guard editingFailure != nil else { return }
+    editingFailure = nil
+    let lastSave = allDaySave
+    allDaySave = Task {
+      await lastSave?.value
+      // One keypad session can change several rows. Settle them together, in set order.
+      for slot in heldResults.keys.sorted(by: { $0.index < $1.index }) {
+        guard editingFailure == nil else { return }
+        if !awaitsSync(slot), let result = heldResults.removeValue(forKey: slot) {
+          await applyDerivedResult(result)
+        }
+      }
+      if let studentID = currentStudentID, editingFailure == nil {
+        await repairPendingResults(studentID: studentID)
+      }
+    }
+  }
+
+  private func hasDerivedRecord(_ log: StudentSetLog, exerciseID: UUID) async -> Bool {
+    let student = log.studentID
+    let points = try? await e1rmRepo.fetchHistory(studentId: student, exerciseId: exerciseID)
+    if points?.contains(where: { $0.setLogId == log.id }) == true { return true }
+    // High reps give no estimate and may not be a record, yet still raise the weight baseline.
+    let baselines = try? await e1rmRepo.fetchWeightBaselines(studentId: student)
+    if baselines?.contains(where: { $0.setLogId == log.id }) == true { return true }
+    let events = try? await e1rmRepo.prEvents(studentId: student, since: .distantPast)
+    return events?.contains { $0.setLogId == log.id } == true
+  }
+
+  private func awaitsSync(_ slot: FailureSlot) -> Bool {
+    setSyncQueue?.records.contains {
+      $0.isPending && $0.draft.planExerciseID == slot.exercise
+        && $0.draft.prescribed.setIndex == slot.index
+    } == true
+  }
+
+  private func applyDerivedResult(_ result: SavedSetResult) async {
+    let (log, draft) = (result.log, result.draft)
+    let failure = draft.prescribed.isFailure
+    var clearedCount = false
+    if failure, log.reps < 1, draft.loggedSetID != nil {
+      // A refresh may have recorded a partial count, so ask the history and not only the baseline.
+      clearedCount = await hasDerivedRecord(log, exerciseID: draft.exerciseID)
+    }
+    if draft.loggedSetID != nil,
+      draft.actualWeight == nil || clearedCount || (draft.isExtra && !failure)
+    {
+      await repairStudentDerived(setID: log.id, studentID: log.studentID)
+    }
+    guard log.completed else { return }
+    if failure {
+      let recorded = result.previous.map { $0.completed && $0.reps > 0 } == true
+      guard log.reps > 0, !recorded else { return }
+    } else if result.previouslyCompleted && !draft.isExtra && draft.filledBy == nil {
+      return
+    }
+    if let event = await recordE1RMPoint(
+      for: draft, log: log, studentID: log.studentID, family: result.family,
+      registeredOneRMKg: result.registeredOneRMKg, occurredAt: result.occurredAt)
+    {
+      try? await e1rmRepo.acknowledgePR(eventId: event.id)
+    }
   }
 
   nonisolated static func makeLog(
@@ -2554,7 +2644,7 @@ public final class TodayWorkoutViewModel {
     completed: Bool,
     failed: Bool,
     loggedAt: Date,
-    loggedDate: String? = nil
+    loggedDate: String? = nil, queuedReps: Int? = nil
   ) -> StudentSetLog {
     // An effort-only save must not turn a live suggestion into a manual weight on reload.
     let automaticWeight =
@@ -2567,7 +2657,7 @@ public final class TodayWorkoutViewModel {
       loggedAt: loggedAt,
       loggedDate: loggedDate,
       weightKg: !completed && !failed && automaticWeight ? nil : draft.actualWeight,
-      reps: draft.actualReps ?? draft.prescribed.reps ?? draft.prescribed.repsMax ?? 0,
+      reps: queuedReps ?? draft.logReps, toFailure: draft.prescribed.isFailure ? true : nil,
       rpe: draft.actualRPE, actualRIR: draft.actualRIR,
       completed: completed,
       failed: failed,
@@ -2581,7 +2671,7 @@ public final class TodayWorkoutViewModel {
 
   private func didSaveSet(
     _ row: SetRowDraft, replacing original: SetRowDraft, startsRestTimer: Bool,
-    canAdvance: Bool = true
+    canAdvance: Bool = true, keypad: WorkoutKeypadSession? = nil
   ) {
     let addsResult = original.needsTrainingResult && !row.needsTrainingResult
     if row.needsTrainingResult, !original.needsTrainingResult,
@@ -2608,7 +2698,12 @@ public final class TodayWorkoutViewModel {
     if row.needsTrainingResult, finishingExerciseID == row.planExerciseID {
       cancelExerciseAdvance()
     }
-    guard canAdvance, !allDayWriting, !row.isExtra, !row.isStudentAdded, !row.isWarmup,
+    if let keypad, canAdvance, addsResult, row.prescribed.isFailure, row.enteredReps == nil {
+      automaticRepsRow = row.id
+      keypad.openAllDay(draft: row, viewModel: self, field: .reps)
+    }
+    guard automaticRepsRow == nil, canAdvance, !allDayWriting, !row.isExtra, !row.isStudentAdded,
+      !row.isWarmup,
       original.needsTrainingResult, !row.needsTrainingResult,
       currentDay?.completedAt != nil || !allPrescribedSetsRecorded,
       expandedAllDayExerciseID == row.planExerciseID,
@@ -3024,14 +3119,15 @@ extension TodayWorkoutViewModel {
   /// video attach and 完成本组 can overlap — chain persists so completions
   /// apply in submission order instead of racing.
   fileprivate func persist(
-    rowIndex: Int, completed: Bool, failed: Bool = false, startsRestTimer: Bool = true
+    rowIndex: Int, completed: Bool, failed: Bool = false, startsRestTimer: Bool = true,
+    keypad: WorkoutKeypadSession? = nil
   ) async -> Bool {
     guard !pastDayIsReadOnly else { return false }
     if setSyncQueue != nil {
       let dayID = currentDay?.id
       let saved = enqueueSet(
         rowIndex: rowIndex, completed: completed, failed: failed,
-        startsRestTimer: startsRestTimer)
+        startsRestTimer: startsRestTimer, keypad: keypad)
       if saved, let dayID { await finishIfAllRecorded(dayID: dayID) }
       return saved
     }
@@ -3045,7 +3141,7 @@ extension TodayWorkoutViewModel {
       guard let self, self.isCurrentLoad(generation) else { return false }
       return await self.performPersist(
         rowIndex: rowIndex, completed: completed, failed: failed, generation: generation,
-        startsRestTimer: startsRestTimer, interaction: interaction)
+        startsRestTimer: startsRestTimer, interaction: interaction, keypad: keypad)
     }
     pendingPersist = task
     return await task.value
@@ -3063,7 +3159,9 @@ extension TodayWorkoutViewModel {
 extension TodayWorkoutViewModel {
   private func repairStudentDerived(setID: UUID, studentID: UUID) async {
     pendingDerivedRepairs[studentID, default: []].insert(setID)
-    guard let repository = logs as? any StudentAddedLogRepository else { return }
+    // The ledger holds a partial count until the keypad closes, which retries this.
+    guard editingFailure == nil, let repository = logs as? any StudentAddedLogRepository
+    else { return }
     do {
       let revision = try await e1rmRepo.historySnapshot(
         studentId: studentID, exerciseIds: []
@@ -3548,7 +3646,8 @@ extension TodayWorkoutViewModel {
   }
 
   private func enqueueSet(
-    rowIndex: Int, completed: Bool, failed: Bool, startsRestTimer: Bool
+    rowIndex: Int, completed: Bool, failed: Bool, startsRestTimer: Bool,
+    keypad: WorkoutKeypadSession? = nil
   ) -> Bool {
     guard let setSyncQueue, setSyncQueue.studentID == currentStudentID,
       case .loaded(let day, var drafts) = state, drafts.indices.contains(rowIndex),
@@ -3592,7 +3691,7 @@ extension TodayWorkoutViewModel {
     drafts[rowIndex] = draft
     state = .loaded(plan: day, drafts: drafts)
     actionErrorMessage = nil
-    didSaveSet(draft, replacing: original, startsRestTimer: startsRestTimer)
+    didSaveSet(draft, replacing: original, startsRestTimer: startsRestTimer, keypad: keypad)
     return true
   }
 
@@ -3633,6 +3732,7 @@ extension TodayWorkoutViewModel {
   }
 
   private func removeRecordedLog(_ id: UUID) {
+    heldResults = heldResults.filter { $0.value.log.id != id }
     for key in displayedLogs.keys {
       displayedLogs[key]?.removeAll { $0.id == id }
     }
@@ -3648,25 +3748,19 @@ extension TodayWorkoutViewModel {
     switch receipt {
     case .planned(let log):
       canonicalID = log.id
-      mergePersistedLog(log)
-      await repairChangedSetHistory(record.draft, setID: log.id, studentID: record.studentID)
       let family =
         planDays.first(where: { $0.id == record.dayID }).flatMap {
           Self.exerciseFamily(
             in: $0, planExerciseID: record.draft.planExerciseID,
             onboarding: onboardingProfile)
         } ?? record.draft.liftFamily
-      if log.completed {
-        let event = await recordE1RMPoint(
-          for: record.draft, log: log,
-          studentID: record.studentID, family: family,
-          registeredOneRMKg: onboardingProfile?.registeredOneRMKg(for: family),
-          occurredAt: record.isMakeup == true
-            ? StudentSetLog.resolvedLoggedAt(
-              serverLoggedAt: record.recordedAt, loggedDate: record.loggedDate, calendar: calendar)
-            : nil)
-        if let event { try? await e1rmRepo.acknowledgePR(eventId: event.id) }
-      }
+      await applySavedSet(
+        log, for: record.draft, family: family,
+        registeredOneRMKg: onboardingProfile?.registeredOneRMKg(for: family),
+        occurredAt: record.isMakeup == true
+          ? StudentSetLog.resolvedLoggedAt(
+            serverLoggedAt: record.recordedAt, loggedDate: record.loggedDate, calendar: calendar)
+          : nil)
     case .added(let log):
       canonicalID = log.id
       addedLogs.removeAll { $0.id == log.id }
@@ -3729,7 +3823,7 @@ extension TodayWorkoutViewModel {
 
   var completionWrites: [SetRowDraft] {
     (currentDrafts ?? []).filter {
-      !$0.isBlankAddedRow && (!$0.isWarmup || $0.actualWeight != nil)
+      !$0.isBlankAddedRow && !$0.incompleteWarmup
         && !$0.completed && !$0.failed
     }
   }
@@ -3843,6 +3937,22 @@ extension TodayWorkoutViewModel {
       drafts: currentDrafts ?? [], collapsed: completedAllDayExerciseIDs)
   }
 
+  func closedAllDayKeypad(canAdvance: Bool) {
+    endFailureEdit()
+    guard let id = automaticRepsRow else { return }
+    automaticRepsRow = nil
+    guard let day = currentDay else { return }
+    if completionDayID == day.id, completionPhase == nil {
+      allDayExpansion[day.id] = nil
+      completionPhase = .celebration
+    } else if canAdvance, let row = currentDrafts?.first(where: { $0.id == id }),
+      !row.needsTrainingResult, expandedAllDayExerciseID == row.planExerciseID,
+      completedAllDayExerciseIDs.contains(row.planExerciseID)
+    {
+      scheduleExerciseAdvance(after: row.planExerciseID)
+    }
+  }
+
   func cancelExerciseAdvance() {
     exerciseScrollTarget = nil
     addedScrollTarget = nil
@@ -3905,7 +4015,7 @@ extension TodayWorkoutViewModel {
   private func rowsToCheck(_ exerciseID: UUID, day: StudentPlanDay) -> [UUID] {
     (currentDrafts ?? []).filter {
       $0.planExerciseID == exerciseID && !$0.isBlankAddedRow && $0.needsTrainingResult
-        && (!$0.isWarmup || $0.actualWeight != nil) && canWrite(day, row: $0)
+        && !$0.incompleteWarmup && canWrite(day, row: $0)
         && (countsAddedSets(on: day) || TrainingSetProgress.isPrescribed($0))
     }.sorted { $0.isExtra && !$1.isExtra }.map(\.id)
   }
@@ -3966,7 +4076,7 @@ extension TodayWorkoutViewModel {
     guard let drafts = currentDrafts, drafts.indices.contains(rowIndex),
       canWriteRow(drafts[rowIndex])
     else { return false }
-    if drafts[rowIndex].isWarmup && drafts[rowIndex].actualWeight == nil, let day = currentDay {
+    if drafts[rowIndex].incompleteWarmup, let day = currentDay {
       return storeUnfilledDraft(drafts[rowIndex], day: day)
     }
     if drafts[rowIndex].isStudentAdded {

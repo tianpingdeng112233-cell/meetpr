@@ -163,6 +163,7 @@ public struct TrainingHistoryView: View {
         }),
         let index = day.exercises.firstIndex(where: { $0.id == log.planExerciseID })
       else { return nil }
+      let type = day.exercises[index].setType(at: log.setIndex)
       let exercise = day.exercises[index].exercise
       guard let family = exercise.mainLiftFamily, !exercise.isAccessory,
         exercise.equipment.isEmpty || exercise.equipment.contains(.barbell)
@@ -170,13 +171,14 @@ public struct TrainingHistoryView: View {
       else { return nil }
       let set = BarSpeedSet(
         studentID: studentID, setID: log.id, exerciseID: exercise.id, family: family,
-        weight: log.weightKg, reps: log.reps, order: index + 1)
+        weight: log.weightKg, reps: type.enteredReps(log.reps), order: index + 1)
       return BarSpeedReplacement(
         video: video, set: set,
         badge: .init(
           exerciseName: StudentExerciseName.display(exercise),
           weightKg: log.weightKg.map { NSDecimalNumber(decimal: $0).doubleValue },
-          reps: log.reps, rpe: log.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
+          reps: log.reps, setType: type,
+          rpe: log.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
           setOrdinal: log.setIndex + 1))
     #else
       return nil
@@ -194,7 +196,8 @@ public struct TrainingHistoryView: View {
       StudentExerciseName.display(exercise.exercise),
       HistoryEntriesView.setLabel(forZeroBasedIndex: log.setIndex),
       StudentFormatting.result(
-        weightKg: log.weightKg, reps: log.reps, rpe: log.rpe, actualRIR: log.actualRIR),
+        weightKg: log.weightKg, reps: log.reps, rpe: log.rpe, actualRIR: log.actualRIR,
+        setType: log.setType(in: exercise)),
     ].joined(separator: " · ")
   }
 

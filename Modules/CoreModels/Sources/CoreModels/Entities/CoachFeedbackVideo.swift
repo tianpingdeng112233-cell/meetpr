@@ -15,6 +15,7 @@ public struct CoachFeedbackVideo: Codable, Hashable, Sendable, Identifiable {
   public let setIndex: Int?
   public let weightKg: String?
   public let reps: Int?
+  public let toFailure: Bool?
   /// Set RPE as the backend's decimal string (e.g. "8.5"); nil on older
   /// payloads or unrated sets, so the badge hides its capsule.
   public let rpe: String?
@@ -32,7 +33,7 @@ public struct CoachFeedbackVideo: Codable, Hashable, Sendable, Identifiable {
     exerciseNameEn: String? = nil,
     setIndex: Int? = nil,
     weightKg: String? = nil,
-    reps: Int? = nil,
+    reps: Int? = nil, toFailure: Bool? = nil,
     rpe: String? = nil,
     loggedAt: Date? = nil,
     durationSeconds: Int? = nil,
@@ -44,13 +45,15 @@ public struct CoachFeedbackVideo: Codable, Hashable, Sendable, Identifiable {
     self.setIndex = setIndex
     self.weightKg = weightKg
     self.reps = reps
+    self.toFailure = toFailure
     self.rpe = rpe
     self.loggedAt = loggedAt
     self.durationSeconds = durationSeconds
     self.posterURL = posterURL
   }
   private enum CodingKeys: String, CodingKey {
-    case id, exerciseName, exerciseNameEn, setIndex, weightKg, reps, rpe, loggedAt, durationSeconds
+    case id, exerciseName, exerciseNameEn, setIndex, weightKg, reps, toFailure, rpe, loggedAt,
+      durationSeconds
     case posterURL = "posterUrl"
   }
 }

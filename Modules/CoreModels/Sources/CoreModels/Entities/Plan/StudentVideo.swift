@@ -19,6 +19,7 @@ public struct StudentVideo: Codable, Hashable, Sendable, Identifiable {
   public let createdAt: Date
   /// When the linked set was logged; nil for unlinked uploads.
   public let loggedAt: Date?
+  public let toFailure: Bool?
 
   public init(
     id: UUID,
@@ -28,7 +29,7 @@ public struct StudentVideo: Codable, Hashable, Sendable, Identifiable {
     sizeBytes: Int64,
     filename: String?,
     createdAt: Date,
-    loggedAt: Date?
+    loggedAt: Date?, toFailure: Bool? = nil
   ) {
     self.id = id
     self.setLogID = setLogID
@@ -38,6 +39,7 @@ public struct StudentVideo: Codable, Hashable, Sendable, Identifiable {
     self.filename = filename
     self.createdAt = createdAt
     self.loggedAt = loggedAt
+    self.toFailure = toFailure
   }
 
   /// Grid grouping date: the training day when linked, upload time otherwise.

@@ -31,7 +31,7 @@ struct WorkoutKeypadOverlay: View {
           onTextCommit: session.commit,
           onCancel: session.dismiss,
           onTextChange: session.update, dismissTitle: StudentStrings.localized(.allDayDone),
-          allDayActions: session.allDayActions
+          allDayActions: session.allDayActions, allowsEmptyReps: cell.allowsEmptyReps
         )
         .accessibilityElement(children: .contain)
         .accessibilityLabel(allDay ? cell.name + " · " + context : context)

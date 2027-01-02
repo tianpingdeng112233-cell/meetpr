@@ -36,7 +36,8 @@ struct UpdateNoteSessionTests {
     first.consider(eligible: false, bound: true, planPresented: false)
     #expect(first.pages.isEmpty)
     first.consider(eligible: true, bound: true, planPresented: false, daySkipEnabled: true)
-    #expect(first.pages.map(\.demo) == [.daySkip, .videoLength, .dates, .history, .picker])
+    #expect(
+      first.pages.map(\.demo) == [.daySkip, .failure, .videoLength, .dates, .history])
     let second = launch()
     await second.prepare()
     second.consider(eligible: true, bound: true, planPresented: false, daySkipEnabled: true)
@@ -201,7 +202,7 @@ extension UpdateNoteSessionTests {
         studentID: student, repository: NotesServer(), defaults: defaults, launch: UpdateLaunch())
       await next.prepare()
       next.consider(eligible: true, bound: true, planPresented: false)
-      #expect(next.pages.count == 4)
+      #expect(next.pages.count == 5)
     }
   }
 
@@ -231,7 +232,7 @@ extension UpdateNoteSessionTests {
       studentID: UUID(), repository: server, defaults: defaults, launch: UpdateLaunch())
     await otherAccount.prepare()
     otherAccount.consider(eligible: true, bound: true, planPresented: false)
-    #expect(otherAccount.pages.count == 4)
+    #expect(otherAccount.pages.count == 5)
     otherAccount.consider(eligible: false, bound: true, planPresented: false)
     otherAccount.consider(eligible: true, bound: true, planPresented: false)
     #expect(otherAccount.pages.isEmpty)
@@ -279,7 +280,7 @@ extension UpdateNoteSessionTests {
       launch: UpdateLaunch())
     await session.prepare(storage: storage)
     session.consider(eligible: true, bound: true, planPresented: false)
-    #expect(session.pages.count == 4)
+    #expect(session.pages.count == 5)
     session.dismiss()
     await session.acknowledge()
     #expect(session.pages.isEmpty)
@@ -328,7 +329,7 @@ extension UpdateNoteSessionTests {
     #expect(session.pages.isEmpty)
     #expect(await server.writes.isEmpty)
     session.consider(eligible: true, bound: true, planPresented: false)
-    #expect(session.pages.count == 4)
+    #expect(session.pages.count == 5)
   }
 
   @Test func demoSimulatesAudienceWithoutWritingAReceipt() async throws {
@@ -341,7 +342,7 @@ extension UpdateNoteSessionTests {
     )
     await session.prepare()
     session.consider(eligible: true, bound: false, planPresented: false)
-    #expect(session.pages.count == 4)
+    #expect(session.pages.count == 5)
     await session.acknowledge()
     #expect(await server.writes.isEmpty)
     #expect(await server.reads == 0)
@@ -373,6 +374,29 @@ extension UpdateNoteTests {
 }
 
 extension UpdateNoteSessionTests {
+  @Test func lateSkipFlagStillShowsSkipAfterFailureWasAcknowledged() async throws {
+    let student = UUID()
+    let defaults = try #require(UserDefaults(suiteName: student.uuidString))
+    defer { defaults.removePersistentDomain(forName: student.uuidString) }
+    let server = NotesServer(remote: 1)
+    let session = UpdateNotesSession(
+      studentID: student, repository: server, defaults: defaults, launch: UpdateLaunch())
+    await session.prepare()
+    session.consider(eligible: true, bound: true, planPresented: false)
+    #expect(session.pages.map(\.number) == [2, 2])
+    #expect(session.pages.map(\.demo) == [.failure, .videoLength])
+    await server.recover()
+    await session.acknowledge()
+    #expect(await server.writes == [2])
+    let next = UpdateNotesSession(
+      studentID: student, repository: server, defaults: defaults, launch: UpdateLaunch())
+    await next.prepare()
+    next.consider(eligible: true, bound: true, planPresented: false, daySkipEnabled: true)
+    #expect(next.pages.map(\.demo) == [.daySkip])
+    await next.acknowledge()
+    #expect(await server.writes == [2, 3])
+  }
+
   @Test func videoUpdateLeavesDaySkipUnreadUntilEnabled() async throws {
     let student = UUID()
     let defaults = try #require(UserDefaults(suiteName: student.uuidString))
@@ -387,7 +411,7 @@ extension UpdateNoteSessionTests {
       return session
     }
     let first = await launch(skip: false)
-    #expect(first.pages.map(\.demo) == [.videoLength])
+    #expect(first.pages.map(\.demo) == [.failure, .videoLength])
     await first.acknowledge()
     #expect(await server.writes == [2])
     #expect(await launch(skip: false).pages.isEmpty)

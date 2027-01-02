@@ -586,6 +586,12 @@ struct MeetPRApp: App {
 /// demo student's plan and start from empty logs; otherwise the regular seed applies.
 private func demoStudentPlans(store: InMemoryPlanStore) -> any StudentPlanRepository {
   #if DEMO_MODE && DEMO_USER_STUDENT
+    if ProcessInfo.processInfo.arguments.contains("-failure-reps") {
+      return InMemoryStudentPlanRepository(
+        store: InMemoryPlanStore(seed: [StudentDemoSeed.studentID: FailureDemo.plan]),
+        showsUpdateNotes: ProcessInfo.processInfo.arguments.contains("-update-notes"),
+        demoSeenUpdate: 1)
+    }
     if ProcessInfo.processInfo.arguments.contains("-demo-day-skip") {
       let seed = [StudentDemoSeed.studentID: StudentDemoSeed.daySkipPlan()]
       return InMemoryStudentPlanRepository(
@@ -604,6 +610,9 @@ private func demoStudentLogs(
   _ seeded: any StudentTrainingLogRepository
 ) -> any StudentTrainingLogRepository {
   #if DEMO_MODE && DEMO_USER_STUDENT
+    if ProcessInfo.processInfo.arguments.contains("-failure-reps") {
+      return InMemoryStudentTrainingLogRepository(seed: FailureDemo.logs)
+    }
     if ProcessInfo.processInfo.arguments.contains("-demo-day-skip") {
       return InMemoryStudentTrainingLogRepository()
     }
@@ -611,3 +620,70 @@ private func demoStudentLogs(
   if PlanHandoffDemoScenario.enabled { return InMemoryStudentTrainingLogRepository() }
   return ProgressDemoScenario.logRepository(wrapping: seeded)
 }
+
+#if DEMO_MODE && DEMO_USER_STUDENT
+  private enum FailureDemo {
+    static let plan: StudentPlanView = {
+      let local = Calendar.current
+      var utc = Calendar(identifier: .gregorian)
+      utc.timeZone = .gmt
+      let now = Date.now
+      let gymDay = local.date(byAdding: .hour, value: -4, to: now) ?? now
+      let today =
+        utc.date(from: local.dateComponents([.year, .month, .day], from: gymDay)) ?? gymDay
+      let yesterday = today.addingTimeInterval(-86_400)
+      let bench = exercise("暂停卧推", "Paused bench press", order: 0, weight: 82.5)
+      let pull = exercise("引体向上", "Pull-up", order: 1, weight: nil)
+      let legs = exercise("腿屈伸", "Leg extension", order: 2, weight: 45)
+      let previous = StudentPlanExercise(
+        id: UUID(), exercise: pull.exercise, sequenceIndex: 0,
+        prescribedSets: (0..<2).map {
+          PrescribedSet(id: UUID(), setIndex: $0, setType: .failed, loadMode: .bodyweight, reps: 1)
+        })
+      return StudentPlanView(
+        cycleID: UUID(), weekIndex: 4, startDate: yesterday.addingTimeInterval(-21 * 86_400),
+        days: [
+          StudentPlanDay(
+            id: UUID(), weekNumber: 4, dayOfWeek: 1, date: yesterday,
+            completedAt: yesterday.addingTimeInterval(43_200), completionSource: "manual",
+            exercises: [previous]),
+          StudentPlanDay(
+            id: UUID(), weekNumber: 4, dayOfWeek: 2, date: today, exercises: [bench, pull, legs]),
+        ])
+    }()
+
+    static let logs: [StudentSetLog] = plan.days.flatMap { day -> [StudentSetLog] in
+      if day.completedAt == nil && ProcessInfo.processInfo.arguments.contains("-update-notes") {
+        return []
+      }
+      guard let first = day.exercises.first else { return [] }
+      return first.prescribedSets.map { set in
+        StudentSetLog(
+          id: UUID(), studentID: StudentDemoSeed.studentID, planExerciseID: first.id,
+          exerciseID: first.exercise.id, setIndex: set.setIndex,
+          loggedAt: day.completedAt ?? .now, weightKg: set.weightKg,
+          reps: set.setType.isFailure ? 1 - set.setIndex : 5, rpe: set.rpe, completed: true)
+      }
+    }
+
+    private static func exercise(
+      _ name: String, _ english: String, order: Int, weight: Decimal?
+    ) -> StudentPlanExercise {
+      let bench = order == 0
+      return StudentPlanExercise(
+        id: UUID(),
+        exercise: Exercise(
+          id: UUID(), name: name, nameEn: english,
+          exerciseType: bench ? .mainLiftVariation : .accessory,
+          mainLiftFamily: bench ? .bench : nil, isCompetitionLift: false, muscleGroups: [],
+          equipment: bench ? [.barbell] : weight == nil ? [.bodyweight] : [.machine],
+          createdAt: .now),
+        sequenceIndex: order,
+        prescribedSets: (0..<3).map {
+          PrescribedSet(
+            id: UUID(), setIndex: $0, setType: bench ? .working : .failed, weightKg: weight,
+            loadMode: weight == nil ? .bodyweight : nil, reps: bench ? 5 : 1, rpe: bench ? 7 : nil)
+        })
+    }
+  }
+#endif

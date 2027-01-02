@@ -7,18 +7,20 @@ public actor InMemoryStudentPlanRepository: StudentPlanRepository {
   private static let completionUndoWindow: TimeInterval = 7 * 24 * 3600
   nonisolated let demoDaySkip: Bool
   nonisolated let showsUpdateNotes: Bool
+  nonisolated let demoSeenUpdate: Int
   private let store: any StudentPlanStore
   private let now: @Sendable () -> Date
 
   public init(
     store: any StudentPlanStore,
     calendar _: Calendar? = nil,
-    showsUpdateNotes: Bool = false,
+    showsUpdateNotes: Bool = false, demoSeenUpdate: Int = 0,
     demoDaySkip: Bool = false,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.demoDaySkip = demoDaySkip
     self.showsUpdateNotes = showsUpdateNotes
+    self.demoSeenUpdate = demoSeenUpdate
     self.store = store
     self.now = now
   }

@@ -139,7 +139,8 @@ import Observation
       } else if server.map({
         $0.recordedAt.map { $0 >= (local.recordedAt ?? next[index].recordedAt) } == true
           && $0.completed == local.completed && $0.failed == local.failed
-          && $0.actualWeight == local.actualWeight && $0.actualReps == local.actualReps
+          && $0.actualWeight == local.actualWeight
+          && $0.enteredReps == $0.prescribed.setType.enteredReps(local.actualReps)
           && $0.actualRPE == local.actualRPE && $0.actualRIR == local.actualRIR
       }) == true {
         next[index].confirmed = true

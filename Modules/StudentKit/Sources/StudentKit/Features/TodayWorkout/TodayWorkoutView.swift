@@ -756,6 +756,7 @@ public struct TodayWorkoutView: View {
       .onChange(of: isVisible) { _, visible in
         if !visible {
           viewModel.leaveTrainingPage()
+          if viewModel.automaticRepsRow != nil { keypad?.cancel() }
           weekDates?.commit()
 
           viewModel.setSyncCompletion?.reset()

@@ -66,8 +66,15 @@ public struct TodayWorkoutSetRowDraft: Codable, Equatable, Sendable, Identifiabl
   public var isStudentAdded: Bool { studentAddedDayID != nil }
   var hasSavedRecord: Bool { loggedSetID != nil || recordedAt != nil }
   var isBlankAddedRow: Bool {
-    (isExtra || isStudentAdded) && !hasSavedRecord && actualWeight == nil
+    (isExtra || isStudentAdded) && !hasSavedRecord
+      && (actualWeight == nil || (prescribed.isFailure && actualWeight == allDayOriginalWeight))
       && actualReps == nil && actualRPE == nil && actualRIR == nil
+  }
+
+  var isBlankFailureExtra: Bool { prescribed.isFailure && isBlankAddedRow }
+
+  var incompleteWarmup: Bool {
+    isWarmup && (actualWeight == nil || (actualReps ?? 0) <= 0)
   }
 
   public init(

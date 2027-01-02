@@ -116,9 +116,10 @@ extension CycleOutlook {
           $0.exercise.id == log.planExerciseID && $0.set.setIndex == log.setIndex
         }) ?? planned.first(where: { $0.exercise.id == log.planExerciseID })
       else { return nil }
-      let actual = CycleOutlookSet(
+      var actual = CycleOutlookSet(
         weightKg: NSDecimalNumber(decimal: weightKg).doubleValue,
         reps: log.reps, rpe: log.rpe.map { NSDecimalNumber(decimal: $0).doubleValue })
+      actual.setType = candidate.exercise.setType(at: log.setIndex)
       let value = score(
         actual, load: Load(weightKg: actual.weightKg, fixed: candidate.plan.weightKg != nil))
       return value.map { ActualCandidate(candidate: candidate, set: actual, score: $0) }
@@ -140,8 +141,10 @@ extension CycleOutlook {
       weightKg: (set.weightKg ?? set.weightRange?.upperBound).map {
         NSDecimalNumber(decimal: $0).doubleValue
       },
-      reps: set.repsMax ?? set.reps ?? 0, minimumReps: set.reps)
+      reps: set.isFailure ? 0 : set.repsMax ?? set.reps ?? 0, minimumReps: set.reps)
     value.isBodyweight = set.isBodyweight
+    value.setType = set.setType
+    if set.isFailure { value.allowsRPEEstimate = false }
     switch set.intensity {
     case .rpe(let rpe), .rpeRange(_, let rpe):
       value.rpe = NSDecimalNumber(decimal: rpe).doubleValue

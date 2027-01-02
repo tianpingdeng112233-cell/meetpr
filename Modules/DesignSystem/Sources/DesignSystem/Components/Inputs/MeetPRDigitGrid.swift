@@ -53,6 +53,7 @@ public struct MeetPRDigitGrid: View {
     }
     .disabled(disabled)
     .opacity(disabled ? 0.25 : 1)
+    .overlay { NumberPadDemoTouch(key: character) }
     .accessibilityIdentifier("numberPad.digit.\(character)")
     .accessibilityLabel(character == "." ? DesignSystemStrings.decimalPoint : character)
   }

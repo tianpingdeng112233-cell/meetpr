@@ -9,6 +9,12 @@ struct AllDayExerciseSummary: Equatable, Sendable {
     var load: String
     var effort = "—"
     var intensityOnly = false
+    var showsFailureCapsule = false
+    var setCount = 1
+    mutating func groupSets(_ count: Int) {
+      setCount = count
+      reps = "\(count)×" + reps
+    }
     var repsChanged = false
     var loadChanged = false
     var weightChanged = false
@@ -33,7 +39,7 @@ struct AllDayExerciseSummary: Equatable, Sendable {
       ?? .current,
     previousEffort: ActualEffortMode? = nil
   ) -> Self {
-    let visible = rows.filter { !$0.isWarmup }
+    let visible = rows.filter { !$0.isWarmup && !$0.isBlankFailureExtra }
     let allBodyweight = visible.allSatisfy { $0.displaysBodyweight(in: visible) }
     let segmented =
       visible.contains { $0.prescribed.tracksAutomaticWeight }
@@ -55,7 +61,7 @@ struct AllDayExerciseSummary: Equatable, Sendable {
     return Self(
       segments: groups.compactMap { group in
         guard var result = group.first else { return nil }
-        result.reps = "\(group.count)×" + result.reps
+        result.groupSets(group.count)
         result.repsChanged = group.contains(where: \.repsChanged)
         result.loadChanged = group.contains(where: \.loadChanged)
         result.intensityOnly = group.allSatisfy(\.intensityOnly)
@@ -117,14 +123,16 @@ struct AllDayExerciseSummary: Equatable, Sendable {
     let recorded = row.hasSavedRecord || row.completed || row.isStudentAdded || row.isExtra
     let pendingDrop =
       row.needsTrainingResult && row.actualWeight == nil ? row.prescribed.topSetDropKg : nil
-    let count = recorded ? row.actualReps : row.prescribed.reps
+    let failure = row.prescribed.isFailure
+    let count = failure ? row.enteredReps : recorded ? row.actualReps : row.prescribed.reps
     let short =
-      recorded && !row.isStudentAdded && !row.isExtra
+      !failure && recorded && !row.isStudentAdded && !row.isExtra
       && (count ?? 0) < (row.prescribed.reps ?? 0)
-    var reps = count.map(String.init) ?? "—"
+    let empty = failure ? StudentStrings.localizedInLanguage(.loadTypeFailure, locale: locale) : "—"
+    var reps = count.map(String.init) ?? empty
     if short {
       reps += "/" + String(row.prescribed.reps ?? 0)
-    } else if !recorded, let maximum = row.prescribed.repsMax {
+    } else if !failure, !recorded, let maximum = row.prescribed.repsMax {
       reps += "–\(maximum)"
     }
     if !recorded, row.prescribed.setType == .amrap { reps += "+" }
@@ -152,7 +160,8 @@ struct AllDayExerciseSummary: Equatable, Sendable {
       reps: reps, load: text,
       effort: rowEffort ?? (row.emptyEffortMode(previous: previousEffort).label + " —"),
       intensityOnly: load.intensityOnly,
-      repsChanged: recorded && count != row.prescribed.reps,
+      showsFailureCapsule: failure && count == nil,
+      repsChanged: !failure && recorded && count != row.prescribed.reps,
       loadChanged: weightChanged || effortChanged,
       weightChanged: weightChanged,
       effortChanged: effortChanged,

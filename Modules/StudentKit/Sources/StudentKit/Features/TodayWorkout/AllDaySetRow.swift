@@ -22,7 +22,9 @@ struct AllDaySetRow: View {
     AllDaySwipeDelete.canSwipe(isRemovableRow: removable, editable: editable, editing: editing)
   }
   private var shortReps: Bool {
-    guard let actual = draft.actualReps, let target = draft.prescribed.reps else { return false }
+    guard !draft.prescribed.isFailure, let actual = draft.actualReps,
+      let target = draft.prescribed.reps
+    else { return false }
     return actual < target
   }
 
@@ -49,7 +51,7 @@ struct AllDaySetRow: View {
     let expanded = editing || suggestion != nil
     let hint = viewModel?.referenceHint(for: draft, unit: unit)
     HStack(spacing: MeetPRSpacing.zero) {
-      if draft.isWarmup || removable {
+      if !draft.canCycleResult {
         number.foregroundStyle(Color.MeetPR.goldText)
           .frame(width: MeetPRSpacing.point48, height: MeetPRSpacing.point48)
       } else {
@@ -57,7 +59,7 @@ struct AllDaySetRow: View {
           if editing, viewModel?.allDayWeightRange(for: draft, ignoringResult: true) != nil {
             keypad?.dismiss()
           }
-          Task { await viewModel?.cycleSetResult(id: draft.id) }
+          Task { await viewModel?.cycleSetResult(id: draft.id, keypad: keypad) }
         } label: {
           ZStack {
             if draft.needsTrainingResult && !draft.failed {
@@ -107,7 +109,8 @@ struct AllDaySetRow: View {
             draft: draft, shortReps: shortReps,
             previousEffort: viewModel?.previousAllDayEffort(for: draft),
             unit: unit, editable: editable, onEdit: openEditor,
-            exerciseRows: exerciseRows ?? viewModel?.currentDrafts ?? []
+            exerciseRows: exerciseRows ?? viewModel?.currentDrafts ?? [],
+            hasEditor: keypad?.current != nil
           )
           if let hint {
             Text(hint)
@@ -202,9 +205,16 @@ private struct AllDaySetValues: View {
   let editable: Bool
   let onEdit: (MeetPRNumberPad.Field) -> Void
   let exerciseRows: [TodayWorkoutSetRowDraft]
+  let hasEditor: Bool
+  @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
-    HStack(spacing: MeetPRSpacing.zero) {
+    let stacked = draft.prescribed.isFailure && size > .xLarge
+    let layout =
+      stacked
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: 0))
+    layout {
       let weight = AllDayWeightValue(
         draft: draft, unit: unit, editable: editable, exerciseRows: exerciseRows)
       let weightButton = Button {
@@ -212,7 +222,7 @@ private struct AllDaySetValues: View {
       } label: {
         weight
           .frame(maxWidth: .infinity, alignment: .leading)
-          .frame(height: MeetPRSpacing.point48)
+          .frame(height: stacked ? nil : MeetPRSpacing.point48)
           .contentShape(.rect)
       }
       .accessibilityIdentifier("allDay.row.\(draft.id)")
@@ -221,27 +231,45 @@ private struct AllDaySetValues: View {
       } else {
         weightButton
       }
-      Button {
-        onEdit(.reps)
-      } label: {
-        HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.space1) {
-          Text("×").foregroundStyle(Color.MeetPR.textSecondary)
-          VStack(alignment: .leading, spacing: MeetPRSpacing.point2) {
-            Text(repsText)
-              .foregroundStyle(
-                shortReps
-                  ? Color.MeetPR.danger
-                  : repsChanged ? Color.MeetPR.goldText : Color.MeetPR.textPrimary)
-            if repsChanged, let original = draft.prescribed.reps {
-              AllDayOriginalValue(value: String(original))
+      if draft.prescribed.isFailure {
+        Button {
+          onEdit(.reps)
+        } label: {
+          FailureRepsValue(
+            count: draft.enteredReps, recorded: !draft.needsTrainingResult,
+            current: editable && !hasEditor
+              && exerciseRows.first {
+                $0.planExerciseID == draft.planExerciseID && !$0.isWarmup && $0.needsTrainingResult
+              }?.id == draft.id
+          )
+          .frame(width: stacked ? nil : 78, alignment: .leading).frame(minHeight: 48)
+          .contentShape(.rect)
+        }
+        .accessibilityLabel(FailureRepsValue.spoken(draft.enteredReps))
+        .accessibilityIdentifier("allDay.reps.\(draft.id)")
+      } else {
+        Button {
+          onEdit(.reps)
+        } label: {
+          HStack(alignment: .firstTextBaseline, spacing: MeetPRSpacing.space1) {
+            Text("×").foregroundStyle(Color.MeetPR.textSecondary)
+            VStack(alignment: .leading, spacing: MeetPRSpacing.point2) {
+              Text(repsText)
+                .foregroundStyle(
+                  shortReps
+                    ? Color.MeetPR.danger
+                    : repsChanged ? Color.MeetPR.goldText : Color.MeetPR.textPrimary)
+              if repsChanged, let original = draft.prescribed.reps {
+                AllDayOriginalValue(value: String(original))
+              }
             }
           }
+          .padding(.trailing, MeetPRSpacing.space1)
+          .frame(width: MeetPRSpacing.point52, height: MeetPRSpacing.point48, alignment: .leading)
+          .contentShape(.rect)
         }
-        .padding(.trailing, MeetPRSpacing.space1)
-        .frame(width: MeetPRSpacing.point52, height: MeetPRSpacing.point48, alignment: .leading)
-        .contentShape(.rect)
+        .accessibilityIdentifier("allDay.reps.\(draft.id)")
       }
-      .accessibilityIdentifier("allDay.reps.\(draft.id)")
       Button {
         onEdit(effortField)
       } label: {
@@ -268,7 +296,10 @@ private struct AllDaySetValues: View {
             }
           }
         }
-        .frame(width: MeetPRSpacing.point64, height: MeetPRSpacing.point48, alignment: .leading)
+        .frame(
+          width: stacked ? nil : draft.prescribed.isFailure ? 60 : MeetPRSpacing.point64,
+          height: stacked ? nil : MeetPRSpacing.point48, alignment: .leading
+        )
         .contentShape(.rect)
       }
       .accessibilityIdentifier("allDay.effort.\(draft.id)")
@@ -278,7 +309,8 @@ private struct AllDaySetValues: View {
     .buttonStyle(.plain)
     .disabled(!editable)
     .lineLimit(1)
-    .minimumScaleFactor(0.7)
+    .minimumScaleFactor(draft.prescribed.isFailure ? 0.55 : 0.7)
+    .padding(.vertical, stacked ? MeetPRSpacing.space2 : 0)
   }
 
   private var effortField: MeetPRNumberPad.Field {
@@ -286,7 +318,8 @@ private struct AllDaySetValues: View {
   }
 
   private var repsChanged: Bool {
-    draft.prescribed.reps != nil && draft.actualReps != draft.prescribed.reps
+    !draft.prescribed.isFailure && draft.prescribed.reps != nil
+      && draft.actualReps != draft.prescribed.reps
   }
   private var repsText: String {
     let actual = draft.actualReps.map(String.init) ?? "—"

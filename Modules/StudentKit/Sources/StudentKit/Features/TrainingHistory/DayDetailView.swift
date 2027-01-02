@@ -69,7 +69,8 @@ public struct DayDetailView: View {
           if let log {
             Text(
               StudentFormatting.result(
-                weightKg: log.weightKg, reps: log.reps, rpe: log.rpe, actualRIR: log.actualRIR)
+                weightKg: log.weightKg, reps: log.reps, rpe: log.rpe, actualRIR: log.actualRIR,
+                setType: set.setType)
             )
             .font(.MeetPR.mono(size: MeetPRFontMetrics.size15, weight: .semibold))
             .foregroundStyle(log.completed ? Color.MeetPR.success : Color.MeetPR.textPrimary)

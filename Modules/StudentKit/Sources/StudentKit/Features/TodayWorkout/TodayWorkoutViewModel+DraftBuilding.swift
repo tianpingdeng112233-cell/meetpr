@@ -54,7 +54,9 @@ extension TodayWorkoutViewModel {
       return .unavailableWithoutReason
     }
     let target = drafts[targetIndex]
-    guard !target.isExtra, !target.isStudentAdded, target.prescribed.allowsWeightSuggestion
+    guard !target.isExtra, !target.isStudentAdded, target.prescribed.allowsWeightSuggestion,
+      !target.prescribed.isFailure || target.prescribed.usesAnchorWeight
+        || target.prescribed.usesPercentageIntensity
     else {
       return .unavailableWithoutReason
     }
@@ -337,7 +339,9 @@ extension TodayWorkoutViewModel {
     // "Mark all done" saved the student's numbers; a silent finish saved the prescription.
     let values = fill == "hold" ? log : existingLog
     let suggestedWeight: Decimal?
-    if set.topSetDropKg == nil, set.allowsWeightSuggestion, case .rpe = set.intensity {
+    if !set.isFailure, set.topSetDropKg == nil, set.allowsWeightSuggestion,
+      case .rpe = set.intensity
+    {
       suggestedWeight = suggestions.first { $0.planSetID == set.id }?.weightKg
     } else {
       suggestedWeight = nil
@@ -359,7 +363,7 @@ extension TodayWorkoutViewModel {
       planExerciseSortOrder: exercise.sequenceIndex,
       prescribed: set,
       actualWeight: values == nil ? (set.weightKg ?? suggestedWeight) : values?.weightKg,
-      actualReps: values?.reps ?? set.reps ?? set.repsMax,
+      actualReps: set.initialReps(values),
       actualRPE: values == nil ? set.initialRPE : values?.rpe,
       actualRIR: values == nil ? set.initialRIR : values?.actualRIR,
       completed: existingLog?.completed ?? (fill != nil),

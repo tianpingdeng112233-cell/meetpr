@@ -97,12 +97,14 @@ struct SetEntrySheet: View {
       weight =
         seed.actualWeight ?? seed.prescribed.weightKg ?? suggestionOutcome.suggestion?.weightKg
     }
-    let reps = seed.actualReps ?? seed.prescribed.reps ?? seed.prescribed.repsMax ?? 0
+    let reps = seed.logReps
     let effortRow = AccessoryRow(draft: seed, previous: nil, unit: .kg)
     _effortMode = State(initialValue: effortRow.input.effortMode)
     let rpe = seed.actualRPE ?? seed.prescribed.rpe ?? 8
     _weightText = State(initialValue: weight.map(SetEntryValue.text) ?? "")
-    _repsText = State(initialValue: reps.formatted())
+    _repsText = State(
+      initialValue: seed.prescribed.isFailure
+        ? seed.enteredReps.map(String.init) ?? "" : reps.formatted())
     _rpeText = State(
       initialValue: seed.isAccessory
         ? effortRow.input.rpe
@@ -186,7 +188,12 @@ struct SetEntrySheet: View {
               annotation: "± 1",
               value: repsText,
               unit: StudentStrings.localized(.setEntrySheet004),
-              onDecrement: { repsText = max(0, repsValue - 1).formatted() },
+              onDecrement: {
+                repsText =
+                  RepCountInput(
+                    max(0, repsValue - 1).formatted(), allowsEmpty: draft.prescribed.isFailure
+                  ).text
+              },
               onIncrement: { repsText = (repsValue + 1).formatted() },
               onOpenPad: { openNumberPad(.reps) }
             )
@@ -542,7 +549,7 @@ struct SetEntrySheet: View {
     activeNumberPad = field
     numberPadEdit = SetEntryNumberPadEdit(
       field: field, original: field == .weight ? weightText : repsText,
-      minimumWeight: draft.isAccessory ? 0 : 20)
+      minimumWeight: draft.isAccessory ? 0 : 20, allowsEmptyReps: draft.prescribed.isFailure)
   }
 
   private func closeNumberPad() {
@@ -553,7 +560,11 @@ struct SetEntrySheet: View {
 
   private func previewNumberPad(_ text: String) {
     numberPadEdit?.update(text)
-    if activeNumberPad == .weight { weightText = text } else { repsText = text }
+    if activeNumberPad == .weight {
+      weightText = text
+    } else {
+      repsText = numberPadEdit?.displayText ?? text
+    }
   }
 
   private func finishNumberPad() {
@@ -566,7 +577,7 @@ struct SetEntrySheet: View {
     if edit.field == .weight {
       updateWeight(Decimal(value))
     } else {
-      repsText = Int(value).formatted()
+      repsText = draft.prescribed.isFailure ? edit.displayText : Int(value).formatted()
     }
     closeNumberPad()
   }
@@ -584,6 +595,8 @@ struct SetEntrySheet: View {
         field: field,
         value: field == .weight ? totalWeight : Double(repsValue),
         minimumWeight: draft.isAccessory ? 0 : 20,
+        emptyRepsLabel: draft.prescribed.isFailure
+          ? StudentStrings.localized(.loadTypeFailure) : nil,
         onCommit: { _ in finishNumberPad() },
         onCancel: finishNumberPad,
         onTextChange: previewNumberPad, dismissTitle: DesignSystemStrings.done
@@ -665,7 +678,7 @@ extension SetEntrySheet {
     viewModel.updateWeight(
       rowIndex: rowIndex,
       weight: draft.prescribed.hasUnspecifiedLoad ? enteredLoadTypeWeight : weightValue)
-    viewModel.updateReps(rowIndex: rowIndex, reps: repsValue)
+    viewModel.updateReps(rowIndex: rowIndex, reps: draft.prescribed.keptReps(repsValue))
     viewModel.updateEffort(
       rowIndex: rowIndex,
       rpe: effortMode == .rir

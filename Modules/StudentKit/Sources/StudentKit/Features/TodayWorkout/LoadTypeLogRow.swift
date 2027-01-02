@@ -60,8 +60,12 @@ struct LoadTypeLogRow: View {
         Button {
           onInput(.reps)
         } label: {
-          Text(row.input.reps.isEmpty ? "—" : row.input.reps)
-            .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.minimumHitTarget)
+          Text(
+            row.input.reps.isEmpty
+              ? (row.draft.prescribed.isFailure ? StudentStrings.localized(.loadTypeFailure) : "—")
+              : row.input.reps
+          )
+          .frame(maxWidth: .infinity, minHeight: MeetPRSpacing.minimumHitTarget)
         }
         .modifier(
           LoadTypeInputStyle(

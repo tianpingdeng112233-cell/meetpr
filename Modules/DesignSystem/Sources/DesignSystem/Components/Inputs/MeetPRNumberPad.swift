@@ -27,7 +27,7 @@ public struct MeetPRNumberPad: View {
   public init(
     field: Field = .weight,
     value: Double,
-    minimumWeight: Double = 20,
+    minimumWeight: Double = 20, emptyRepsLabel: String? = nil,
     contextText: String? = nil,
     syncTitle: String? = nil,
     nextTitle: String? = nil,
@@ -41,7 +41,7 @@ public struct MeetPRNumberPad: View {
   ) {
     self.field = field
     self.inputValue = MeetPRNumberPadInputValue(
-      value: value, field: field, minimumWeight: minimumWeight
+      value: value, field: field, minimumWeight: minimumWeight, emptyRepsLabel: emptyRepsLabel
     )
     self.contextText = contextText
     self.syncTitle = syncTitle
@@ -63,13 +63,14 @@ public struct MeetPRNumberPad: View {
     onCancel: @escaping @MainActor () -> Void,
     onTextChange: (@MainActor (String) -> Void)? = nil,
     dismissTitle: String? = nil,
-    allDayActions: MeetPRAllDayPadActions? = nil
+    allDayActions: MeetPRAllDayPadActions? = nil, allowsEmptyReps: Bool = false
   ) {
     self.init(
       field: field, value: 0, contextText: contextText,
       nextTitle: commitTitle, commitTitle: commitTitle, onCommit: { _ in }, onCancel: onCancel)
     self.allDayActions = allDayActions
-    self._textInput = State(initialValue: NumberPadTextInput(value: text, field: field))
+    self._textInput = State(
+      initialValue: NumberPadTextInput(value: text, field: field, allowsEmptyReps: allowsEmptyReps))
     self.onTextCommit = onTextCommit
     self.unitOverride = unit
     self.onTextChange = onTextChange
@@ -105,7 +106,7 @@ public struct MeetPRNumberPad: View {
       }
       if let allDayActions, let textInput {
         MeetPRAllDayNumberPad(
-          field: field, initialText: textInput.text, context: contextText ?? fieldTitle,
+          field: field, initialInput: textInput, context: contextText ?? fieldTitle,
           actions: allDayActions, onChange: { onTextChange?($0) })
       } else if textInput != nil {
         allDayPad
@@ -287,7 +288,7 @@ extension MeetPRNumberPad {
 
   private var displayText: String {
     if let textInput { return textInput.text.isEmpty ? "—" : textInput.text }
-    return text.isEmpty ? initialValueText : text
+    return inputValue.display(text)
   }
 
   private var fieldTitle: String {
@@ -394,7 +395,5 @@ extension MeetPRNumberPad {
     onCommit(value)
   }
 
-  private var resolvedValue: Double {
-    inputValue.resolve(text)
-  }
+  private var resolvedValue: Double { inputValue.resolve(text) }
 }

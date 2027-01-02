@@ -14,6 +14,8 @@ struct GrowthE1RMDetail: Identifiable, Equatable, Sendable {
   let exerciseName: String?
   let setNumber: Int?
   let calculation: Calculation
+  /// A legacy failure single keeps its estimate, but its count was never entered.
+  let missingFailureReps: Bool
 
   var id: UUID { point.id }
   var date: Date { point.computedAt }
@@ -29,6 +31,9 @@ struct GrowthE1RMDetail: Identifiable, Equatable, Sendable {
         || ($0.id == point.exerciseId && $0.id == log?.planExerciseID)
     }
     self.exerciseName = exercise.map { StudentExerciseName.display($0.exercise) }
+    let planned = days.flatMap(\.exercises).first { $0.id == log?.planExerciseID }
+    let type = log?.setType(in: planned) ?? .working
+    self.missingFailureReps = type.isFailure && type.enteredReps(point.sourceReps) == nil
     self.setNumber = log.flatMap { $0.setIndex >= 0 ? $0.setIndex + 1 : nil }
     guard point.sourceWeightKg.isFinite, point.e1RMKg.isFinite,
       point.effectiveSourceRPE?.isFinite != false,

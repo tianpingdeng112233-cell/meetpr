@@ -1,4 +1,5 @@
 import CoreModels
+import DesignSystem
 import Foundation
 
 enum ActualEffortMode: String, Sendable {
@@ -39,7 +40,10 @@ struct AccessoryRow: Equatable, Sendable, Identifiable {
     let rir = previous?.actualRIR ?? previousAdded?.actualRIR
     let rpe = previous?.rpe ?? previousAdded?.rpe
     let effort = rir.map(String.init) ?? rpe.map(SetEntryValue.text)
-    return "\(weightPlaceholder)×\(previousReps)" + (effort.map { "@\($0)" } ?? "")
+    let text =
+      draft.prescribed.setType.enteredReps(previousReps).map(String.init)
+      ?? StudentStrings.localized(.loadTypeFailure)
+    return "\(weightPlaceholder)×\(text)" + (effort.map { "@\($0)" } ?? "")
   }
   var rpePlaceholder: String {
     switch (input.effortMode, draft.prescribed.intensity) {
@@ -65,10 +69,7 @@ struct AccessoryRow: Equatable, Sendable, Identifiable {
     return UnitDisplay.rounded(unit == .lb ? value / UnitDisplay.lbPerKg : value, scale: 2)
   }
   var reps: Int? {
-    guard let value = Int(input.reps.trimmingCharacters(in: .whitespaces)),
-      (1...99).contains(value)
-    else { return nil }
-    return value
+    RepCountInput(input.reps, allowsEmpty: draft.prescribed.isFailure).value
   }
   var rpe: Decimal? {
     guard input.effortMode == .rpe, !input.rpe.isEmpty, let value = Self.number(input.rpe) else {
@@ -98,7 +99,8 @@ struct AccessoryRow: Equatable, Sendable, Identifiable {
         kg: !draft.hasSavedRecord && !draft.isExtra && !draft.isStudentAdded
           ? (draft.prescribed.isBodyweight ? 0 : draft.prescribed.weightKg) : draft.actualWeight,
         unit: unit),
-      reps: (draft.actualReps ?? draft.prescribed.reps ?? draft.prescribed.repsMax).map(String.init)
+      reps: (draft.prescribed.isFailure
+        ? draft.enteredReps : draft.actualReps ?? draft.prescribed.initialReps()).map(String.init)
         ?? "",
       rpe: !draft.hasSavedRecord
         ? "" : draft.actualRIR.map(String.init) ?? draft.actualRPE.map(SetEntryValue.text) ?? "",
@@ -114,7 +116,7 @@ struct AccessoryRow: Equatable, Sendable, Identifiable {
   mutating func usePrevious() {
     guard let previousReps else { return }
     input.weight = UnitDisplay.weightText(kg: previousWeight, unit: unit)
-    input.reps = String(previousReps)
+    input.reps = draft.prescribed.setType.enteredReps(previousReps).map(String.init) ?? ""
   }
 
   static func selection(_ rows: [Self]) -> (writable: [Self], skipped: [Self]) {

@@ -710,7 +710,7 @@ struct TodayWorkoutHero: View {
 
           Spacer()
 
-          Text("×\(row.record.reps)")
+          Text("×\(row.draft.prescribed.isFailure ? row.draft.repsText : String(row.record.reps))")
             .font(.MeetPR.body(size: MeetPRFontMetrics.size20, weight: .bold))
             .foregroundStyle(Color.MeetPR.textPrimary)
             .padding(.bottom, MeetPRSpacing.space2)
@@ -960,12 +960,16 @@ struct TodayWorkoutActionSummaryRowContent: View {
     if let prescriptionSummary = exercise.prescriptionSummary {
       return prescriptionSummary
     }
-    guard let first = exercise.rows.first?.record else { return nil }
+    guard let row = exercise.rows.first else { return nil }
+    let first = row.record
     // Pre-072 record-based summary, unchanged for legacy prescriptions.
     let weight = first.weight.map { numberText($0) + "kg" } ?? "—"
     return StudentStrings.replacing(
       .todayWorkoutScreen020,
-      values: ["\(weight)", "\(first.reps)", "\(exercise.rows.count)"])
+      values: [
+        "\(weight)", row.draft.prescribed.isFailure ? row.draft.repsText : String(first.reps),
+        "\(exercise.rows.count)",
+      ])
   }
 
   private func numberText(_ value: Double) -> String {
