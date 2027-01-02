@@ -366,7 +366,7 @@ extension UpdateNoteTests {
         for: UpdateAudienceState(
           coached: coached, bound: bound, hasHistory: true, daySkipEnabled: true))
     }
-    #expect(pages().map(\.number) == [3, 2])
+    #expect(pages().map(\.number) == [3, 2, 2])
     #expect(pages().first?.title == StudentStrings.localized(.skipUpdate))
     #expect(pages(coached: false).isEmpty)
     #expect(pages(bound: false).isEmpty)
