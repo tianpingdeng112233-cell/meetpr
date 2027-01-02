@@ -120,7 +120,8 @@ struct CalendarSetChip: View {
             badge: VideoBadgeInfo(
               exerciseName: name,
               weightKg: row.weight.map { NSDecimalNumber(decimal: $0).doubleValue },
-              reps: row.reps, rpe: row.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
+              reps: row.reps, setType: row.setType,
+              rpe: row.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
               setOrdinal: row.index + 1))
         } label: {
           Image(systemName: "video.fill").font(.body).foregroundStyle(CalendarStyle.success)

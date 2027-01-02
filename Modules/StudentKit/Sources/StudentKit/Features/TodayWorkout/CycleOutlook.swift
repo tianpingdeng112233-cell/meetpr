@@ -11,6 +11,7 @@ struct CycleOutlookSet: Decodable, Sendable {
   var resolvedPctKg: Double?
   var allowsRPEEstimate = true
   var isBodyweight = false
+  var setType = SetType.working
 
   enum CodingKeys: String, CodingKey {
     case weightKg = "kg"
@@ -92,7 +93,9 @@ enum CycleOutlook {
   }
 
   static func estimate(_ sets: [CycleOutlookSet]) -> Double? {
-    sets.compactMap { set in set.weightKg.map { $0 * (1 + Double(set.reps) / epleyDivisor) } }.max()
+    sets.filter { !$0.setType.isFailure }.compactMap { set in
+      set.weightKg.map { $0 * (1 + Double(set.reps) / epleyDivisor) }
+    }.max()
   }
 
   static func load(_ set: CycleOutlookSet, e1RM: Double?, oneRM: Double?) -> Load {
@@ -168,6 +171,9 @@ enum CycleOutlook {
     cell.skipped = week.done && week.skipped
     let actual = week.done ? week.actual : nil
     let set = actual ?? plan
+    let count =
+      set.setType.enteredReps(set.reps).map(String.init)
+      ?? StudentStrings.localizedInLanguage(.loadTypeFailure, locale: locale)
     let load =
       actual.map { Load(weightKg: $0.weightKg, fixed: plan.weightKg != nil) }
       ?? load(plan, e1RM: e1RM, oneRM: oneRM)
@@ -180,15 +186,15 @@ enum CycleOutlook {
         (load.approximate ? StudentStrings.localized(.cycleApproximate, locale: locale) : "")
         + UnitDisplay.weightText(kg: Decimal(weightKg), unit: unit)
       let minimumReps = plan.minimumReps ?? plan.reps
-      cell.short = actual != nil && set.reps < minimumReps
-      let reps = cell.short ? "\(set.reps)/\(minimumReps)" : "\(set.reps)"
+      cell.short = !set.setType.isFailure && actual != nil && set.reps < minimumReps
+      let reps = cell.short ? "\(set.reps)/\(minimumReps)" : count
       cell.shortReps = cell.short ? "\(set.reps)" : nil
       cell.sub = "×\(reps)" + (set.rpe.map { " @\(number($0))" } ?? "")
     } else if let pct = set.pct {
       cell.main = "\(number(pct))%"
-      cell.sub = "×\(set.reps)"
+      cell.sub = "×\(count)"
     } else {
-      cell.main = "\(set.reps) @\(set.rpe.map(number) ?? "—")"
+      cell.main = "\(count) @\(set.rpe.map(number) ?? "—")"
       cell.sub = "RPE"
     }
     return cell

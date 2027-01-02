@@ -36,22 +36,22 @@ struct UpdateNoteSessionTests {
     first.consider(eligible: false, bound: true, planPresented: false)
     #expect(first.pages.isEmpty)
     first.consider(eligible: true, bound: true, planPresented: false, daySkipEnabled: true)
-    #expect(first.pages.map(\.demo) == [.daySkip, .dates, .history, .picker])
+    #expect(first.pages.map(\.demo) == [.daySkip, .failure, .dates, .history, .picker])
     let second = launch()
     await second.prepare()
     second.consider(eligible: true, bound: true, planPresented: false, daySkipEnabled: true)
     #expect(second.pages.first?.demo == .daySkip)
     await second.acknowledge()
     #expect(second.pages.isEmpty)
-    #expect(await server.writes == [2])
+    #expect(await server.writes == [3])
     await server.recover()
     let third = launch()
     await third.prepare()
     third.consider(eligible: true, bound: true, planPresented: false)
     #expect(third.pages.isEmpty)
-    #expect(await server.writes == [2, 2])
+    #expect(await server.writes == [3, 3])
     await launch().prepare()
-    #expect(await server.writes == [2, 2])
+    #expect(await server.writes == [3, 3])
   }
 }
 
@@ -173,7 +173,7 @@ extension UpdateNoteSessionTests {
     let first = UpdateNotesSession(
       studentID: student, repository: server, defaults: defaults, launch: UpdateLaunch())
     await first.prepare()
-    #expect(await server.writes == [1])
+    #expect(await server.writes == [2])
     let next = UpdateNotesSession(
       studentID: student, repository: NotesServer(), defaults: defaults, launch: UpdateLaunch())
     await next.prepare()
@@ -201,7 +201,7 @@ extension UpdateNoteSessionTests {
         studentID: student, repository: NotesServer(), defaults: defaults, launch: UpdateLaunch())
       await next.prepare()
       next.consider(eligible: true, bound: true, planPresented: false)
-      #expect(next.pages.count == 3)
+      #expect(next.pages.count == 4)
     }
   }
 
@@ -231,7 +231,7 @@ extension UpdateNoteSessionTests {
       studentID: UUID(), repository: server, defaults: defaults, launch: UpdateLaunch())
     await otherAccount.prepare()
     otherAccount.consider(eligible: true, bound: true, planPresented: false)
-    #expect(otherAccount.pages.count == 3)
+    #expect(otherAccount.pages.count == 4)
     otherAccount.consider(eligible: false, bound: true, planPresented: false)
     otherAccount.consider(eligible: true, bound: true, planPresented: false)
     #expect(otherAccount.pages.isEmpty)
@@ -261,7 +261,7 @@ extension UpdateNoteSessionTests {
     await session.prepare(storage: storage)
     session.consider(eligible: true, bound: true, planPresented: false)
     #expect(session.isPresented == anotherSet)
-    #expect(await server.writes == (anotherSet ? [] : [1]))
+    #expect(await server.writes == (anotherSet ? [] : [2]))
   }
 
   @Test func pendingRecordPreventsSilentAcknowledgement() async throws {
@@ -279,7 +279,7 @@ extension UpdateNoteSessionTests {
       launch: UpdateLaunch())
     await session.prepare(storage: storage)
     session.consider(eligible: true, bound: true, planPresented: false)
-    #expect(session.pages.count == 3)
+    #expect(session.pages.count == 4)
     session.dismiss()
     await session.acknowledge()
     #expect(session.pages.isEmpty)
@@ -328,7 +328,7 @@ extension UpdateNoteSessionTests {
     #expect(session.pages.isEmpty)
     #expect(await server.writes.isEmpty)
     session.consider(eligible: true, bound: true, planPresented: false)
-    #expect(session.pages.count == 3)
+    #expect(session.pages.count == 4)
   }
 
   @Test func demoSimulatesAudienceWithoutWritingAReceipt() async throws {
@@ -341,7 +341,7 @@ extension UpdateNoteSessionTests {
     )
     await session.prepare()
     session.consider(eligible: true, bound: false, planPresented: false)
-    #expect(session.pages.count == 3)
+    #expect(session.pages.count == 4)
     await session.acknowledge()
     #expect(await server.writes.isEmpty)
     #expect(await server.reads == 0)
@@ -365,7 +365,7 @@ extension UpdateNoteTests {
         for: UpdateAudienceState(
           coached: coached, bound: bound, hasHistory: true, daySkipEnabled: true))
     }
-    #expect(pages().map(\.number) == [2])
+    #expect(pages().map(\.number) == [3, 2])
     #expect(pages().first?.title == StudentStrings.localized(.skipUpdate))
     #expect(pages(coached: false).isEmpty)
     #expect(pages(bound: false).isEmpty)
@@ -373,7 +373,7 @@ extension UpdateNoteTests {
 }
 
 extension UpdateNoteSessionTests {
-  @Test func unavailableSkipNeverConsumesUpdateTwo() async throws {
+  @Test func lateSkipFlagStillShowsSkipAfterFailureWasAcknowledged() async throws {
     let student = UUID()
     let defaults = try #require(UserDefaults(suiteName: student.uuidString))
     defer { defaults.removePersistentDomain(forName: student.uuidString) }
@@ -382,12 +382,17 @@ extension UpdateNoteSessionTests {
       studentID: student, repository: server, defaults: defaults, launch: UpdateLaunch())
     await session.prepare()
     session.consider(eligible: true, bound: true, planPresented: false)
-    #expect(session.pages.isEmpty)
-    await session.acknowledge()
-    #expect(await server.writes.isEmpty)
-    session.consider(eligible: true, bound: true, planPresented: false, daySkipEnabled: true)
-    #expect(session.pages.map(\.demo) == [.daySkip])
+    #expect(session.pages.map(\.number) == [2])
+    #expect(session.pages.first?.demo == .failure)
+    await server.recover()
     await session.acknowledge()
     #expect(await server.writes == [2])
+    let next = UpdateNotesSession(
+      studentID: student, repository: server, defaults: defaults, launch: UpdateLaunch())
+    await next.prepare()
+    next.consider(eligible: true, bound: true, planPresented: false, daySkipEnabled: true)
+    #expect(next.pages.map(\.demo) == [.daySkip])
+    await next.acknowledge()
+    #expect(await server.writes == [2, 3])
   }
 }

@@ -29,7 +29,7 @@ import Testing
       ))
     #expect(withoutNote.visibleNote == nil)
     #expect(!withoutNote.hasVideo)
-    #expect(withoutNote.attachmentSummary == ChatStrings.setPosition(2))
+    #expect(withoutNote.attachmentSummary == ChatStrings.setPosition(2) + " · " + withoutNote.reps)
   }
 
   @Test func goldenFixturesProduceExactCardFieldsAndMissingShapes() throws {
@@ -56,7 +56,7 @@ import Testing
         if let lowerBound = setRef.reps, let upperBound = setRef.repsMax {
           "\(lowerBound)-\(upperBound)"
         } else {
-          setRef.reps.map(String.init) ?? "—"
+          setRef.reps.map(String.init) ?? ChatStrings.failure()
         }
       #expect(presentation.reps == expectedReps)
       #expect(presentation.rpe == setRef.rpe)

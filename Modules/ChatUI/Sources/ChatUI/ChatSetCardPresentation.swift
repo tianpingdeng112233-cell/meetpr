@@ -62,7 +62,7 @@ public struct ChatSetCardPresentation: Equatable, Sendable {
     if let lowerBound = setRef.reps, let upperBound = setRef.repsMax {
       reps = "\(lowerBound)-\(upperBound)"
     } else {
-      reps = setRef.reps.map(String.init) ?? "—"
+      reps = setRef.reps.map(String.init) ?? ChatStrings.failure()
     }
     rpe = setRef.rpe
     createdAt = message.createdAt

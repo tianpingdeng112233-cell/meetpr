@@ -20,6 +20,7 @@ enum CoachVideoBadgeResolver {
       exerciseName: exercise.map { CoachLocalization.exerciseName($0.exercise) },
       weightKg: log?.weightKg.map { NSDecimalNumber(decimal: $0).doubleValue },
       reps: log?.reps,
+      setType: log?.setType(in: exercise, videoFlag: video.toFailure),
       rpe: log?.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
       setOrdinal: log.map {
         SetIndexDisplay.number(forZeroBasedIndex: $0.setIndex)
@@ -36,7 +37,7 @@ enum CoachVideoBadgeResolver {
         CoachLocalization.exerciseName($0, isCatalog: item.isCatalogExercise)
       },
       weightKg: setInfo?.weightKg,
-      reps: setInfo?.reps,
+      reps: setInfo?.reps, setType: setInfo?.setType,
       rpe: setInfo?.rpe,
       setOrdinal: setInfo?.displaySetNumber
     )

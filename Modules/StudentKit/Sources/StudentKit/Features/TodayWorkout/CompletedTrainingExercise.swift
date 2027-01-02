@@ -98,7 +98,8 @@ private struct CompletedTrainingSetTable: View {
       ForEach(exercise.rows.filter { !$0.draft.isExtra }) { row in
         let record = row.record
         SetRow(
-          index: record.index, weight: record.weight, reps: record.reps, rpe: record.rpe,
+          index: record.index, weight: record.weight, reps: record.reps,
+          repsLabel: row.draft.prescribed.isFailure ? row.draft.repsText : nil, rpe: record.rpe,
           status: record.status, videoState: record.videoState,
           indexAccessibilityIdentifier: record.indexAccessibilityIdentifier,
           prescriptionDisplay: record.prescriptionDisplay,

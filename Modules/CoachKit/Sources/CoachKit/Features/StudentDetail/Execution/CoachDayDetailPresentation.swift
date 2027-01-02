@@ -47,9 +47,11 @@ struct CoachDayDetailPresentation: Sendable {
 
 extension CoachDayDetailPresentation {
   static func matchesPrescription(_ log: CoachSetLogDTO, prescribed: PrescribedSet) -> Bool {
-    guard let reps = prescribed.reps,
-      (reps...(prescribed.repsMax ?? reps)).contains(log.reps)
-    else { return false }
+    if !prescribed.setType.isFailure {
+      guard let reps = prescribed.reps,
+        (reps...(prescribed.repsMax ?? reps)).contains(log.reps)
+      else { return false }
+    }
     if case .weightRange(let low, let high) = prescribed.intensity {
       guard let weight = log.weightKg, (low...high).contains(weight) else { return false }
     } else if log.weightKg != prescribed.weightKg {

@@ -106,7 +106,7 @@ struct QuickLogPlan: Equatable, Sendable {
   }
 
   mutating func updateReps(_ reps: Int?, for rowID: UUID) {
-    update(rowID) { $0.draft.actualReps = reps }
+    update(rowID) { $0.draft.actualReps = $0.draft.prescribed.keptReps(reps) }
   }
 
   mutating func updateRPE(_ rpe: Decimal?, for rowID: UUID) {

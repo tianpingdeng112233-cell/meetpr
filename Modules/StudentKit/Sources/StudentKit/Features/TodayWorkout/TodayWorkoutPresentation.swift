@@ -83,7 +83,7 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
     var prescriptionRows: [PrescriptionRow] {
       prescribedRows.map { row in
         let text: String
-        if row.draft.prescribed.isLegacyPrescription {
+        if row.draft.prescribed.isLegacyPrescription && !row.draft.prescribed.isFailure {
           let weight =
             row.record.weight.map { TodayWorkoutPresentation.numberText($0) + "kg" } ?? "—"
           text = "\(weight) × \(row.record.reps)"
@@ -106,7 +106,11 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
 
     var prescriptionSummary: String? {
       let rows = prescribedRows
-      guard rows.contains(where: { !$0.draft.prescribed.isLegacyPrescription }) else {
+      guard
+        rows.contains(where: {
+          !$0.draft.prescribed.isLegacyPrescription || $0.draft.prescribed.isFailure
+        })
+      else {
         return nil
       }
       let renderings = Set(
@@ -315,7 +319,7 @@ struct TodayWorkoutPresentation: Equatable, Sendable {
     ExerciseSetRecord(
       index: index,
       weight: optionalDecimalDouble(draft.actualWeight ?? draft.prescribed.weightKg),
-      reps: draft.actualReps ?? draft.prescribed.reps ?? draft.prescribed.repsMax ?? 0,
+      reps: draft.logReps, repsLabel: draft.prescribed.isFailure ? draft.repsText : nil,
       rpe: decimalDouble(draft.actualRPE ?? draft.prescribed.rpe ?? 0),
       status: draft.failed ? .failed : (draft.completed ? .done : .pending),
       videoState: videoState,

@@ -9,6 +9,7 @@ final class WorkoutKeypadSession {
   private var index = 0
   private var onCommit: ((WorkoutKeypadCell, String) -> Void)?
   private var onChange: ((WorkoutKeypadCell, String?) -> Void)?
+  weak var allDayModel: TodayWorkoutViewModel?
   private var editedText: String?
   private var allowsEmptyWeight = false
   var actionMessage: String?
@@ -48,24 +49,27 @@ final class WorkoutKeypadSession {
   func update(_ text: String) {
     guard let current else { return }
     actionMessage = nil
-    editedText = text
-    onChange?(current, text)
+    editedText = current.normalizedText(text)
+    onChange?(current, editedText)
   }
 
   func commit(_ text: String) {
     guard let current else { return }
+    let text = current.normalizedText(text)
     let input = NumberPadTextInput(value: text, field: current.field)
     guard input.isValid else { return }
     // An untouched cell only advances; it must not create a record.
     if editedText != nil || text != current.value {
       let value =
-        text.isEmpty && (current.field == .reps || (current.field == .weight && !allowsEmptyWeight))
+        text.isEmpty
+          && ((current.field == .reps && !current.allowsEmptyReps)
+            || (current.field == .weight && !allowsEmptyWeight))
         ? current.value : input.committedText
       onCommit?(current, value)
     }
     editedText = nil
     index += 1
-    if self.current == nil { reset() }
+    if self.current == nil { finish() }
   }
 
   func apply(_ text: String, to cell: WorkoutKeypadCell) {
@@ -73,25 +77,34 @@ final class WorkoutKeypadSession {
   }
 
   func dismiss() {
+    commitCurrentCell()
+    finish()
+  }
+
+  // Changing fields or adding a row commits the cell without ending the session.
+  func commitCurrentCell() {
     guard let current else { return }
     if let text = editedText {
       let input = NumberPadTextInput(value: text, field: current.field)
-      if !text.isEmpty && input.isValid {
+      if (!text.isEmpty || current.allowsEmptyReps) && input.isValid {
         onCommit?(current, input.committedText)
       } else {
         onChange?(current, nil)
       }
     }
-    reset()
+    editedText = nil
+    actionMessage = nil
   }
 
   /// Navigation/account teardown abandons the transient preview; it is not a pad dismissal.
   func cancel() {
     if let current, editedText != nil { onChange?(current, nil) }
-    reset()
+    finish(canAdvance: false)
   }
 
-  private func reset() {
+  private func finish(canAdvance: Bool = true) {
+    let model = allDayModel
+    allDayModel = nil
     allDayActions = nil
     actionMessage = nil
     cells = []
@@ -102,5 +115,6 @@ final class WorkoutKeypadSession {
     panelTop = 0
     allowsEmptyWeight = false
     allowsBackgroundInteraction = false
+    model?.closedAllDayKeypad(canAdvance: canAdvance)
   }
 }

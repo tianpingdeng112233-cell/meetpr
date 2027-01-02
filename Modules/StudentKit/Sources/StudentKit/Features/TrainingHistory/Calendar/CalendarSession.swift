@@ -9,6 +9,9 @@ struct CalendarSet: Identifiable, Sendable {
   let timestamp: Date?
   let weight: Decimal?
   let reps: Int?
+  /// What the log holds. A legacy failure single is hidden on screen but still counts.
+  private let countedReps: Int?
+  var setType = SetType.working
   let rpe: Decimal?
   let actualRIR: Int?
   let completed: Bool
@@ -17,14 +20,18 @@ struct CalendarSet: Identifiable, Sendable {
   let imported: Bool
   let warmup: Bool
 
-  init(plan: PrescribedSet?, log: StudentSetLog?) {
+  init(plan: PrescribedSet?, log: StudentSetLog?, extraType: SetType? = nil) {
     id = log?.id ?? plan?.id ?? UUID()
     index = log?.setIndex ?? plan?.setIndex ?? 0
     self.plan = plan
     logID = log?.id
     timestamp = log?.isSyntheticLoggedAt == true ? nil : log?.loggedAt
     weight = log == nil ? plan?.weightKg : log?.weightKg
-    reps = log == nil ? plan?.reps : log?.reps
+    let type = plan?.setType ?? extraType ?? log?.setType() ?? .working
+    setType = type
+    reps =
+      log == nil && type.isFailure ? nil : type.enteredReps(log == nil ? plan?.reps : log?.reps)
+    countedReps = log?.reps ?? reps
     rpe = log == nil ? plan?.rpe : log?.rpe
     actualRIR = log?.actualRIR
     completed = log?.completed == true
@@ -42,6 +49,7 @@ struct CalendarSet: Identifiable, Sendable {
     timestamp = added.loggedAt
     weight = added.weightKg
     reps = added.reps
+    countedReps = added.reps
     rpe = added.rpe
     actualRIR = added.actualRIR
     completed = added.completed
@@ -63,8 +71,10 @@ struct CalendarSet: Identifiable, Sendable {
   }
 
   var recorded: Bool { completed && !failed && !assumed && !warmup }
-  var missed: Bool { failed || (completed && (reps ?? 0) < (plan?.reps ?? 0)) }
-  var volume: Decimal { (weight ?? 0) * Decimal(reps ?? 0) }
+  var missed: Bool {
+    failed || (!setType.isFailure && completed && (reps ?? 0) < (plan?.reps ?? 0))
+  }
+  var volume: Decimal { (weight ?? 0) * Decimal(countedReps ?? 0) }
   var loadText: String {
     if let weight {
       return weight.formatted(.number.grouping(.never).precision(.fractionLength(0...1)))
@@ -117,11 +127,15 @@ struct CalendarSet: Identifiable, Sendable {
 
   var repetitionText: String {
     guard logID != nil, let reps else { return targetText }
+    if setType.isFailure { return String(reps) }
     if let target = plan?.reps, target != reps { return "\(reps)/\(targetText)" }
     return String(reps)
   }
 
   var targetText: String {
+    if setType.isFailure {
+      return reps.map(String.init) ?? StudentStrings.localized(.loadTypeFailure)
+    }
     if let plan { return StudentFormatting.loadTypeReps(plan) }
     return reps.map(String.init) ?? "—"
   }

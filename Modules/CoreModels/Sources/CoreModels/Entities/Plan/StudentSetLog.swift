@@ -19,6 +19,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
   public let loggedDate: String?
   public let weightKg: Decimal?
   public let reps: Int
+  public let toFailure: Bool?
   public let actualRIR: Int?
   public let rpe: Decimal?
   public let coachRPE: Decimal?
@@ -40,7 +41,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     planSessionID: UUID? = nil,
     loggedDate: String? = nil,
     weightKg: Decimal?,
-    reps: Int,
+    reps: Int, toFailure: Bool? = nil,
     rpe: Decimal? = nil,
     actualRIR: Int? = nil,
     coachRPE: Decimal? = nil,
@@ -63,6 +64,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     self.loggedDate = loggedDate
     self.weightKg = weightKg
     self.reps = reps
+    self.toFailure = toFailure
     self.rpe = rpe
     self.actualRIR = actualRIR
     self.coachRPE = coachRPE
@@ -88,6 +90,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     loggedDate = try container.decodeIfPresent(String.self, forKey: .loggedDate)
     weightKg = try container.decodeDecimalIfPresent(forKey: .weightKg)
     reps = try container.decode(Int.self, forKey: .reps)
+    toFailure = try container.decodeIfPresent(Bool.self, forKey: .toFailure)
     rpe = try container.decodeDecimalIfPresent(forKey: .rpe)
     actualRIR = try container.decodeIfPresent(Int.self, forKey: .actualRIR)
     coachRPE = try container.decodeDecimalIfPresent(forKey: .coachRPE)
@@ -118,6 +121,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
       try container.encodeNil(forKey: .weightKg)
     }
     try container.encode(reps, forKey: .reps)
+    try container.encodeIfPresent(toFailure, forKey: .toFailure)
     try container.encodeDecimalStringIfPresent(rpe, forKey: .rpe)
     try container.encodeIfPresent(actualRIR, forKey: .actualRIR)
     try container.encodeDecimalStringIfPresent(coachRPE, forKey: .coachRPE)
@@ -203,6 +207,7 @@ public struct StudentSetLog: Codable, Hashable, Sendable, Identifiable {
     case loggedDate
     case weightKg
     case reps
+    case toFailure
     case rpe
     case actualRIR = "actualRir"
     case coachRPE = "coachRpe"

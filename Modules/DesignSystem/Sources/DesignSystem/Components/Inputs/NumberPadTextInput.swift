@@ -4,9 +4,11 @@ import Foundation
 public struct NumberPadTextInput: Sendable {
   public private(set) var text: String
   public let field: MeetPRNumberPad.Field
+  private let allowsEmptyReps: Bool
   private var replacesInitialValue = true
 
-  public init(value: String, field: MeetPRNumberPad.Field) {
+  public init(value: String, field: MeetPRNumberPad.Field, allowsEmptyReps: Bool = false) {
+    self.allowsEmptyReps = allowsEmptyReps
     self.text = value.replacing(",", with: ".")
     self.field = field
   }
@@ -42,7 +44,26 @@ public struct NumberPadTextInput: Sendable {
         !candidate.contains(".") || $0.count <= 1
       }) == true
     else { return }
-    text = candidate
+    text =
+      allowsEmptyReps && field == .reps
+      ? RepCountInput(candidate, allowsEmpty: true).text : candidate
     replacesInitialValue = false
+  }
+}
+
+/// A single digit remains visible while editing, even when a saved single is a placeholder.
+public struct RepCountInput: Sendable {
+  public let text: String
+  public let value: Int?
+
+  public init(_ input: String, allowsEmpty: Bool) {
+    text = allowsEmpty ? String(input.drop(while: { $0 == "0" })) : input
+    if allowsEmpty && text.isEmpty {
+      value = 0
+    } else if let count = Int(text.trimmingCharacters(in: .whitespaces)), (1...99).contains(count) {
+      value = count
+    } else {
+      value = nil
+    }
   }
 }

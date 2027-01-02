@@ -153,3 +153,19 @@ func asPrescribedEmptyWeightStillShowsDash(mode: PlanLoadMode) throws {
   #expect(try row.find(text: target).string() == target)
   #expect(try row.find(text: "120 kg").string() == "120 kg")
 }
+
+extension CoachDayDetailPresentationTests {
+  @Test(arguments: [false, true])
+  func failureFallbackReachesBothRowLayouts(accessible: Bool) throws {
+    let json = """
+      {"id":"\(UUID())","student_id":"\(UUID())","plan_exercise_id":"\(UUID())",
+       "set_index":0,"reps":1,"completed":true,"logged_at":"2026-12-30T10:00:00Z","to_failure":true}
+      """
+    let log = try MeetPRCodec.decoder.decode(CoachSetLogDTO.self, from: Data(json.utf8))
+    let label = CoachLocalization.localized("coach.execution.failure")
+    let view = CoachSetReadOnlyRow(log: log, isAccessibilitySize: accessible)
+    #expect(try view.inspect().find(text: label).string() == label)
+    let planned = try #require(log.plannedLog)
+    #expect(VideoSetInfo(log: planned).setType.isFailure)
+  }
+}

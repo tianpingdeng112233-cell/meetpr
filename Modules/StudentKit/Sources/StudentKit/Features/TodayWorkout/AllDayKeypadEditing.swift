@@ -23,8 +23,9 @@ extension WorkoutKeypadCell {
         name: draft.displayExerciseName, number: SetDisplayNumber.number(for: draft),
         unit: UnitDisplay.weightUnitSuffix(unit), isBodyweight: bodyweight),
       Self(
-        rowID: draft.id, field: .reps, value: draft.actualReps.map(String.init) ?? "",
-        name: draft.displayExerciseName, number: SetDisplayNumber.number(for: draft)),
+        rowID: draft.id, field: .reps, value: draft.enteredReps.map(String.init) ?? "",
+        name: draft.displayExerciseName, number: SetDisplayNumber.number(for: draft),
+        allowsEmptyReps: draft.prescribed.isFailure),
       Self(
         rowID: draft.id, field: effort,
         value: draft.allDayEffortText(for: effort),
@@ -43,7 +44,7 @@ extension WorkoutKeypadSession {
       effortField(for: draft.id)
       ?? (draft.allDayEffortMode(previous: viewModel.previousAllDayEffort(for: draft)) == .rir
         ? .rir : .rpe)
-    if current != nil { dismiss() }
+    commitCurrentCell()
     guard let draft = viewModel.currentDrafts?.first(where: { $0.id == draft.id }) else { return }
     let dayID = viewModel.currentDay?.id
     let unit = viewModel.onboardingProfile?.unitPreference ?? .kg
@@ -77,6 +78,8 @@ extension WorkoutKeypadSession {
           before: before, after: viewModel.currentDrafts?.first { $0.id == cell.rowID },
           field: cell.field, day: dayID)
       })
+    allDayModel = viewModel
+    viewModel.beginFailureEdit(draft)
     configureAllDayActions(draft: draft, viewModel: viewModel)
   }
 }

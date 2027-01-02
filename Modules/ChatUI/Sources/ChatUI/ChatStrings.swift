@@ -2,6 +2,10 @@ import CoreModels
 import Foundation
 
 enum ChatStrings {
+  static func failure(locale: Locale = .current) -> String {
+    localized("chat.failure", locale: locale)
+  }
+
   static func yesterday(locale: Locale) -> String {
     let language = InterfaceLanguage(locale: locale).rawValue
     #if DEBUG && os(macOS)

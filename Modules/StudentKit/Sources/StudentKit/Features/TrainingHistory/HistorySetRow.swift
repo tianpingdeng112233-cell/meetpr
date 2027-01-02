@@ -24,13 +24,15 @@ struct HistorySetRow: View {
     badge = VideoBadgeInfo(
       exerciseName: exerciseName,
       weightKg: log?.weightKg.map { NSDecimalNumber(decimal: $0).doubleValue },
-      reps: log?.reps, rpe: log?.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
+      reps: log?.reps, setType: set.setType,
+      rpe: log?.rpe.map { NSDecimalNumber(decimal: $0).doubleValue },
       setOrdinal: set.setIndex + 1)
     label = HistoryEntriesView.setLabel(forZeroBasedIndex: set.setIndex)
     result =
       log.map {
         StudentFormatting.result(
-          weightKg: $0.weightKg, reps: $0.reps, rpe: $0.rpe, actualRIR: $0.actualRIR)
+          weightKg: $0.weightKg, reps: $0.reps, rpe: $0.rpe, actualRIR: $0.actualRIR,
+          setType: set.setType)
       } ?? StudentFormatting.prescribed(set)
     completed = log?.completed
   }

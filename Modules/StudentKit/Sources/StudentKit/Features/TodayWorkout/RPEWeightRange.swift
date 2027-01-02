@@ -53,7 +53,7 @@ enum RPEWeightRange {
     }
     guard target.liftFamily != nil, target.isCatalogExercise, !target.isAccessory,
       !target.isWarmup, !target.isExtra, !target.isStudentAdded,
-      set.setType != .warmup, set.setType != .amrap, set.allowsWeightSuggestion,
+      set.setType != .warmup, set.setType != .amrap, !set.isFailure, set.allowsWeightSuggestion,
       set.refRowKey == nil, set.refSetNumber == nil, set.refActualKg == nil,
       set.topSetDropKg == nil, set.percentageAnchor != .topSet,
       set.loadMode == nil || set.loadMode == .rpe || set.loadMode == .rpeRange,

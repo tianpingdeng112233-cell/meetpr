@@ -15,6 +15,12 @@ struct WorkoutKeypadCell: Identifiable, Sendable {
   var unit: String?
   var isWarmup = false
   var isBodyweight = false
+  var allowsEmptyReps = false
+
+  func normalizedText(_ text: String) -> String {
+    RepCountInput(text, allowsEmpty: allowsEmptyReps).text
+  }
+
   var id: Address { Address(rowID: rowID, field: field) }
 
   var fieldTitle: String {
@@ -69,7 +75,8 @@ struct WorkoutKeypadCell: Identifiable, Sendable {
       }
       return Self(
         rowID: row.id, field: field, value: value, name: name, number: number,
-        unit: field == .weight ? UnitDisplay.weightUnitSuffix(row.unit).uppercased() : nil)
+        unit: field == .weight ? UnitDisplay.weightUnitSuffix(row.unit).uppercased() : nil,
+        allowsEmptyReps: field == .reps && row.draft.prescribed.isFailure)
     }
   }
 }

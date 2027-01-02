@@ -128,11 +128,14 @@ struct VideoBadgeExportFixture: Sendable {
     frameRate: CMTimeScale
   ) async throws {
     for frameIndex in 0..<frameCount {
-      while !input.isReadyForMoreMediaData {
+      while writer.status == .writing && !input.isReadyForMoreMediaData {
         try await Task.sleep(for: .milliseconds(1))
       }
-      let pixelBuffer = try makePixelBuffer(adaptor: adaptor, frameIndex: frameIndex)
-      guard
+      guard writer.status == .writing else {
+        throw writer.error ?? VideoBadgeFixtureError.writerUnavailable
+      }
+      let pixelBuffer = try makePixelBuffer()
+      guard writer.status == .writing,
         adaptor.append(
           pixelBuffer,
           withPresentationTime: CMTime(value: CMTimeValue(frameIndex), timescale: frameRate)
@@ -165,17 +168,11 @@ extension VideoBadgeExportFixture {
   /// Flat gray frame with a red marker in the natural-coordinates region that
   /// the 90° preferredTransform maps to the displayed top-left corner. Any
   /// orientation mistake in the exporter moves the marker after transform.
-  private func makePixelBuffer(
-    adaptor: AVAssetWriterInputPixelBufferAdaptor,
-    frameIndex: Int
-  ) throws -> CVPixelBuffer {
-    guard let pool = adaptor.pixelBufferPool else {
-      throw VideoBadgeFixtureError.pixelBufferUnavailable
-    }
+  private func makePixelBuffer() throws -> CVPixelBuffer {
     var pixelBuffer: CVPixelBuffer?
-    guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer) == kCVReturnSuccess,
-      let pixelBuffer
-    else {
+    let status = CVPixelBufferCreate(
+      nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA, nil, &pixelBuffer)
+    guard status == kCVReturnSuccess, let pixelBuffer else {
       throw VideoBadgeFixtureError.pixelBufferUnavailable
     }
     CVPixelBufferLockBaseAddress(pixelBuffer, [])
